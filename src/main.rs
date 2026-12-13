@@ -7,6 +7,8 @@ mod models;
 mod storage;
 mod theme;
 mod ui;
+#[cfg(test)]
+mod tests;
 
 use crate::app::SonydyApp;
 use crate::assets::SonydyAssets;

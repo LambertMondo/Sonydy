@@ -1,0 +1,237 @@
+use crate::audio::decoder::DecodedSource;
+use crate::audio::resampler::StereoResampler;
+use crate::library::scanner::scan_track_file;
+use crate::models::{AccentPreset, Album, AppSettings, ThemeId, Track};
+use crate::storage::Database;
+use crate::theme::ThemePalette;
+use std::path::PathBuf;
+use std::process::Command;
+
+fn temp_test_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("sonydy-test-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create temp test dir");
+    dir
+}
+
+#[test]
+fn test_sqlite_tracks_favorites_play_counts_and_playlists() {
+    let db = Database::open_in_memory().expect("open in-memory db");
+
+    let track_a = Track {
+        id: 0,
+        path: PathBuf::from("/music/album1/01_matin.flac"),
+        title: "Matin sur le Canal".to_string(),
+        artist: "Camille Moreau".to_string(),
+        album: "Lueur d'Ivoire".to_string(),
+        album_artist: None,
+        track_number: Some(1),
+        disc_number: Some(1),
+        year: Some(2025),
+        genre: Some("Néo-Classique".to_string()),
+        duration_secs: 248.0,
+        format: "FLAC".to_string(),
+        sample_rate: Some(96_000),
+        bit_depth: Some(24),
+        bitrate_kbps: None,
+        play_count: 0,
+        last_played_at: None,
+        is_favorite: false,
+        artwork_path: None,
+        ambient_rgb: Some([217, 151, 104]),
+        ambient_secondary_rgb: Some([143, 107, 86]),
+        file_mtime: 100,
+    };
+
+    let track_b = Track {
+        path: PathBuf::from("/music/album1/02_etude.opus"),
+        title: "Étude en Crème".to_string(),
+        track_number: Some(2),
+        format: "OPUS".to_string(),
+        sample_rate: Some(48_000),
+        bit_depth: None,
+        bitrate_kbps: Some(192),
+        duration_secs: 186.0,
+        ..track_a.clone()
+    };
+
+    let id_a = db.upsert_track(&track_a).expect("insert track A");
+    let id_b = db.upsert_track(&track_b).expect("insert track B");
+
+    // Incrément d'écoutes + favoris
+    assert_eq!(db.increment_play_count(id_b).unwrap(), 1);
+    assert_eq!(db.increment_play_count(id_b).unwrap(), 2);
+    assert_eq!(db.increment_play_count(id_a).unwrap(), 1);
+    db.set_favorite(id_a, true).unwrap();
+
+    // Re-upsert (rescan) doit préserver play_count et is_favorite !
+    let mut updated_a = track_a.clone();
+    updated_a.file_mtime = 200;
+    db.upsert_track(&updated_a).unwrap();
+
+    let all = db.list_all_tracks().unwrap();
+    assert_eq!(all.len(), 2);
+    // Tri par play_count DESC : track_b (2) avant track_a (1)
+    assert_eq!(all[0].id, id_b);
+    assert_eq!(all[0].play_count, 2);
+    assert_eq!(all[1].id, id_a);
+    assert_eq!(all[1].play_count, 1);
+    assert!(all[1].is_favorite);
+
+    // Agrégation d'album
+    let albums = Album::build_from_tracks(&all);
+    assert_eq!(albums.len(), 1);
+    assert_eq!(albums[0].track_count, 2);
+    assert_eq!(albums[0].track_ids, vec![id_a, id_b]);
+
+    // Playlists CRUD
+    let pl = db.create_playlist("Nuit Calme", "Piano doux").unwrap();
+    assert!(db.add_track_to_playlist(pl.id, id_a).unwrap());
+    assert!(!db.add_track_to_playlist(pl.id, id_a).unwrap()); // pas de doublon
+    assert!(db.add_track_to_playlist(pl.id, id_b).unwrap());
+
+    let pls = db.list_playlists().unwrap();
+    assert_eq!(pls.len(), 1);
+    assert_eq!(pls[0].track_ids, vec![id_a, id_b]);
+
+    db.remove_track_from_playlist(pl.id, id_a).unwrap();
+    assert_eq!(db.list_playlists().unwrap()[0].track_ids, vec![id_b]);
+
+    db.delete_playlist(pl.id).unwrap();
+    assert!(db.list_playlists().unwrap().is_empty());
+}
+
+#[test]
+fn test_resampler_high_precision_and_fast() {
+    for high_precision in [true, false] {
+        let mut r = StereoResampler::new(44_100, 48_000, high_precision).unwrap();
+        let mut input = Vec::with_capacity(4096 * 2);
+        for i in 0..4096 {
+            let s = (i as f32 * 440.0 * std::f32::consts::TAU / 44_100.0).sin() * 0.5;
+            input.push(s);
+            input.push(s);
+        }
+        let mut output = Vec::new();
+        r.process(&input, &mut output);
+        assert!(output.len() > 2000, "resampler should output stereo samples");
+        assert!(output.iter().all(|s| s.is_finite()));
+    }
+}
+
+#[test]
+fn test_all_three_themes_and_accents() {
+    for theme in ThemeId::ALL {
+        for accent in AccentPreset::ALL {
+            let settings = AppSettings {
+                theme,
+                accent,
+                glass_opacity: 76,
+                ambient_glow: true,
+                window_transparency: true,
+                ..Default::default()
+            };
+            let palette = ThemePalette::resolve(&settings, Some(([200, 120, 80], [90, 70, 60])));
+            assert_eq!(palette.is_dark, theme.is_dark());
+            assert!(palette.surface.a >= 0.49 && palette.surface.a <= 1.0);
+        }
+    }
+}
+
+#[test]
+fn test_universal_audio_decoding_and_metadata_scanning() {
+    // Vérifie si ffmpeg est présent pour générer des fichiers de test multi-formats
+    if Command::new("ffmpeg").arg("-version").output().is_err() {
+        eprintln!("ffmpeg absent : test multi-formats ignoré");
+        return;
+    }
+
+    let dir = temp_test_dir("formats");
+    let cover_png = dir.join("cover.png");
+    let img = image::RgbImage::from_fn(64, 64, |x, y| {
+        image::Rgb([210u8, (100 + x as u8).min(255), (70 + y as u8).min(255)])
+    });
+    img.save(&cover_png).expect("write test cover png");
+
+    // Génère des échantillons réels dans tous les formats majeurs + un format exotique (WMA)
+    let cases: &[(&str, &[&str])] = &[
+        ("sample.wav", &["-c:a", "pcm_s16le"]),
+        ("sample.flac", &["-c:a", "flac"]),
+        ("sample.mp3", &["-c:a", "libmp3lame", "-b:a", "192k"]),
+        ("sample.ogg", &["-c:a", "libvorbis", "-q:a", "4"]),
+        ("sample.opus", &["-c:a", "libopus", "-b:a", "128k"]),
+        ("sample.m4a", &["-c:a", "aac", "-b:a", "192k"]),
+        ("sample.aiff", &["-c:a", "pcm_s16be"]),
+        ("sample.wma", &["-c:a", "wmav2", "-b:a", "128k"]),
+    ];
+
+    for (filename, codec_args) in cases {
+        let out_path = dir.join(filename);
+        let status = Command::new("ffmpeg")
+            .args([
+                "-y",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:sample_rate=48000:duration=1.2",
+                "-metadata",
+                "title=Étoile de Verre",
+                "-metadata",
+                "artist=Camille Moreau",
+                "-metadata",
+                "album=Lueur d'Ivoire",
+                "-metadata",
+                "date=2025",
+            ])
+            .args(*codec_args)
+            .arg(&out_path)
+            .status()
+            .expect("run ffmpeg");
+
+        assert!(
+            status.success(),
+            "ffmpeg a échoué pour le format {filename}"
+        );
+
+        // 1. Test décodage universel (Symphonia + Opus + fallback FFmpeg)
+        let mut src = DecodedSource::open(&out_path, 48_000)
+            .unwrap_or_else(|e| panic!("Échec ouverture {filename} : {e}"));
+        let mut buf = Vec::new();
+        let mut total_samples = 0usize;
+        for _ in 0..8 {
+            if src
+                .next_stereo_samples(&mut buf)
+                .unwrap_or_else(|e| panic!("Échec décodage {filename} : {e}"))
+            {
+                total_samples += buf.len();
+            } else {
+                break;
+            }
+        }
+        assert!(
+            total_samples > 0,
+            "Aucun échantillon audio décodé pour {filename}"
+        );
+
+        // 2. Test seek
+        let _ = src.seek(0.4);
+        let got_after_seek = src
+            .next_stereo_samples(&mut buf)
+            .unwrap_or_else(|e| panic!("Échec décodage après seek pour {filename} : {e}"));
+        assert!(got_after_seek, "Aucune donnée après seek pour {filename}");
+
+        // 3. Test scan métadonnées + détection pochette locale + extraction couleur ambiante
+        let scanned = scan_track_file(&out_path).unwrap();
+        assert!(
+            scanned.artwork_path.as_ref().is_some_and(|p| p.exists()),
+            "Pochette non mise en cache pour {filename}"
+        );
+        assert!(
+            scanned.ambient_rgb.is_some(),
+            "Teinte ambiante absente pour {filename}"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

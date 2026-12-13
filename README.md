@@ -46,5 +46,7 @@ cargo run --release
 ```bash
 sudo apt install pkg-config libasound2-dev libpipewire-0.3-dev libpulse-dev \
   libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
-  libxkbcommon-dev libfontconfig1-dev libfreetype6-dev
+  libxkbcommon-dev libxkbcommon-x11-dev libfontconfig1-dev libfreetype6-dev
 ```
+
+*(Par défaut, Sonydy compile avec le backend natif **Wayland**. Pour activer aussi le backend X11 : `cargo run --release --features x11`.)*

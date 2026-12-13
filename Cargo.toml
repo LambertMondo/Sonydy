@@ -5,9 +5,14 @@ edition = "2024"
 description = "Lecteur de musique natif en Rust avec GPUI, thèmes glassy et support audio universel"
 license = "MIT"
 
+[features]
+default = ["wayland", "x11"]
+wayland = ["gpui/wayland"]
+x11 = ["gpui/x11"]
+
 [dependencies]
 # UI GPU native (Zed GPUI)
-gpui = "0.2.2"
+gpui = { version = "0.2.2", default-features = false, features = ["font-kit", "windows-manifest"] }
 
 # Moteur audio universel
 symphonia = { version = "0.6.1", features = ["all", "opt-simd"] }
