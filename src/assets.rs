@@ -1,0 +1,101 @@
+use anyhow::Result;
+use gpui::{AssetSource, SharedString};
+use std::borrow::Cow;
+
+pub struct SonydyAssets;
+
+const ICONS: &[(&str, &[u8])] = &[
+    ("icons/logo.svg", include_bytes!("../assets/icons/logo.svg")),
+    ("icons/chart.svg", include_bytes!("../assets/icons/chart.svg")),
+    ("icons/albums.svg", include_bytes!("../assets/icons/albums.svg")),
+    ("icons/heart.svg", include_bytes!("../assets/icons/heart.svg")),
+    (
+        "icons/heart-filled.svg",
+        include_bytes!("../assets/icons/heart-filled.svg"),
+    ),
+    (
+        "icons/playlist.svg",
+        include_bytes!("../assets/icons/playlist.svg"),
+    ),
+    ("icons/list.svg", include_bytes!("../assets/icons/list.svg")),
+    (
+        "icons/settings.svg",
+        include_bytes!("../assets/icons/settings.svg"),
+    ),
+    (
+        "icons/search.svg",
+        include_bytes!("../assets/icons/search.svg"),
+    ),
+    ("icons/play.svg", include_bytes!("../assets/icons/play.svg")),
+    ("icons/pause.svg", include_bytes!("../assets/icons/pause.svg")),
+    ("icons/prev.svg", include_bytes!("../assets/icons/prev.svg")),
+    ("icons/next.svg", include_bytes!("../assets/icons/next.svg")),
+    (
+        "icons/shuffle.svg",
+        include_bytes!("../assets/icons/shuffle.svg"),
+    ),
+    (
+        "icons/repeat.svg",
+        include_bytes!("../assets/icons/repeat.svg"),
+    ),
+    (
+        "icons/repeat-one.svg",
+        include_bytes!("../assets/icons/repeat-one.svg"),
+    ),
+    (
+        "icons/volume.svg",
+        include_bytes!("../assets/icons/volume.svg"),
+    ),
+    (
+        "icons/volume-mute.svg",
+        include_bytes!("../assets/icons/volume-mute.svg"),
+    ),
+    (
+        "icons/expand.svg",
+        include_bytes!("../assets/icons/expand.svg"),
+    ),
+    (
+        "icons/chevron-down.svg",
+        include_bytes!("../assets/icons/chevron-down.svg"),
+    ),
+    (
+        "icons/chevron-left.svg",
+        include_bytes!("../assets/icons/chevron-left.svg"),
+    ),
+    ("icons/plus.svg", include_bytes!("../assets/icons/plus.svg")),
+    ("icons/trash.svg", include_bytes!("../assets/icons/trash.svg")),
+    (
+        "icons/folder.svg",
+        include_bytes!("../assets/icons/folder.svg"),
+    ),
+    (
+        "icons/headphones.svg",
+        include_bytes!("../assets/icons/headphones.svg"),
+    ),
+    (
+        "icons/refresh.svg",
+        include_bytes!("../assets/icons/refresh.svg"),
+    ),
+    ("icons/close.svg", include_bytes!("../assets/icons/close.svg")),
+    (
+        "icons/music-note.svg",
+        include_bytes!("../assets/icons/music-note.svg"),
+    ),
+];
+
+impl AssetSource for SonydyAssets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        Ok(ICONS
+            .iter()
+            .find(|(k, _)| *k == path)
+            .map(|(_, bytes)| Cow::Borrowed(*bytes)))
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        Ok(ICONS
+            .iter()
+            .filter(|(k, _)| k.starts_with(path))
+            .map(|(k, _)| SharedString::from(*k))
+            .collect())
+    }
+}
