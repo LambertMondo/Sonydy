@@ -90,7 +90,6 @@ const ICONS: &[(&str, &[u8])] = &[
         "icons/compact.svg",
         include_bytes!("../assets/icons/compact.svg"),
     ),
-    ("icons/sonydy.svg", include_bytes!("../assets/sonydy.svg")),
 ];
 
 impl AssetSource for SonydyAssets {

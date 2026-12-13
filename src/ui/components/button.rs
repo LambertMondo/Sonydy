@@ -1,5 +1,8 @@
-use crate::theme::ThemePalette;
-use gpui::{div, prelude::*, px, svg, ElementId, Hsla, SharedString, Stateful, Svg};
+use crate::theme::{rgba_u8, ThemePalette};
+use gpui::{
+    div, linear_color_stop, linear_gradient, prelude::*, px, svg, Div, ElementId, Hsla,
+    SharedString, Stateful, Svg,
+};
 
 pub fn icon_svg(path: &'static str, size_px: f32, color: Hsla) -> Svg {
     svg()
@@ -7,6 +10,30 @@ pub fn icon_svg(path: &'static str, size_px: f32, color: Hsla) -> Svg {
         .size(px(size_px))
         .text_color(color)
         .flex_shrink_0()
+}
+
+/// Badge vectoriel officiel Sonydy (cohérent avec `assets/sonydy.svg`), net à toutes les tailles.
+pub fn sonydy_brand_mark(size_px: f32, palette: &ThemePalette) -> Div {
+    let radius = (size_px * 0.26).clamp(5.0, 18.0);
+    div()
+        .size(px(size_px))
+        .rounded(px(radius))
+        .flex_shrink_0()
+        .bg(linear_gradient(
+            135.0,
+            linear_color_stop(rgba_u8(44, 39, 46, 1.0), 0.0),
+            linear_color_stop(rgba_u8(15, 13, 17, 1.0), 1.0),
+        ))
+        .border_1()
+        .border_color(palette.accent.opacity(0.65))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(icon_svg(
+            "icons/logo.svg",
+            size_px * 0.72,
+            rgba_u8(245, 224, 198, 1.0),
+        ))
 }
 
 pub fn primary_button(

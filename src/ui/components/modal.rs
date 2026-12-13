@@ -2,13 +2,21 @@ use crate::app::{ActiveInput, ModalState, SonydyApp};
 use crate::theme::{rgba_u8, ThemePalette};
 use crate::ui::components::button::{glass_button, icon_button, primary_button};
 use crate::ui::components::glass_panel::glass_elevated;
+use crate::ui::layout::LayoutMode;
 use gpui::{div, prelude::*, px, AnyElement, Context};
 
 pub fn render_modals(
     app: &SonydyApp,
+    layout: LayoutMode,
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> Option<AnyElement> {
+    let modal_width = if layout == LayoutMode::Mobile {
+        328.0
+    } else {
+        436.0
+    };
+
     match &app.modal {
         ModalState::None => None,
         ModalState::CreatePlaylist { name, description } => {
@@ -34,13 +42,15 @@ pub fn render_modals(
             Some(
                 div()
                     .id("modal-backdrop-create")
+                    .occlude()
                     .absolute()
                     .inset_0()
-                    .bg(rgba_u8(10, 10, 14, 0.48))
+                    .bg(rgba_u8(10, 10, 14, 0.56))
                     .flex()
                     .items_center()
                     .justify_center()
                     .on_click(cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
                         this.modal = ModalState::None;
                         this.active_input = ActiveInput::None;
                         cx.notify();
@@ -48,7 +58,8 @@ pub fn render_modals(
                     .child(
                         glass_elevated(palette)
                             .id("modal-create-card")
-                            .w(px(440.0))
+                            .occlude()
+                            .w(px(modal_width))
                             .p(px(22.0))
                             .flex()
                             .flex_col()
@@ -78,13 +89,13 @@ pub fn render_modals(
                                             palette,
                                         )
                                         .on_click(cx.listener(|this, _, _, cx| {
+                                            cx.stop_propagation();
                                             this.modal = ModalState::None;
                                             this.active_input = ActiveInput::None;
                                             cx.notify();
                                         })),
                                     ),
                             )
-                            // Champ Nom
                             .child(
                                 div()
                                     .flex()
@@ -120,6 +131,7 @@ pub fn render_modals(
                                             })
                                             .cursor_text()
                                             .on_click(cx.listener(|this, _, window, cx| {
+                                                cx.stop_propagation();
                                                 this.focus_handle.focus(window);
                                                 this.active_input = ActiveInput::NewPlaylistName;
                                                 cx.notify();
@@ -127,7 +139,6 @@ pub fn render_modals(
                                             .child(name_display),
                                     ),
                             )
-                            // Champ Description
                             .child(
                                 div()
                                     .flex()
@@ -163,6 +174,7 @@ pub fn render_modals(
                                             })
                                             .cursor_text()
                                             .on_click(cx.listener(|this, _, window, cx| {
+                                                cx.stop_propagation();
                                                 this.focus_handle.focus(window);
                                                 this.active_input = ActiveInput::NewPlaylistDesc;
                                                 cx.notify();
@@ -170,7 +182,6 @@ pub fn render_modals(
                                             .child(desc_display),
                                     ),
                             )
-                            // Actions
                             .child(
                                 div()
                                     .flex()
@@ -179,6 +190,7 @@ pub fn render_modals(
                                     .child(
                                         glass_button("modal-cancel-create", None, "Annuler", palette)
                                             .on_click(cx.listener(|this, _, _, cx| {
+                                                cx.stop_propagation();
                                                 this.modal = ModalState::None;
                                                 this.active_input = ActiveInput::None;
                                                 cx.notify();
@@ -187,6 +199,7 @@ pub fn render_modals(
                                     .child(
                                         primary_button("modal-submit-create", None, "Créer", palette)
                                             .on_click(cx.listener(|this, _, _, cx| {
+                                                cx.stop_propagation();
                                                 this.submit_create_playlist();
                                                 cx.notify();
                                             })),
@@ -233,6 +246,7 @@ pub fn render_modals(
                             .cursor_pointer()
                             .hover(move |s| s.bg(hover_bg).border_color(accent))
                             .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
                                 this.add_track_to_playlist(pl_id, tid);
                                 cx.notify();
                             }))
@@ -264,20 +278,23 @@ pub fn render_modals(
             Some(
                 div()
                     .id("modal-backdrop-add")
+                    .occlude()
                     .absolute()
                     .inset_0()
-                    .bg(rgba_u8(10, 10, 14, 0.48))
+                    .bg(rgba_u8(10, 10, 14, 0.56))
                     .flex()
                     .items_center()
                     .justify_center()
                     .on_click(cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
                         this.modal = ModalState::None;
                         cx.notify();
                     }))
                     .child(
                         glass_elevated(palette)
                             .id("modal-add-card")
-                            .w(px(430.0))
+                            .occlude()
+                            .w(px(modal_width))
                             .p(px(22.0))
                             .flex()
                             .flex_col()
@@ -307,6 +324,7 @@ pub fn render_modals(
                                             palette,
                                         )
                                         .on_click(cx.listener(|this, _, _, cx| {
+                                            cx.stop_propagation();
                                             this.modal = ModalState::None;
                                             cx.notify();
                                         })),
@@ -329,10 +347,11 @@ pub fn render_modals(
                                         glass_button(
                                             "modal-add-new-pl",
                                             Some("icons/plus.svg"),
-                                            "Nouvelle playlist",
+                                            "Nouvelle",
                                             palette,
                                         )
                                         .on_click(cx.listener(|this, _, _, cx| {
+                                            cx.stop_propagation();
                                             this.open_create_playlist_modal();
                                             cx.notify();
                                         })),
@@ -340,6 +359,7 @@ pub fn render_modals(
                                     .child(
                                         glass_button("modal-add-close", None, "Fermer", palette)
                                             .on_click(cx.listener(|this, _, _, cx| {
+                                                cx.stop_propagation();
                                                 this.modal = ModalState::None;
                                                 cx.notify();
                                             })),

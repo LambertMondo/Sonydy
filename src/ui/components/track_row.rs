@@ -4,6 +4,7 @@ use crate::theme::ThemePalette;
 use crate::ui::components::artwork::artwork_box;
 use crate::ui::components::button::{icon_button, icon_svg};
 use crate::ui::components::glass_panel::{format_badge, glass_card};
+use crate::ui::layout::LayoutMode;
 use gpui::{div, prelude::*, px, Context, IntoElement};
 
 pub struct TrackRowOptions {
@@ -16,12 +17,13 @@ pub fn render_track_list(
     app: &SonydyApp,
     tracks: &[Track],
     opts: TrackRowOptions,
+    layout: LayoutMode,
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
     if tracks.is_empty() {
         return glass_card(palette)
-            .p(px(40.0))
+            .p(px(36.0))
             .flex()
             .flex_col()
             .items_center()
@@ -30,7 +32,7 @@ pub fn render_track_list(
             .child(icon_svg("icons/music-note.svg", 32.0, palette.text_muted))
             .child(
                 div()
-                    .text_size(px(15.0))
+                    .text_size(px(14.5))
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(palette.text_secondary)
                     .child("Aucun morceau dans cette vue"),
@@ -38,11 +40,19 @@ pub fn render_track_list(
             .into_any_element();
     }
 
+    let is_mobile = layout == LayoutMode::Mobile;
+    let is_desktop = layout == LayoutMode::Desktop;
     let row_py = match app.settings.density {
-        ListDensity::Airy => 9.0,
+        ListDensity::Airy => {
+            if is_mobile {
+                7.5
+            } else {
+                9.0
+            }
+        }
         ListDensity::Compact => 5.5,
     };
-    let show_formats = app.settings.show_format_badges;
+    let show_formats = app.settings.show_format_badges && !is_mobile;
     let scale = app.font_scale();
 
     let mut list = glass_card(palette)
@@ -72,7 +82,7 @@ pub fn render_track_list(
             .into_any_element()
         } else {
             div()
-                .text_size(px(12.5 * scale))
+                .text_size(px(12.2 * scale))
                 .text_color(palette.text_muted)
                 .child(format!("{}", idx + 1))
                 .into_any_element()
@@ -81,15 +91,15 @@ pub fn render_track_list(
         let mut row = div()
             .id(("track-row", track_id as usize + idx * 100_003))
             .w_full()
-            .px(px(10.0))
+            .px(px(if is_mobile { 6.0 } else { 10.0 }))
             .py(px(row_py))
             .rounded(px(12.0))
             .flex()
             .items_center()
-            .gap(px(12.0))
+            .gap(px(if is_mobile { 8.0 } else { 12.0 }))
             .when(is_current, |d| d.bg(palette.accent_soft))
             .hover(move |s| s.bg(hover_bg))
-            // Zone cliquable principale (rang + pochette + titre/artiste)
+            // Zone principale cliquable
             .child(
                 div()
                     .id(("track-play", track_id as usize + idx * 100_007))
@@ -97,30 +107,35 @@ pub fn render_track_list(
                     .min_w_0()
                     .flex()
                     .items_center()
-                    .gap(px(12.0))
+                    .gap(px(if is_mobile { 9.0 } else { 12.0 }))
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        if this.current_track_id == Some(track_id) && this.playback.track_id == Some(track_id) {
+                        cx.stop_propagation();
+                        if this.current_track_id == Some(track_id)
+                            && this.playback.track_id == Some(track_id)
+                        {
                             this.toggle_play();
                         } else {
                             this.play_track(track_id, Some(queue_for_play.clone()));
                         }
                         cx.notify();
                     }))
-                    .child(
-                        div()
-                            .w(px(26.0))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .flex_shrink_0()
-                            .child(rank_el),
-                    )
+                    .when(!is_mobile, |d| {
+                        d.child(
+                            div()
+                                .w(px(24.0))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .flex_shrink_0()
+                                .child(rank_el),
+                        )
+                    })
                     .child(artwork_box(
                         track.artwork_path.as_ref(),
                         &track.album,
-                        42.0,
-                        9.0,
+                        if is_mobile { 38.0 } else { 42.0 },
+                        10.0,
                         palette,
                     ))
                     .child(
@@ -132,7 +147,7 @@ pub fn render_track_list(
                             .gap(px(1.5))
                             .child(
                                 div()
-                                    .text_size(px(14.0 * scale))
+                                    .text_size(px(13.6 * scale))
                                     .font_weight(if is_current {
                                         gpui::FontWeight::SEMIBOLD
                                     } else {
@@ -148,18 +163,20 @@ pub fn render_track_list(
                             )
                             .child(
                                 div()
-                                    .text_size(px(12.5 * scale))
+                                    .text_size(px(12.0 * scale))
                                     .text_color(palette.text_secondary)
                                     .truncate()
                                     .child(track.artist.clone()),
                             ),
                     ),
-            )
-            // Lien vers l'album
-            .child(
+            );
+
+        // Colonne album (uniquement sur Desktop pour rester aéré)
+        if is_desktop {
+            row = row.child(
                 div()
                     .id(("track-album", track_id as usize + idx * 100_019))
-                    .w(px(165.0))
+                    .w(px(158.0))
                     .flex_shrink_0()
                     .text_size(px(12.5 * scale))
                     .text_color(palette.text_muted)
@@ -167,21 +184,22 @@ pub fn render_track_list(
                     .cursor_pointer()
                     .hover(|s| s.text_color(palette.accent))
                     .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
                         this.navigate(ActiveView::AlbumDetail(album_key.clone()));
                         cx.notify();
                     }))
                     .child(track.album.clone()),
             );
+        }
 
         if show_formats {
             row = row.child(format_badge(track.format.clone(), palette));
         }
 
-        // Compteur d'écoutes
-        if opts.show_rank || track.play_count > 0 {
+        if !is_mobile && (opts.show_rank || track.play_count > 0) {
             row = row.child(
                 div()
-                    .w(px(54.0))
+                    .w(px(50.0))
                     .flex()
                     .items_center()
                     .justify_end()
@@ -193,7 +211,6 @@ pub fn render_track_list(
             );
         }
 
-        // Actions (Favori + Playlist + Durée)
         let fav_icon = if track.is_favorite {
             "icons/heart-filled.svg"
         } else {
@@ -208,18 +225,19 @@ pub fn render_track_list(
         let mut actions = div()
             .flex()
             .items_center()
-            .gap(px(4.0))
+            .gap(px(2.0))
             .flex_shrink_0()
             .child(
                 icon_button(
                     ("track-fav", track_id as usize + idx * 100_043),
                     fav_icon,
                     15.0,
-                    30.0,
+                    28.0,
                     fav_color,
                     palette,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
                     this.toggle_favorite(track_id);
                     cx.notify();
                 })),
@@ -231,11 +249,12 @@ pub fn render_track_list(
                     ("track-rem-pl", track_id as usize + idx * 100_049),
                     "icons/trash.svg",
                     14.0,
-                    30.0,
+                    28.0,
                     palette.text_muted,
                     palette,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
                     this.remove_track_from_playlist(pl_id, track_id);
                     cx.notify();
                 })),
@@ -246,11 +265,12 @@ pub fn render_track_list(
                     ("track-add-pl", track_id as usize + idx * 100_057),
                     "icons/plus.svg",
                     15.0,
-                    30.0,
+                    28.0,
                     palette.text_muted,
                     palette,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
                     this.open_add_to_playlist_modal(track_id);
                     cx.notify();
                 })),
@@ -259,8 +279,8 @@ pub fn render_track_list(
 
         actions = actions.child(
             div()
-                .w(px(44.0))
-                .text_size(px(12.5))
+                .w(px(if is_mobile { 36.0 } else { 42.0 }))
+                .text_size(px(12.0))
                 .text_color(palette.text_muted)
                 .flex()
                 .justify_end()

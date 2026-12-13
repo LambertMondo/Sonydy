@@ -1,9 +1,13 @@
 use crate::audio::decoder::DecodedSource;
 use crate::audio::resampler::StereoResampler;
+use crate::integrations::desktop;
+use crate::library::artwork::ensure_blurred_artwork;
 use crate::library::scanner::scan_track_file;
 use crate::models::{AccentPreset, Album, AppSettings, ThemeId, Track};
 use crate::storage::Database;
 use crate::theme::ThemePalette;
+use crate::ui::layout::window_frame::{resize_edge, LayoutMode};
+use gpui::{point, px, size, ResizeEdge};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -223,9 +227,14 @@ fn test_universal_audio_decoding_and_metadata_scanning() {
 
         // 3. Test scan métadonnées + détection pochette locale + extraction couleur ambiante
         let scanned = scan_track_file(&out_path).unwrap();
+        let art = scanned
+            .artwork_path
+            .as_ref()
+            .expect("Pochette non mise en cache");
+        assert!(art.exists(), "Pochette non mise en cache pour {filename}");
         assert!(
-            scanned.artwork_path.as_ref().is_some_and(|p| p.exists()),
-            "Pochette non mise en cache pour {filename}"
+            ensure_blurred_artwork(art).is_some_and(|p| p.exists()),
+            "Variante floutée gaussienne manquante pour {filename}"
         );
         assert!(
             scanned.ambient_rgb.is_some(),
@@ -234,4 +243,27 @@ fn test_universal_audio_decoding_and_metadata_scanning() {
     }
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_desktop_entry_and_responsive_window_geometry() {
+    let entry = desktop::desktop_entry(
+        "/home/mondo/.local/bin/sonydy",
+        "/home/mondo/.local/share/icons/hicolor/scalable/apps/io.github.LambertMondo.Sonydy.svg",
+    );
+    assert!(entry.contains("Name=Sonydy\n"));
+    assert!(entry.contains("StartupWMClass=io.github.LambertMondo.Sonydy\n"));
+    assert!(entry.contains("Exec=/home/mondo/.local/bin/sonydy %F\n"));
+    assert!(desktop::ICON_SVG.starts_with("<svg"));
+
+    assert_eq!(LayoutMode::from_width(px(420.0)), LayoutMode::Mobile);
+    assert_eq!(LayoutMode::from_width(px(720.0)), LayoutMode::Tablet);
+    assert_eq!(LayoutMode::from_width(px(1240.0)), LayoutMode::Desktop);
+
+    let win = size(px(1000.0), px(700.0));
+    let inset = px(10.0);
+    assert_eq!(resize_edge(point(px(4.0), px(4.0)), inset, win), Some(ResizeEdge::TopLeft));
+    assert_eq!(resize_edge(point(px(995.0), px(695.0)), inset, win), Some(ResizeEdge::BottomRight));
+    assert_eq!(resize_edge(point(px(500.0), px(5.0)), inset, win), Some(ResizeEdge::Top));
+    assert_eq!(resize_edge(point(px(500.0), px(350.0)), inset, win), None);
 }

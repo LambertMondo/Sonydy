@@ -4,14 +4,17 @@ use crate::theme::ThemePalette;
 use crate::ui::components::button::{glass_button, icon_svg, primary_button};
 use crate::ui::components::glass_panel::glass_card;
 use crate::ui::components::track_row::{render_track_list, TrackRowOptions};
+use crate::ui::layout::LayoutMode;
 use gpui::{div, prelude::*, px, Context, IntoElement};
 
 pub fn render_favorites_view(
     app: &SonydyApp,
+    layout: LayoutMode,
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
     let scale = app.font_scale();
+    let is_mobile = layout == LayoutMode::Mobile;
     let favs = app.favorite_tracks();
     let total_secs: f64 = favs.iter().map(|t| t.duration_secs).sum();
     let queue: Vec<i64> = favs.iter().map(|t| t.id).collect();
@@ -22,14 +25,14 @@ pub fn render_favorites_view(
     div()
         .flex()
         .flex_col()
-        .gap(px(22.0))
+        .gap(px(20.0))
         .child(
             div()
                 .flex()
                 .items_end()
                 .justify_between()
                 .flex_wrap()
-                .gap(px(14.0))
+                .gap(px(12.0))
                 .child(
                     div()
                         .flex()
@@ -37,21 +40,21 @@ pub fn render_favorites_view(
                         .gap(px(4.0))
                         .child(
                             div()
-                                .text_size(px(11.5))
+                                .text_size(px(11.0))
                                 .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .text_color(palette.accent)
                                 .child("SÉLECTION PERSONNELLE"),
                         )
                         .child(
                             div()
-                                .text_size(px(28.0 * scale))
+                                .text_size(px((if is_mobile { 22.0 } else { 28.0 }) * scale))
                                 .font_weight(gpui::FontWeight::BOLD)
                                 .text_color(palette.text_primary)
                                 .child("Favoris"),
                         )
                         .child(
                             div()
-                                .text_size(px(13.8 * scale))
+                                .text_size(px(13.4 * scale))
                                 .text_color(palette.text_secondary)
                                 .child(format!(
                                     "{} morceaux aimés · {}",
@@ -74,6 +77,7 @@ pub fn render_favorites_view(
                                     palette,
                                 )
                                 .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
                                     this.play_track(tid, Some(queue_play.clone()));
                                     cx.notify();
                                 })),
@@ -86,6 +90,7 @@ pub fn render_favorites_view(
                                     palette,
                                 )
                                 .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
                                     this.settings.shuffle = true;
                                     this.persist_settings();
                                     this.queue = queue_shuffle.clone();
@@ -98,12 +103,12 @@ pub fn render_favorites_view(
         )
         .child(if favs.is_empty() {
             glass_card(palette)
-                .p(px(44.0))
+                .p(px(36.0))
                 .flex()
                 .flex_col()
                 .items_center()
                 .gap(px(10.0))
-                .child(icon_svg("icons/heart.svg", 34.0, palette.text_muted))
+                .child(icon_svg("icons/heart.svg", 32.0, palette.text_muted))
                 .child(
                     div()
                         .text_size(px(15.0))
@@ -113,7 +118,7 @@ pub fn render_favorites_view(
                 )
                 .child(
                     div()
-                        .text_size(px(13.5))
+                        .text_size(px(13.2))
                         .text_color(palette.text_secondary)
                         .child("Cliquez sur le cœur d'un morceau pour le retrouver instantanément ici."),
                 )
@@ -127,6 +132,7 @@ pub fn render_favorites_view(
                     playlist_id: None,
                     context_queue: queue,
                 },
+                layout,
                 palette,
                 cx,
             )

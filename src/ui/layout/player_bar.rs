@@ -6,10 +6,12 @@ use crate::ui::components::artwork::artwork_box;
 use crate::ui::components::button::{icon_button, play_circle_button};
 use crate::ui::components::glass_panel::{format_badge, glass_elevated};
 use crate::ui::components::slider::interactive_slider;
-use gpui::{div, prelude::*, px, Context, IntoElement};
+use crate::ui::layout::LayoutMode;
+use gpui::{div, prelude::*, px, relative, Context, IntoElement};
 
 pub fn render_player_bar(
     app: &SonydyApp,
+    layout: LayoutMode,
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
@@ -21,7 +23,7 @@ pub fn render_player_bar(
     let subtitle = current
         .as_ref()
         .map(|t| format!("{} · {}", t.artist, t.album))
-        .unwrap_or_else(|| "Ajoutez vos musiques pour démarrer".to_string());
+        .unwrap_or_else(|| "Ajoutez vos musiques".to_string());
     let format_label = current
         .as_ref()
         .map(|t| t.format.clone())
@@ -40,12 +42,121 @@ pub fn render_player_bar(
         0.0
     };
 
+    // Mini-lecteur compact pour la disposition mobile / légère (< 600px)
+    if layout == LayoutMode::Mobile {
+        return div()
+            .w_full()
+            .px(px(10.0))
+            .pb(px(8.0))
+            .child(
+                glass_elevated(palette)
+                    .rounded(px(16.0))
+                    .overflow_hidden()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .px(px(10.0))
+                            .py(px(8.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(10.0))
+                            .child(
+                                div()
+                                    .id("mobile-mini-open-np")
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(10.0))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.now_playing_open = true;
+                                        cx.notify();
+                                    }))
+                                    .child(artwork_box(
+                                        current.as_ref().and_then(|t| t.artwork_path.as_ref()),
+                                        &title,
+                                        40.0,
+                                        10.0,
+                                        palette,
+                                    ))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .flex()
+                                            .flex_col()
+                                            .gap(px(1.0))
+                                            .child(
+                                                div()
+                                                    .text_size(px(13.2))
+                                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                    .text_color(palette.text_primary)
+                                                    .truncate()
+                                                    .child(title),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(px(11.5))
+                                                    .text_color(palette.text_secondary)
+                                                    .truncate()
+                                                    .child(subtitle),
+                                            ),
+                                    ),
+                            )
+                            .child(
+                                play_circle_button(
+                                    "mob-play-toggle",
+                                    app.playback.is_playing,
+                                    36.0,
+                                    palette,
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.toggle_play();
+                                    cx.notify();
+                                })),
+                            )
+                            .child(
+                                icon_button(
+                                    "mob-next",
+                                    "icons/next.svg",
+                                    16.0,
+                                    32.0,
+                                    palette.text_primary,
+                                    palette,
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.next_track();
+                                    cx.notify();
+                                })),
+                            ),
+                    )
+                    // Fine ligne de progression en bas de la pilule mobile
+                    .child(
+                        div()
+                            .w_full()
+                            .h(px(3.0))
+                            .bg(palette.slider_track)
+                            .child(
+                                div()
+                                    .h_full()
+                                    .w(relative(progress.clamp(0.0, 1.0)))
+                                    .bg(palette.accent),
+                            ),
+                    ),
+            )
+            .into_any_element();
+    }
+
     let vol_ratio = if app.playback.muted {
         0.0
     } else {
         app.settings.volume
     };
-
     let repeat_icon = match app.settings.repeat {
         RepeatMode::One => "icons/repeat-one.svg",
         _ => "icons/repeat.svg",
@@ -63,10 +174,11 @@ pub fn render_player_bar(
 
     let seek_handle = cx.entity().clone();
     let vol_handle = cx.entity().clone();
+    let is_tablet = layout == LayoutMode::Tablet;
 
     div()
         .w_full()
-        .px(px(22.0))
+        .px(px(if is_tablet { 14.0 } else { 22.0 }))
         .pb(px(14.0))
         .flex()
         .justify_center()
@@ -78,11 +190,11 @@ pub fn render_player_bar(
                 .py(px(10.0))
                 .flex()
                 .items_center()
-                .gap(px(18.0))
+                .gap(px(if is_tablet { 12.0 } else { 18.0 }))
                 // Gauche : Pochette cliquable + Titre + Cœur
                 .child(
                     div()
-                        .w(px(250.0))
+                        .w(px(if is_tablet { 188.0 } else { 250.0 }))
                         .flex_shrink_0()
                         .flex()
                         .items_center()
@@ -93,6 +205,7 @@ pub fn render_player_bar(
                                 .cursor_pointer()
                                 .hover(|s| s.opacity(0.92))
                                 .on_click(cx.listener(|this, _, _, cx| {
+                                    cx.stop_propagation();
                                     this.now_playing_open = true;
                                     cx.notify();
                                 }))
@@ -100,17 +213,24 @@ pub fn render_player_bar(
                                     current.as_ref().and_then(|t| t.artwork_path.as_ref()),
                                     &title,
                                     48.0,
-                                    10.0,
+                                    11.0,
                                     palette,
                                 )),
                         )
                         .child(
                             div()
+                                .id("dock-title-open-np")
                                 .flex_1()
                                 .min_w_0()
                                 .flex()
                                 .flex_col()
                                 .gap(px(1.5))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.now_playing_open = true;
+                                    cx.notify();
+                                }))
                                 .child(
                                     div()
                                         .text_size(px(13.8))
@@ -137,7 +257,7 @@ pub fn render_player_bar(
                                         "icons/heart.svg"
                                     },
                                     16.0,
-                                    34.0,
+                                    32.0,
                                     if is_fav {
                                         palette.heart
                                     } else {
@@ -146,6 +266,7 @@ pub fn render_player_bar(
                                     palette,
                                 )
                                 .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
                                     this.toggle_favorite(tid);
                                     cx.notify();
                                 })),
@@ -176,6 +297,7 @@ pub fn render_player_bar(
                                         palette,
                                     )
                                     .on_click(cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
                                         this.toggle_shuffle();
                                         cx.notify();
                                     })),
@@ -190,6 +312,7 @@ pub fn render_player_bar(
                                         palette,
                                     )
                                     .on_click(cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
                                         this.prev_track();
                                         cx.notify();
                                     })),
@@ -202,6 +325,7 @@ pub fn render_player_bar(
                                         palette,
                                     )
                                     .on_click(cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
                                         this.toggle_play();
                                         cx.notify();
                                     })),
@@ -216,6 +340,7 @@ pub fn render_player_bar(
                                         palette,
                                     )
                                     .on_click(cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
                                         this.next_track();
                                         cx.notify();
                                     })),
@@ -230,6 +355,7 @@ pub fn render_player_bar(
                                         palette,
                                     )
                                     .on_click(cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
                                         this.cycle_repeat();
                                         cx.notify();
                                     })),
@@ -275,13 +401,13 @@ pub fn render_player_bar(
                 // Droite : Format + Vue immersive + Volume
                 .child(
                     div()
-                        .w(px(210.0))
+                        .w(px(if is_tablet { 140.0 } else { 208.0 }))
                         .flex_shrink_0()
                         .flex()
                         .items_center()
                         .justify_end()
                         .gap(px(6.0))
-                        .when(app.settings.show_format_badges, |d| {
+                        .when(!is_tablet && app.settings.show_format_badges, |d| {
                             d.child(format_badge(format_label, palette))
                         })
                         .child(
@@ -294,6 +420,7 @@ pub fn render_player_bar(
                                 palette,
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
                                 this.now_playing_open = true;
                                 cx.notify();
                             })),
@@ -312,21 +439,25 @@ pub fn render_player_bar(
                                 palette,
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
                                 this.toggle_mute();
                                 cx.notify();
                             })),
                         )
-                        .child(div().w(px(82.0)).child(interactive_slider(
-                            "dock-volume-slider",
-                            vol_ratio,
-                            palette,
-                            move |r, _, cx| {
-                                vol_handle.update(cx, |this, cx| {
-                                    this.set_volume(r);
-                                    cx.notify();
-                                });
-                            },
-                        ))),
+                        .child(div().w(px(if is_tablet { 62.0 } else { 82.0 })).child(
+                            interactive_slider(
+                                "dock-volume-slider",
+                                vol_ratio,
+                                palette,
+                                move |r, _, cx| {
+                                    vol_handle.update(cx, |this, cx| {
+                                        this.set_volume(r);
+                                        cx.notify();
+                                    });
+                                },
+                            ),
+                        )),
                 ),
         )
+        .into_any_element()
 }

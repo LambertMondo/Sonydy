@@ -1,5 +1,6 @@
 use crate::audio::{list_output_devices, AudioCommand, AudioEngine, PlaybackSnapshot};
 use crate::integrations::{MprisBridge, MprisCommand, MprisStateUpdate};
+use crate::library::artwork::ensure_blurred_artwork;
 use crate::library::{scan_folders, scan_single_files, LibraryWatcher, ScanReport};
 use crate::models::{
     AccentPreset, Album, AppSettings, FontScale, ListDensity, Playlist, RepeatMode, ThemeId, Track,
@@ -7,11 +8,9 @@ use crate::models::{
 use crate::storage::{db_path, load_settings, save_settings, Database};
 use crate::theme::ThemePalette;
 use crate::ui::layout::render_shell;
-use gpui::{
-    prelude::*, Context, FocusHandle, Focusable, KeyDownEvent, Render, Window,
-    WindowBackgroundAppearance,
-};
+use gpui::{prelude::*, px, size, Context, FocusHandle, Focusable, KeyDownEvent, Render, Window};
 use rand::Rng;
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
@@ -24,6 +23,18 @@ pub enum ActiveView {
     Playlists,
     PlaylistDetail(i64),
     Settings,
+}
+
+impl ActiveView {
+    pub fn title(&self) -> &'static str {
+        match self {
+            ActiveView::Home => "Plus écoutés",
+            ActiveView::Albums | ActiveView::AlbumDetail(_) => "Albums",
+            ActiveView::Favorites => "Favoris",
+            ActiveView::Playlists | ActiveView::PlaylistDetail(_) => "Playlists",
+            ActiveView::Settings => "Paramètres",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,15 +68,21 @@ pub struct SonydyApp {
     pub playback: PlaybackSnapshot,
     pub queue: Vec<i64>,
     pub current_track_id: Option<i64>,
+    pub blurred_backdrop: Option<PathBuf>,
 
     // UI Navigation & Interactive state
     pub active_view: ActiveView,
     pub search_query: String,
     pub active_input: ActiveInput,
     pub now_playing_open: bool,
+    pub now_playing_mobile_queue: bool,
     pub modal: ModalState,
     pub is_scanning: bool,
     pub toast: Option<(String, Instant)>,
+
+    // Window UX state (double-clic barre titre, bascule mode compact)
+    pub last_titlebar_click: Option<Instant>,
+    pub is_compact_window: bool,
 
     // Background scan completion channel
     scan_tx: Sender<ScanReport>,
@@ -73,7 +90,6 @@ pub struct SonydyApp {
 
     // Last pushed MPRIS summary to avoid spamming D-Bus
     last_mpris_key: (Option<i64>, bool, u64),
-    last_window_glass: bool,
     pub focus_handle: FocusHandle,
 }
 
@@ -113,7 +129,6 @@ impl SonydyApp {
             audio,
             mpris,
             watcher,
-            last_window_glass: settings.window_transparency,
             settings,
             tracks,
             albums,
@@ -122,27 +137,36 @@ impl SonydyApp {
             playback: PlaybackSnapshot::default(),
             queue: initial_queue,
             current_track_id: initial_track,
+            blurred_backdrop: None,
             active_view: ActiveView::Home,
             search_query: String::new(),
             active_input: ActiveInput::None,
             now_playing_open: false,
+            now_playing_mobile_queue: false,
             modal: ModalState::None,
             is_scanning: false,
             toast: None,
+            last_titlebar_click: None,
+            is_compact_window: false,
             scan_tx,
             scan_rx,
             last_mpris_key: (None, false, 0),
             focus_handle,
         };
 
-        app.apply_window_appearance(window);
+        app.refresh_blurred_backdrop();
 
-        // Lance un scan incrémental silencieux au démarrage si des dossiers sont configurés
+        // Observe les changements de taille / maximisation de fenêtre
+        cx.observe_window_appearance(window, |_, window, _| {
+            window.refresh();
+        })
+        .detach();
+
         if !app.settings.library_folders.is_empty() {
             app.trigger_rescan(false);
         }
 
-        // Boucle périodique fluide (~12 Hz) : progression lecture, fin de piste, MPRIS, watcher, scan
+        // Boucle périodique fluide (~12 Hz)
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -161,14 +185,35 @@ impl SonydyApp {
         app
     }
 
-    pub fn apply_window_appearance(&mut self, window: &mut Window) {
-        let appearance = if self.settings.window_transparency {
-            WindowBackgroundAppearance::Blurred
+    pub fn refresh_blurred_backdrop(&mut self) {
+        self.blurred_backdrop = self
+            .current_track()
+            .and_then(|t| t.artwork_path.as_deref())
+            .and_then(ensure_blurred_artwork);
+    }
+
+    pub fn toggle_compact_window(&mut self, window: &mut Window) {
+        let current_w = f32::from(window.viewport_size().width);
+        if current_w < 580.0 {
+            self.is_compact_window = false;
+            window.resize(size(px(1240.0), px(800.0)));
         } else {
-            WindowBackgroundAppearance::Opaque
-        };
-        window.set_background_appearance(appearance);
-        self.last_window_glass = self.settings.window_transparency;
+            self.is_compact_window = true;
+            window.resize(size(px(430.0), px(740.0)));
+        }
+    }
+
+    pub fn handle_titlebar_mouse_down(&mut self, window: &mut Window) {
+        let now = Instant::now();
+        if let Some(prev) = self.last_titlebar_click
+            && now.duration_since(prev) <= Duration::from_millis(380)
+        {
+            self.last_titlebar_click = None;
+            window.zoom_window();
+            return;
+        }
+        self.last_titlebar_click = Some(now);
+        window.start_window_move();
     }
 
     pub fn palette(&self) -> ThemePalette {
@@ -231,12 +276,12 @@ impl SonydyApp {
         if self.current_track_id.is_none() {
             self.current_track_id = self.tracks.first().map(|t| t.id);
         }
+        self.refresh_blurred_backdrop();
     }
 
     fn tick(&mut self, cx: &mut Context<Self>) {
         let mut needs_redraw = false;
 
-        // 1. Synchronise l'état du moteur audio
         let snap = self.audio.snapshot();
         let (finished_id, counted_id, err_msg) = self.audio.take_events();
 
@@ -251,13 +296,13 @@ impl SonydyApp {
             needs_redraw = true;
         }
 
-        if let Some(track_id) = counted_id {
-            if let Ok(new_count) = self.db.increment_play_count(track_id) {
-                if let Some(t) = self.tracks.iter_mut().find(|t| t.id == track_id) {
-                    t.play_count = new_count;
-                }
-                needs_redraw = true;
+        if let Some(track_id) = counted_id
+            && let Ok(new_count) = self.db.increment_play_count(track_id)
+        {
+            if let Some(t) = self.tracks.iter_mut().find(|t| t.id == track_id) {
+                t.play_count = new_count;
             }
+            needs_redraw = true;
         }
 
         if let Some(err) = err_msg {
@@ -270,7 +315,6 @@ impl SonydyApp {
             needs_redraw = true;
         }
 
-        // 2. Traite les commandes MPRIS D-Bus (touches multimédia Linux)
         for cmd in self.mpris.drain_commands() {
             match cmd {
                 MprisCommand::Play => self.play_or_resume(),
@@ -288,7 +332,6 @@ impl SonydyApp {
             needs_redraw = true;
         }
 
-        // Pousse l'état vers MPRIS uniquement quand nécessaire
         let mpris_key = (
             self.current_track_id,
             self.playback.is_playing,
@@ -299,7 +342,6 @@ impl SonydyApp {
             self.push_mpris_update();
         }
 
-        // 3. Résultat d'un scan arrière-plan
         while let Ok(report) = self.scan_rx.try_recv() {
             self.is_scanning = false;
             self.reload_library_from_db();
@@ -314,13 +356,11 @@ impl SonydyApp {
             needs_redraw = true;
         }
 
-        // 4. Surveillance live des dossiers (notify)
         if self.settings.watch_folders && !self.is_scanning && self.watcher.take_dirty() {
             self.trigger_rescan(false);
             needs_redraw = true;
         }
 
-        // 5. Expiration du toast
         if let Some((_, created)) = &self.toast
             && created.elapsed() > Duration::from_millis(2800)
         {
@@ -377,6 +417,7 @@ impl SonydyApp {
         self.playback.duration_secs = track.duration_secs;
         self.playback.position_secs = 0.0;
         self.playback.is_playing = true;
+        self.refresh_blurred_backdrop();
 
         self.audio.send(AudioCommand::LoadAndPlay {
             track_id: track.id,
@@ -657,12 +698,6 @@ impl SonydyApp {
         self.persist_settings();
     }
 
-    pub fn toggle_window_transparency(&mut self, window: &mut Window) {
-        self.settings.window_transparency = !self.settings.window_transparency;
-        self.apply_window_appearance(window);
-        self.persist_settings();
-    }
-
     pub fn set_density(&mut self, density: ListDensity) {
         self.settings.density = density;
         self.persist_settings();
@@ -735,10 +770,7 @@ impl SonydyApp {
     pub fn pick_and_add_files(&mut self) {
         let Some(files) = rfd::FileDialog::new()
             .set_title("Importer des fichiers audio")
-            .add_filter(
-                "Fichiers audio",
-                crate::audio::SUPPORTED_EXTENSIONS,
-            )
+            .add_filter("Fichiers audio", crate::audio::SUPPORTED_EXTENSIONS)
             .pick_files()
         else {
             return;
@@ -795,6 +827,7 @@ impl SonydyApp {
     pub fn navigate(&mut self, view: ActiveView) {
         self.search_query.clear();
         self.active_input = ActiveInput::None;
+        self.now_playing_open = false;
         self.active_view = view;
     }
 
@@ -811,7 +844,6 @@ impl SonydyApp {
         let key = event.keystroke.key.as_str();
         let mods = event.keystroke.modifiers;
 
-        // Raccourci universel Ctrl+K / Cmd+K pour focus recherche
         if (mods.control || mods.platform) && key.eq_ignore_ascii_case("k") {
             self.modal = ModalState::None;
             self.now_playing_open = false;
@@ -820,13 +852,13 @@ impl SonydyApp {
             return;
         }
 
-        // Échap : ferme modale / overlay / quitte champ texte
         if key == "escape" {
             if self.modal != ModalState::None {
                 self.modal = ModalState::None;
                 self.active_input = ActiveInput::None;
             } else if self.now_playing_open {
                 self.now_playing_open = false;
+                self.now_playing_mobile_queue = false;
             } else if self.active_input != ActiveInput::None {
                 self.active_input = ActiveInput::None;
             } else if !self.search_query.is_empty() {
@@ -836,7 +868,6 @@ impl SonydyApp {
             return;
         }
 
-        // Si un champ texte est actif, gère la saisie UTF-8
         if self.active_input != ActiveInput::None {
             if key == "tab" && matches!(self.modal, ModalState::CreatePlaylist { .. }) {
                 self.active_input = match self.active_input {
@@ -855,7 +886,6 @@ impl SonydyApp {
                 return;
             }
 
-            // Coller (Ctrl+V / Cmd+V)
             if (mods.control || mods.platform) && key.eq_ignore_ascii_case("v") {
                 if let Some(clip) = cx.read_from_clipboard()
                     && let Some(text) = clip.text()
@@ -887,7 +917,6 @@ impl SonydyApp {
             return;
         }
 
-        // Raccourcis globaux lecteur (hors champ texte)
         match key {
             "space" => {
                 self.toggle_play();
@@ -954,9 +983,6 @@ impl Drop for SonydyApp {
 
 impl Render for SonydyApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.last_window_glass != self.settings.window_transparency {
-            self.apply_window_appearance(window);
-        }
         render_shell(self, window, cx)
     }
 }

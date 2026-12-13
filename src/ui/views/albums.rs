@@ -5,62 +5,62 @@ use crate::ui::components::artwork::artwork_box;
 use crate::ui::components::button::{glass_button, icon_svg, primary_button};
 use crate::ui::components::glass_panel::{format_badge, glass_card};
 use crate::ui::components::track_row::{render_track_list, TrackRowOptions};
+use crate::ui::layout::LayoutMode;
 use gpui::{div, prelude::*, px, Context, IntoElement};
 
 pub fn render_albums_view(
     app: &SonydyApp,
+    layout: LayoutMode,
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
     let scale = app.font_scale();
+    let is_mobile = layout == LayoutMode::Mobile;
 
-    let mut grid = div().flex().flex_wrap().gap(px(16.0));
+    let mut grid = div()
+        .flex()
+        .flex_wrap()
+        .gap(px(if is_mobile { 12.0 } else { 16.0 }));
     for (idx, album) in app.albums.iter().enumerate() {
-        grid = grid.child(render_album_card(album, idx, palette, scale, cx));
+        grid = grid.child(render_album_card(album, idx, layout, palette, scale, cx));
     }
 
     div()
         .flex()
         .flex_col()
-        .gap(px(22.0))
+        .gap(px(20.0))
         .child(
             div()
                 .flex()
-                .items_end()
-                .justify_between()
+                .flex_col()
+                .gap(px(4.0))
                 .child(
                     div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.0))
-                        .child(
-                            div()
-                                .text_size(px(11.5))
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .text_color(palette.accent)
-                                .child("COLLECTION"),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(28.0 * scale))
-                                .font_weight(gpui::FontWeight::BOLD)
-                                .text_color(palette.text_primary)
-                                .child("Albums"),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(13.8 * scale))
-                                .text_color(palette.text_secondary)
-                                .child(format!(
-                                    "{} albums · Pochettes extraites automatiquement",
-                                    app.albums.len()
-                                )),
-                        ),
+                        .text_size(px(11.0))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(palette.accent)
+                        .child("COLLECTION"),
+                )
+                .child(
+                    div()
+                        .text_size(px((if is_mobile { 22.0 } else { 28.0 }) * scale))
+                        .font_weight(gpui::FontWeight::BOLD)
+                        .text_color(palette.text_primary)
+                        .child("Albums"),
+                )
+                .child(
+                    div()
+                        .text_size(px(13.4 * scale))
+                        .text_color(palette.text_secondary)
+                        .child(format!(
+                            "{} albums · Pochettes extraites automatiquement",
+                            app.albums.len()
+                        )),
                 ),
         )
         .child(if app.albums.is_empty() {
             glass_card(palette)
-                .p(px(40.0))
+                .p(px(36.0))
                 .flex()
                 .flex_col()
                 .items_center()
@@ -81,12 +81,14 @@ pub fn render_albums_view(
 pub fn render_album_detail_view(
     app: &SonydyApp,
     album_key: &str,
+    layout: LayoutMode,
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
     let scale = app.font_scale();
+    let is_mobile = layout == LayoutMode::Mobile;
     let Some(album) = app.albums.iter().find(|a| a.key == album_key).cloned() else {
-        return render_albums_view(app, palette, cx).into_any_element();
+        return render_albums_view(app, layout, palette, cx).into_any_element();
     };
 
     let tracks: Vec<_> = album
@@ -108,7 +110,7 @@ pub fn render_album_detail_view(
     div()
         .flex()
         .flex_col()
-        .gap(px(22.0))
+        .gap(px(20.0))
         .child(
             div().flex().child(
                 glass_button(
@@ -118,6 +120,7 @@ pub fn render_album_detail_view(
                     palette,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
                     this.navigate(ActiveView::Albums);
                     cx.notify();
                 })),
@@ -125,34 +128,38 @@ pub fn render_album_detail_view(
         )
         .child(
             glass_card(palette)
-                .p(px(22.0))
+                .p(px(if is_mobile { 18.0 } else { 22.0 }))
                 .flex()
-                .items_end()
-                .gap(px(24.0))
+                .when(is_mobile, |d| d.flex_col().items_center())
+                .when(!is_mobile, |d| d.flex_row().items_end())
+                .gap(px(if is_mobile { 16.0 } else { 24.0 }))
                 .child(artwork_box(
                     album.artwork_path.as_ref(),
                     &album.title,
-                    196.0,
-                    16.0,
+                    if is_mobile { 168.0 } else { 196.0 },
+                    18.0,
                     palette,
                 ))
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
+                        .w_full()
                         .flex()
                         .flex_col()
-                        .gap(px(8.0))
+                        .when(is_mobile, |d| d.items_center())
+                        .gap(px(7.0))
                         .child(
                             div()
-                                .text_size(px(11.5))
+                                .text_size(px(11.0))
                                 .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .text_color(palette.accent)
                                 .child(eyebrow),
                         )
                         .child(
                             div()
-                                .text_size(px(28.0 * scale))
+                                .max_w_full()
+                                .text_size(px((if is_mobile { 21.0 } else { 27.0 }) * scale))
                                 .font_weight(gpui::FontWeight::BOLD)
                                 .text_color(palette.text_primary)
                                 .truncate()
@@ -163,8 +170,9 @@ pub fn render_album_detail_view(
                                 .flex()
                                 .items_center()
                                 .flex_wrap()
-                                .gap(px(8.0))
-                                .text_size(px(14.0 * scale))
+                                .when(is_mobile, |d| d.justify_center())
+                                .gap(px(7.0))
+                                .text_size(px(13.5 * scale))
                                 .text_color(palette.text_secondary)
                                 .child(
                                     div()
@@ -193,6 +201,7 @@ pub fn render_album_detail_view(
                                             palette,
                                         )
                                         .on_click(cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
                                             this.play_track(tid, Some(queue.clone()));
                                             cx.notify();
                                         })),
@@ -208,7 +217,7 @@ pub fn render_album_detail_view(
                 .gap(px(10.0))
                 .child(
                     div()
-                        .text_size(px(16.5 * scale))
+                        .text_size(px(16.0 * scale))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(palette.text_primary)
                         .child("Pistes de l'album"),
@@ -221,6 +230,7 @@ pub fn render_album_detail_view(
                         playlist_id: None,
                         context_queue: queue_list,
                     },
+                    layout,
                     palette,
                     cx,
                 )),
