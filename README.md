@@ -6,42 +6,68 @@ Lecteur de musique natif haute fluidité écrit en **Rust** avec **GPUI**, pens�
 
 - **Tous formats audio** : MP1/MP2/MP3, FLAC, WAV, AIFF, OGG Vorbis, OPUS, AAC/M4A/MP4, ALAC, MKV/WebM, CAF, PCM/ADPCM en pur Rust (`symphonia` + `symphonia-opus`), avec fallback transparent `ffmpeg` pour les formats rares (WMA, APE, MPC, WavPack, DSD).
 - **Moteur audio temps réel** : rééchantillonnage haute précision (`rubato`), tampon lock-free (`ringbuf`) et sortie audio matérielle (`cpal` — PipeWire / PulseAudio / ALSA).
+- **Fenêtre native CSD & disposition adaptative** :
+  - Cadre arrondi avec ombre portée, barre de titre déplaçable (glisser pour déplacer, double-clic pour maximiser, clic droit pour le menu bureau) et redimensionnement fluide sur les 8 bords et coins.
+  - **Mode bureau / tablette / mobile léger** : la mise en page s'adapte automatiquement à la largeur (`≥ 880 px` bureau complet, `600–880 px` rail fin, `< 600 px` vue mobile légère avec barre de navigation basse) et un bouton **Mini** en barre de titre bascule instantanément en lecteur compact.
 - **Vues essentielles & épurées** :
   - **Plus écoutés** : mise en avant du titre #1 et classement persistant des morceaux les plus joués.
-  - **Albums** : grille de pochettes + vue détaillée avec métadonnées audio et liste des pistes.
+  - **Albums** : grille de pochettes arrondies + vue détaillée avec métadonnées audio et liste des pistes.
   - **Favoris** : accès immédiat à vos morceaux aimés.
-  - **Playlists** : création, suppression, ajout/retrait de titres et mosaïques de pochettes.
-  - **Vue immersive** : pochette grand format, spécifications audio et file d'attente.
-  - **Paramètres** : personnalisation en direct (thèmes, accent, opacité du verre, halo ambiant, sortie audio, dossiers surveillés).
-- **3 thèmes glassy natifs** : *Glassy Blanc Crème*, *Noir Profond*, *Darcula Crémeux*.
-- **Intégration bureau Linux** : contrôle par touches multimédia via MPRIS D-Bus et surveillance automatique des dossiers musicaux.
+  - **Playlists** : création, suppression, ajout/retrait de titres et mosaïques 2×2 de pochettes arrondies.
+  - **Vue immersive (*En cours de lecture*)** : vue exclusive (aucune fuite de clic ni d'arrière-plan visible), grande pochette aux coins arrondis, fond 100 % opaque flouté par flou gaussien sur la pochette active et file d'attente.
+  - **Paramètres** : personnalisation en direct (thèmes, accent, opacité des cartes, flou gaussien d'album, sortie audio, dossiers surveillés).
+- **3 thèmes glassy natifs opaques** : *Glassy Blanc Crème*, *Noir Profond*, *Darcula Crémeux*.
+- **Intégration bureau Linux** : logo officiel Sonydy associé au processus Wayland/GNOME (`io.github.LambertMondo.Sonydy`), raccourci `.desktop`, contrôle par touches multimédia via MPRIS D-Bus et surveillance automatique des dossiers musicaux.
+
+## Installation rapide & lancement depuis le terminal
+
+```bash
+./install.sh
+```
+
+Le script compile Sonydy en mode `--release`, installe le binaire dans `~/.local/bin/sonydy`, ainsi que son logo SVG officiel et son lanceur `.desktop` dans `~/.local/share/`.
+
+Vous pouvez ensuite lancer l'application directement depuis n'importe quel terminal :
+
+```bash
+sonydy
+```
+
+*(Options utiles : `./install.sh --debug` pour une installation rapide en debug, `./install.sh --uninstall` pour désinstaller en conservant vos réglages et statistiques.)*
+
+## Raccourcis clavier
+
+| Raccourci | Action |
+|---|---|
+| `Espace` | Lecture / Pause |
+| `Ctrl+K` | Rechercher un titre, un artiste ou un album |
+| `←` / `→` | Reculer / Avancer de 5 s |
+| `Shift+←` / `Shift+→` | Piste précédente / suivante |
+| `↑` / `↓` | Augmenter / Baisser le volume |
+| `M` | Couper / Rétablir le son |
+| `Échap` | Fermer la vue *En cours*, une modale ou la recherche |
 
 ## Structure du projet
 
 ```text
 ├── docs/              # Étude technique & architecture
 ├── design/mockups/    # Maquettes HTML/CSS/JS validées
-├── assets/icons/      # Icônes SVG vectorielles
+├── assets/            # Logo officiel sonydy.svg & icônes SVG vectorielles
+├── install.sh         # Script d'installation rapide (`sonydy` + logo + .desktop)
 └── src/
     ├── models/        # Entités pures (Track, Album, Playlist, Settings)
     ├── theme/         # 3 thèmes glassy natifs & tokens
     ├── storage/       # Base SQLite (pistes, stats, favoris, playlists) & config JSON
     ├── audio/         # Décodeur universel, rééchantillonneur & sortie CPAL
-    ├── library/       # Scanner récursif, cache pochettes & surveillance dossiers
-    ├── integrations/  # MPRIS D-Bus Linux
+    ├── library/       # Scanner récursif, cache pochettes + flou gaussien & surveillance dossiers
+    ├── integrations/  # MPRIS D-Bus Linux & intégration .desktop / icône processus
     └── ui/
-        ├── components/# Composants verre réutilisables
-        ├── layout/    # Shell, barre latérale, dock lecteur
+        ├── components/# Composants verre réutilisables (pochettes arrondies, modales étanches)
+        ├── layout/    # Cadre CSD draggable/redimensionnable, shell responsive, sidebar, dock lecteur
         └── views/     # Plus écoutés, Albums, Favoris, Playlists, En cours, Paramètres
 ```
 
-## Compilation & Lancement
-
-```bash
-cargo run --release
-```
-
-### Prérequis Linux (Ubuntu/Debian)
+## Prérequis Linux (Ubuntu/Debian)
 
 ```bash
 sudo apt install pkg-config libasound2-dev libpipewire-0.3-dev libpulse-dev \

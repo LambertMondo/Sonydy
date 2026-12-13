@@ -10,7 +10,7 @@ set -eu
 
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 APP_ID="io.github.LambertMondo.Sonydy"
-INSTALL_DIR="${SONYD_INSTALL_DIR:-$HOME/.local/bin}"
+INSTALL_DIR="${SONYDY_INSTALL_DIR:-$HOME/.local/bin}"
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 BIN_TARGET="$INSTALL_DIR/sonydy"
 ICON_DIR="$DATA_HOME/icons/hicolor/scalable/apps"
