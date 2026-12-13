@@ -1,0 +1,229 @@
+use crate::app::{ActiveView, SonydyApp};
+use crate::theme::ThemePalette;
+use crate::ui::components::album_card::render_album_card;
+use crate::ui::components::artwork::artwork_box;
+use crate::ui::components::button::{glass_button, icon_svg, primary_button};
+use crate::ui::components::glass_panel::{format_badge, glass_card};
+use crate::ui::components::track_row::{render_track_list, TrackRowOptions};
+use gpui::{div, prelude::*, px, Context, IntoElement};
+
+pub fn render_albums_view(
+    app: &SonydyApp,
+    palette: &ThemePalette,
+    cx: &mut Context<SonydyApp>,
+) -> impl IntoElement {
+    let scale = app.font_scale();
+
+    let mut grid = div().flex().flex_wrap().gap(px(16.0));
+    for (idx, album) in app.albums.iter().enumerate() {
+        grid = grid.child(render_album_card(album, idx, palette, scale, cx));
+    }
+
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(22.0))
+        .child(
+            div()
+                .flex()
+                .items_end()
+                .justify_between()
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.0))
+                        .child(
+                            div()
+                                .text_size(px(11.5))
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(palette.accent)
+                                .child("COLLECTION"),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(28.0 * scale))
+                                .font_weight(gpui::FontWeight::BOLD)
+                                .text_color(palette.text_primary)
+                                .child("Albums"),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(13.8 * scale))
+                                .text_color(palette.text_secondary)
+                                .child(format!(
+                                    "{} albums · Pochettes extraites automatiquement",
+                                    app.albums.len()
+                                )),
+                        ),
+                ),
+        )
+        .child(if app.albums.is_empty() {
+            glass_card(palette)
+                .p(px(40.0))
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(10.0))
+                .child(icon_svg("icons/albums.svg", 32.0, palette.text_muted))
+                .child(
+                    div()
+                        .text_size(px(14.5))
+                        .text_color(palette.text_secondary)
+                        .child("Aucun album indexé pour le moment."),
+                )
+                .into_any_element()
+        } else {
+            grid.into_any_element()
+        })
+}
+
+pub fn render_album_detail_view(
+    app: &SonydyApp,
+    album_key: &str,
+    palette: &ThemePalette,
+    cx: &mut Context<SonydyApp>,
+) -> impl IntoElement {
+    let scale = app.font_scale();
+    let Some(album) = app.albums.iter().find(|a| a.key == album_key).cloned() else {
+        return render_albums_view(app, palette, cx).into_any_element();
+    };
+
+    let tracks: Vec<_> = album
+        .track_ids
+        .iter()
+        .filter_map(|&id| app.track_by_id(id).cloned())
+        .collect();
+    let first_id = tracks.first().map(|t| t.id);
+    let queue = album.track_ids.clone();
+    let queue_list = album.track_ids.clone();
+
+    let eyebrow = match (&album.genre, album.year) {
+        (Some(g), Some(y)) => format!("{} · {y}", g.to_uppercase()),
+        (Some(g), None) => g.to_uppercase(),
+        (None, Some(y)) => format!("ALBUM · {y}"),
+        (None, None) => "ALBUM".to_string(),
+    };
+
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(22.0))
+        .child(
+            div().flex().child(
+                glass_button(
+                    "album-back",
+                    Some("icons/chevron-left.svg"),
+                    "Tous les albums",
+                    palette,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.navigate(ActiveView::Albums);
+                    cx.notify();
+                })),
+            ),
+        )
+        .child(
+            glass_card(palette)
+                .p(px(22.0))
+                .flex()
+                .items_end()
+                .gap(px(24.0))
+                .child(artwork_box(
+                    album.artwork_path.as_ref(),
+                    &album.title,
+                    196.0,
+                    16.0,
+                    palette,
+                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .text_size(px(11.5))
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(palette.accent)
+                                .child(eyebrow),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(28.0 * scale))
+                                .font_weight(gpui::FontWeight::BOLD)
+                                .text_color(palette.text_primary)
+                                .truncate()
+                                .child(album.title.clone()),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .flex_wrap()
+                                .gap(px(8.0))
+                                .text_size(px(14.0 * scale))
+                                .text_color(palette.text_secondary)
+                                .child(
+                                    div()
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .text_color(palette.text_primary)
+                                        .child(album.artist.clone()),
+                                )
+                                .child("·")
+                                .child(format!("{} morceaux", album.track_count))
+                                .child("·")
+                                .child(album.duration_label())
+                                .child(format_badge(album.format_summary.clone(), palette)),
+                        )
+                        .when_some(first_id, |d, tid| {
+                            d.child(
+                                div()
+                                    .pt(px(8.0))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .child(
+                                        primary_button(
+                                            "album-play-all",
+                                            Some("icons/play.svg"),
+                                            "Lire l'album",
+                                            palette,
+                                        )
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.play_track(tid, Some(queue.clone()));
+                                            cx.notify();
+                                        })),
+                                    ),
+                            )
+                        }),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .text_size(px(16.5 * scale))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(palette.text_primary)
+                        .child("Pistes de l'album"),
+                )
+                .child(render_track_list(
+                    app,
+                    &tracks,
+                    TrackRowOptions {
+                        show_rank: false,
+                        playlist_id: None,
+                        context_queue: queue_list,
+                    },
+                    palette,
+                    cx,
+                )),
+        )
+        .into_any_element()
+}

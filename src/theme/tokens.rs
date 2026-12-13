@@ -57,10 +57,11 @@ impl ThemePalette {
 
         // Apply custom accent preset if user overrode theme default
         if settings.accent != AccentPreset::ThemeDefault {
-            let (accent, contrast) = accent_colors(settings.accent, palette.is_dark);
+            let is_dark = settings.theme.is_dark();
+            let (accent, contrast) = accent_colors(settings.accent, is_dark);
             palette.accent = accent;
             palette.accent_contrast = contrast;
-            palette.accent_soft = accent.opacity(if palette.is_dark { 0.18 } else { 0.14 });
+            palette.accent_soft = accent.opacity(if is_dark { 0.18 } else { 0.14 });
         }
 
         // Apply ambient cover glow tint derived from current track's artwork

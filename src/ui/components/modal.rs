@@ -1,0 +1,353 @@
+use crate::app::{ActiveInput, ModalState, SonydyApp};
+use crate::theme::{rgba_u8, ThemePalette};
+use crate::ui::components::button::{glass_button, icon_button, primary_button};
+use crate::ui::components::glass_panel::glass_elevated;
+use gpui::{div, prelude::*, px, AnyElement, Context};
+
+pub fn render_modals(
+    app: &SonydyApp,
+    palette: &ThemePalette,
+    cx: &mut Context<SonydyApp>,
+) -> Option<AnyElement> {
+    match &app.modal {
+        ModalState::None => None,
+        ModalState::CreatePlaylist { name, description } => {
+            let name_active = app.active_input == ActiveInput::NewPlaylistName;
+            let desc_active = app.active_input == ActiveInput::NewPlaylistDesc;
+            let name_display = if name.is_empty() && !name_active {
+                "Ex : Matins tranquilles".to_string()
+            } else if name_active {
+                format!("{name}|")
+            } else {
+                name.clone()
+            };
+            let desc_display = if description.is_empty() && !desc_active {
+                "Ambiance, moment d'écoute…".to_string()
+            } else if desc_active {
+                format!("{description}|")
+            } else {
+                description.clone()
+            };
+            let name_empty = name.is_empty() && !name_active;
+            let desc_empty = description.is_empty() && !desc_active;
+
+            Some(
+                div()
+                    .id("modal-backdrop-create")
+                    .absolute()
+                    .inset_0()
+                    .bg(rgba_u8(10, 10, 14, 0.48))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.modal = ModalState::None;
+                        this.active_input = ActiveInput::None;
+                        cx.notify();
+                    }))
+                    .child(
+                        glass_elevated(palette)
+                            .id("modal-create-card")
+                            .w(px(440.0))
+                            .p(px(22.0))
+                            .flex()
+                            .flex_col()
+                            .gap(px(16.0))
+                            .on_click(|_, _, cx| {
+                                cx.stop_propagation();
+                            })
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .text_size(px(17.0))
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                                            .text_color(palette.text_primary)
+                                            .child("Nouvelle playlist"),
+                                    )
+                                    .child(
+                                        icon_button(
+                                            "modal-close-create",
+                                            "icons/close.svg",
+                                            15.0,
+                                            30.0,
+                                            palette.text_secondary,
+                                            palette,
+                                        )
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.modal = ModalState::None;
+                                            this.active_input = ActiveInput::None;
+                                            cx.notify();
+                                        })),
+                                    ),
+                            )
+                            // Champ Nom
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(6.0))
+                                    .child(
+                                        div()
+                                            .text_size(px(13.0))
+                                            .font_weight(gpui::FontWeight::MEDIUM)
+                                            .text_color(palette.text_secondary)
+                                            .child("Nom de la playlist"),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("input-pl-name")
+                                            .h(px(40.0))
+                                            .px(px(12.0))
+                                            .rounded(px(10.0))
+                                            .bg(palette.surface_subtle)
+                                            .border_1()
+                                            .border_color(if name_active {
+                                                palette.accent
+                                            } else {
+                                                palette.border_strong
+                                            })
+                                            .flex()
+                                            .items_center()
+                                            .text_size(px(14.0))
+                                            .text_color(if name_empty {
+                                                palette.text_muted
+                                            } else {
+                                                palette.text_primary
+                                            })
+                                            .cursor_text()
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.focus_handle.focus(window);
+                                                this.active_input = ActiveInput::NewPlaylistName;
+                                                cx.notify();
+                                            }))
+                                            .child(name_display),
+                                    ),
+                            )
+                            // Champ Description
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(6.0))
+                                    .child(
+                                        div()
+                                            .text_size(px(13.0))
+                                            .font_weight(gpui::FontWeight::MEDIUM)
+                                            .text_color(palette.text_secondary)
+                                            .child("Description (optionnelle)"),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("input-pl-desc")
+                                            .h(px(40.0))
+                                            .px(px(12.0))
+                                            .rounded(px(10.0))
+                                            .bg(palette.surface_subtle)
+                                            .border_1()
+                                            .border_color(if desc_active {
+                                                palette.accent
+                                            } else {
+                                                palette.border_strong
+                                            })
+                                            .flex()
+                                            .items_center()
+                                            .text_size(px(14.0))
+                                            .text_color(if desc_empty {
+                                                palette.text_muted
+                                            } else {
+                                                palette.text_primary
+                                            })
+                                            .cursor_text()
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.focus_handle.focus(window);
+                                                this.active_input = ActiveInput::NewPlaylistDesc;
+                                                cx.notify();
+                                            }))
+                                            .child(desc_display),
+                                    ),
+                            )
+                            // Actions
+                            .child(
+                                div()
+                                    .flex()
+                                    .justify_end()
+                                    .gap(px(8.0))
+                                    .child(
+                                        glass_button("modal-cancel-create", None, "Annuler", palette)
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.modal = ModalState::None;
+                                                this.active_input = ActiveInput::None;
+                                                cx.notify();
+                                            })),
+                                    )
+                                    .child(
+                                        primary_button("modal-submit-create", None, "Créer", palette)
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.submit_create_playlist();
+                                                cx.notify();
+                                            })),
+                                    ),
+                            ),
+                    )
+                    .into_any_element(),
+            )
+        }
+        ModalState::AddToPlaylist { track_id } => {
+            let tid = *track_id;
+            let track_label = app
+                .track_by_id(tid)
+                .map(|t| format!("{} — {}", t.title, t.artist))
+                .unwrap_or_default();
+
+            let mut list = div().flex().flex_col().gap(px(6.0));
+            if app.playlists.is_empty() {
+                list = list.child(
+                    div()
+                        .py(px(14.0))
+                        .text_size(px(13.5))
+                        .text_color(palette.text_secondary)
+                        .child("Aucune playlist pour le moment."),
+                );
+            } else {
+                for pl in &app.playlists {
+                    let pl_id = pl.id;
+                    let already = pl.track_ids.contains(&tid);
+                    let hover_bg = palette.surface_hover;
+                    let accent = palette.accent;
+                    list = list.child(
+                        div()
+                            .id(("pick-pl", pl_id as usize))
+                            .px(px(12.0))
+                            .py(px(10.0))
+                            .rounded(px(10.0))
+                            .bg(palette.surface_subtle)
+                            .border_1()
+                            .border_color(palette.border)
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(hover_bg).border_color(accent))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.add_track_to_playlist(pl_id, tid);
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .text_size(px(14.0))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(palette.text_primary)
+                                    .child(pl.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.0))
+                                    .text_color(if already {
+                                        palette.accent
+                                    } else {
+                                        palette.text_muted
+                                    })
+                                    .child(if already {
+                                        "Déjà présent".to_string()
+                                    } else {
+                                        format!("{} titres", pl.track_ids.len())
+                                    }),
+                            ),
+                    );
+                }
+            }
+
+            Some(
+                div()
+                    .id("modal-backdrop-add")
+                    .absolute()
+                    .inset_0()
+                    .bg(rgba_u8(10, 10, 14, 0.48))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.modal = ModalState::None;
+                        cx.notify();
+                    }))
+                    .child(
+                        glass_elevated(palette)
+                            .id("modal-add-card")
+                            .w(px(430.0))
+                            .p(px(22.0))
+                            .flex()
+                            .flex_col()
+                            .gap(px(14.0))
+                            .on_click(|_, _, cx| {
+                                cx.stop_propagation();
+                            })
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .text_size(px(17.0))
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                                            .text_color(palette.text_primary)
+                                            .child("Ajouter à une playlist"),
+                                    )
+                                    .child(
+                                        icon_button(
+                                            "modal-close-add",
+                                            "icons/close.svg",
+                                            15.0,
+                                            30.0,
+                                            palette.text_secondary,
+                                            palette,
+                                        )
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.modal = ModalState::None;
+                                            cx.notify();
+                                        })),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(13.0))
+                                    .text_color(palette.text_secondary)
+                                    .truncate()
+                                    .child(track_label),
+                            )
+                            .child(list)
+                            .child(
+                                div()
+                                    .flex()
+                                    .justify_between()
+                                    .items_center()
+                                    .child(
+                                        glass_button(
+                                            "modal-add-new-pl",
+                                            Some("icons/plus.svg"),
+                                            "Nouvelle playlist",
+                                            palette,
+                                        )
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.open_create_playlist_modal();
+                                            cx.notify();
+                                        })),
+                                    )
+                                    .child(
+                                        glass_button("modal-add-close", None, "Fermer", palette)
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.modal = ModalState::None;
+                                                cx.notify();
+                                            })),
+                                    ),
+                            ),
+                    )
+                    .into_any_element(),
+            )
+        }
+    }
+}
