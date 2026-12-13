@@ -16,7 +16,9 @@ pub fn rgba_u8(r: u8, g: u8, b: u8, a: f32) -> Hsla {
 #[derive(Debug, Clone, Copy)]
 pub struct ThemePalette {
     pub is_dark: bool,
+    /// Fond racine 100% opaque (jamais de transparence laissant voir le bureau)
     pub window_bg: Hsla,
+    pub titlebar_bg: Hsla,
     pub sidebar_bg: Hsla,
     pub surface: Hsla,
     pub surface_elevated: Hsla,
@@ -37,39 +39,35 @@ pub struct ThemePalette {
     pub shadow_color: Hsla,
     pub ambient_primary: Hsla,
     pub ambient_secondary: Hsla,
-    pub overlay_bg: Hsla,
+    /// Voile coloré au-dessus de l'image d'album floutée dans l'app principale
+    pub main_blur_veil: Hsla,
+    /// Voile coloré au-dessus de l'image d'album floutée en vue En cours de lecture
+    pub now_playing_veil: Hsla,
 }
 
 impl ThemePalette {
     pub fn resolve(settings: &AppSettings, track_ambient: Option<([u8; 3], [u8; 3])>) -> Self {
         let glass_alpha = (settings.glass_opacity.clamp(50, 96) as f32) / 100.0;
-        let window_alpha = if settings.window_transparency {
-            (glass_alpha + 0.10).min(0.94)
-        } else {
-            1.0
-        };
 
         let mut palette = match settings.theme {
-            ThemeId::CreamyWhite => creamy_white::palette(glass_alpha, window_alpha),
-            ThemeId::DeepBlack => deep_black::palette(glass_alpha, window_alpha),
-            ThemeId::CreamyDarcula => creamy_darcula::palette(glass_alpha, window_alpha),
+            ThemeId::CreamyWhite => creamy_white::palette(glass_alpha),
+            ThemeId::DeepBlack => deep_black::palette(glass_alpha),
+            ThemeId::CreamyDarcula => creamy_darcula::palette(glass_alpha),
         };
 
-        // Apply custom accent preset if user overrode theme default
         if settings.accent != AccentPreset::ThemeDefault {
             let is_dark = settings.theme.is_dark();
             let (accent, contrast) = accent_colors(settings.accent, is_dark);
             palette.accent = accent;
             palette.accent_contrast = contrast;
-            palette.accent_soft = accent.opacity(if is_dark { 0.18 } else { 0.14 });
+            palette.accent_soft = accent.opacity(if is_dark { 0.20 } else { 0.15 });
         }
 
-        // Apply ambient cover glow tint derived from current track's artwork
         if settings.ambient_glow {
             if let Some((c1, c2)) = track_ambient {
-                let strength = if palette.is_dark { 0.22 } else { 0.16 };
+                let strength = if palette.is_dark { 0.30 } else { 0.22 };
                 palette.ambient_primary = rgba_u8(c1[0], c1[1], c1[2], strength);
-                palette.ambient_secondary = rgba_u8(c2[0], c2[1], c2[2], strength * 0.78);
+                palette.ambient_secondary = rgba_u8(c2[0], c2[1], c2[2], strength * 0.80);
             }
         } else {
             palette.ambient_primary = rgba_u8(0, 0, 0, 0.0);
@@ -83,19 +81,19 @@ impl ThemePalette {
         match theme {
             ThemeId::CreamyWhite => (
                 rgba_u8(247, 242, 233, 1.0),
-                rgba_u8(255, 252, 246, 0.9),
+                rgba_u8(255, 252, 246, 0.94),
                 rgba_u8(184, 107, 67, 1.0),
                 rgba_u8(34, 29, 24, 0.35),
             ),
             ThemeId::DeepBlack => (
-                rgba_u8(8, 8, 11, 1.0),
-                rgba_u8(24, 24, 31, 0.9),
+                rgba_u8(9, 9, 13, 1.0),
+                rgba_u8(24, 24, 31, 0.94),
                 rgba_u8(229, 192, 137, 1.0),
                 rgba_u8(244, 242, 238, 0.35),
             ),
             ThemeId::CreamyDarcula => (
                 rgba_u8(31, 29, 35, 1.0),
-                rgba_u8(52, 48, 58, 0.9),
+                rgba_u8(52, 48, 58, 0.94),
                 rgba_u8(217, 155, 102, 1.0),
                 rgba_u8(242, 233, 218, 0.35),
             ),

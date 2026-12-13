@@ -27,6 +27,7 @@ fn fallback_gradient_for_seed(seed: &str) -> (Hsla, Hsla) {
     )
 }
 
+/// Pochette carrée avec coins arrondis appliqués directement sur l'élément `img()` GPU.
 pub fn artwork_box(
     artwork_path: Option<&PathBuf>,
     seed: &str,
@@ -53,7 +54,8 @@ pub fn artwork_box(
     {
         return base.child(
             img(path.clone())
-                .size(px(size_px))
+                .size_full()
+                .rounded(px((radius_px - 1.0).max(0.0)))
                 .object_fit(ObjectFit::Cover),
         );
     }
@@ -70,6 +72,57 @@ pub fn artwork_box(
     .child(icon_svg(
         "icons/music-note.svg",
         (size_px * 0.34).clamp(16.0, 56.0),
-        rgba_u8(255, 252, 246, 0.82),
+        rgba_u8(255, 252, 246, 0.85),
     ))
+}
+
+/// Arrière-plan 100% opaque composé de la pochette floutée par flou gaussien + voile du thème.
+/// Ne laisse jamais apparaître le bureau ou d'autres fenêtres derrière l'application.
+pub fn blurred_backdrop_layer(
+    blurred_path: Option<&PathBuf>,
+    palette: &ThemePalette,
+    veil: Hsla,
+    show_blur: bool,
+    window_rounding: f32,
+) -> Div {
+    let mut layer = div()
+        .absolute()
+        .inset_0()
+        .rounded(px(window_rounding))
+        .overflow_hidden()
+        .bg(palette.window_bg);
+
+    if show_blur {
+        if let Some(path) = blurred_path
+            && path.exists()
+        {
+            layer = layer.child(
+                img(path.clone())
+                    .size_full()
+                    .rounded(px(window_rounding))
+                    .object_fit(ObjectFit::Cover),
+            );
+        } else {
+            layer = layer
+                .child(
+                    div().absolute().inset_0().bg(linear_gradient(
+                        130.0,
+                        linear_color_stop(palette.ambient_primary, 0.0),
+                        linear_color_stop(palette.ambient_secondary, 1.0),
+                    )),
+                )
+                .child(
+                    div().absolute().inset_0().bg(linear_gradient(
+                        315.0,
+                        linear_color_stop(palette.ambient_secondary, 0.0),
+                        linear_color_stop(palette.ambient_primary.opacity(0.0), 0.65),
+                    )),
+                );
+        }
+
+        // Voile coloré du thème au-dessus de l'image floutée pour une lisibilité irréprochable
+        layer = layer.child(div().absolute().inset_0().bg(veil));
+    }
+
+    layer
 }
