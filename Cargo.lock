@@ -5910,6 +5910,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "smol",
  "symphonia",
  "symphonia-core",
  "symphonia-opus",

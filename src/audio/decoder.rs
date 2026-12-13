@@ -95,6 +95,14 @@ pub struct SymphoniaSource {
 }
 
 impl SymphoniaSource {
+    pub fn sample_rate(&self) -> u32 {
+        self.sample_rate
+    }
+
+    pub fn duration_secs(&self) -> Option<f64> {
+        self.duration_secs
+    }
+
     pub fn open(path: &Path) -> Result<Self> {
         let file = File::open(path)
             .with_context(|| format!("Impossible d'ouvrir le fichier {}", path.display()))?;
