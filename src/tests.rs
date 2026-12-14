@@ -411,3 +411,58 @@ fn test_shuffle_queue_reversible_back_and_next() {
     idx = (idx + 1) % shuffled.len();
     assert_eq!(shuffled[idx], third);
 }
+
+#[test]
+fn test_format_badges_default_off_and_subtitle_dedup() {
+    let defaults = AppSettings::default();
+    assert!(
+        !defaults.show_format_badges,
+        "Les badges de format audio doivent être désactivés par défaut"
+    );
+
+    let duplicate_album = Track {
+        id: 1,
+        path: PathBuf::from("/music/a.mp3"),
+        title: "Aenigmata de larmes".to_string(),
+        artist: "HOYO-MiX - Topic".to_string(),
+        album: "HOYO-MiX - Topic".to_string(),
+        album_artist: None,
+        track_number: None,
+        disc_number: None,
+        year: None,
+        genre: None,
+        duration_secs: 163.0,
+        format: "MP3".to_string(),
+        sample_rate: Some(48_000),
+        bit_depth: None,
+        bitrate_kbps: Some(320),
+        play_count: 0,
+        last_played_at: None,
+        is_favorite: false,
+        artwork_path: None,
+        ambient_rgb: None,
+        ambient_secondary_rgb: None,
+        file_mtime: 0,
+    };
+    assert_eq!(
+        duplicate_album.display_subtitle(true, " · "),
+        "HOYO-MiX - Topic"
+    );
+    assert_eq!(
+        duplicate_album.display_subtitle(false, " · "),
+        "HOYO-MiX - Topic"
+    );
+
+    let distinct_album = Track {
+        album: "Fontaine OST".to_string(),
+        ..duplicate_album
+    };
+    assert_eq!(
+        distinct_album.display_subtitle(true, " · "),
+        "HOYO-MiX - Topic · Fontaine OST"
+    );
+    assert_eq!(
+        distinct_album.display_subtitle(false, " · "),
+        "HOYO-MiX - Topic"
+    );
+}

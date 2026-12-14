@@ -140,9 +140,47 @@ impl RepeatMode {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum AllTracksSort {
+    #[default]
+    AlphaAsc,
+    AlphaDesc,
+    DurationDesc,
+    DurationAsc,
+}
+
+impl AllTracksSort {
+    pub fn is_alpha(self) -> bool {
+        matches!(self, AllTracksSort::AlphaAsc | AllTracksSort::AlphaDesc)
+    }
+
+    pub fn is_duration(self) -> bool {
+        matches!(self, AllTracksSort::DurationDesc | AllTracksSort::DurationAsc)
+    }
+
+    pub fn alpha_label(self) -> &'static str {
+        match self {
+            AllTracksSort::AlphaDesc => "Z–A",
+            _ => "A–Z",
+        }
+    }
+
+    pub fn duration_label(self) -> &'static str {
+        match self {
+            AllTracksSort::DurationAsc => "Durée ↑",
+            AllTracksSort::DurationDesc => "Durée ↓",
+            _ => "Durée",
+        }
+    }
+}
+
+pub const CURRENT_SETTINGS_SCHEMA: u32 = 2;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
+    pub settings_schema_version: u32,
     pub theme: ThemeId,
     pub accent: AccentPreset,
     pub glass_opacity: u8,
@@ -151,6 +189,7 @@ pub struct AppSettings {
     pub density: ListDensity,
     pub font_scale: FontScale,
     pub show_format_badges: bool,
+    pub all_tracks_sort: AllTracksSort,
     pub gapless: bool,
     pub high_precision_resampling: bool,
     pub output_device: Option<String>,
@@ -170,6 +209,7 @@ impl Default for AppSettings {
             folders.push(music_dir);
         }
         Self {
+            settings_schema_version: CURRENT_SETTINGS_SCHEMA,
             theme: ThemeId::CreamyWhite,
             accent: AccentPreset::ThemeDefault,
             glass_opacity: 76,
@@ -177,7 +217,8 @@ impl Default for AppSettings {
             window_transparency: true,
             density: ListDensity::Airy,
             font_scale: FontScale::Normal,
-            show_format_badges: true,
+            show_format_badges: false,
+            all_tracks_sort: AllTracksSort::AlphaAsc,
             gapless: true,
             high_precision_resampling: true,
             output_device: None,

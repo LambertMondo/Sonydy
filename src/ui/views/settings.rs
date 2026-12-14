@@ -580,8 +580,8 @@ pub fn render_settings_view(
                         ))
                         .child(setting_row(
                             false,
-                            "Badges de format audio",
-                            "Affiche FLAC, OPUS, WAV, ALAC sur chaque piste",
+                            "Afficher le format audio",
+                            "Affiche le format (MP3, FLAC, OPUS, WAV…) sur les pistes et le lecteur",
                             toggle_switch("opt-formats", s.show_format_badges, palette)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     cx.stop_propagation();

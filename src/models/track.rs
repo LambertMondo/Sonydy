@@ -44,6 +44,23 @@ impl Track {
         format_seconds(self.duration_secs)
     }
 
+    /// Sous-titre propre sans doublon artiste/album (évite « Artiste · Artiste »).
+    pub fn display_subtitle(&self, include_album: bool, sep: &str) -> String {
+        let artist = self.artist.trim();
+        let album = self.album.trim();
+        let album_is_redundant = album.is_empty()
+            || album.eq_ignore_ascii_case(artist)
+            || album.eq_ignore_ascii_case("Album inconnu")
+            || album.eq_ignore_ascii_case("Unknown Album")
+            || album.eq_ignore_ascii_case("Single");
+
+        if !include_album || album_is_redundant {
+            artist.to_string()
+        } else {
+            format!("{artist}{sep}{album}")
+        }
+    }
+
     pub fn specs_label(&self) -> String {
         let mut parts = vec![self.format.clone()];
         if let (Some(bits), Some(sr)) = (self.bit_depth, self.sample_rate) {

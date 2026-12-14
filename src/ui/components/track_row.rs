@@ -1,4 +1,4 @@
-use crate::app::{ActiveView, SonydyApp};
+use crate::app::SonydyApp;
 use crate::models::{ListDensity, Track};
 use crate::theme::{Radii, ThemePalette};
 use crate::ui::components::artwork::artwork_box;
@@ -26,7 +26,6 @@ pub fn render_single_track_row(
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
     let is_mobile = layout == LayoutMode::Mobile;
-    let is_desktop = layout == LayoutMode::Desktop;
     let row_py = match app.settings.density {
         ListDensity::Airy => {
             if is_mobile {
@@ -43,7 +42,6 @@ pub fn render_single_track_row(
     let track_id = track.id;
     let is_current = app.current_track_id == Some(track_id);
     let is_playing_this = is_current && app.playback.is_playing;
-    let album_key = track.album_key();
     let queue_for_play = Rc::clone(&opts.context_queue);
     let hover_bg = palette.surface_hover;
 
@@ -148,26 +146,6 @@ pub fn render_single_track_row(
                         ),
                 ),
         );
-
-    if is_desktop {
-        row = row.child(
-            div()
-                .id(("track-album", track_id as usize + idx * 100_019))
-                .w(px(158.0))
-                .flex_shrink_0()
-                .text_size(px(12.5 * scale))
-                .text_color(palette.text_muted)
-                .truncate()
-                .cursor_pointer()
-                .hover(|s| s.text_color(palette.accent))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.navigate(ActiveView::AlbumDetail(album_key.clone()));
-                    cx.notify();
-                }))
-                .child(track.album.clone()),
-        );
-    }
 
     if show_formats {
         row = row.child(format_badge(track.format.clone(), palette));

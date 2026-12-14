@@ -3,7 +3,8 @@ use crate::integrations::{MprisBridge, MprisCommand, MprisStateUpdate};
 use crate::library::artwork::{ensure_blurred_artwork, resolve_display_artwork};
 use crate::library::{scan_folders, scan_single_files, LibraryWatcher, ScanReport};
 use crate::models::{
-    AccentPreset, Album, AppSettings, FontScale, ListDensity, Playlist, RepeatMode, ThemeId, Track,
+    AccentPreset, Album, AllTracksSort, AppSettings, FontScale, ListDensity, Playlist, RepeatMode,
+    ThemeId, Track,
 };
 use crate::perf::reclaim_unused_heap;
 use crate::storage::{db_path, load_settings, save_settings, Database};
@@ -11,7 +12,8 @@ use crate::theme::ThemePalette;
 use crate::ui::components::image_cache::LruImageCache;
 use crate::ui::layout::render_shell;
 use gpui::{
-    prelude::*, px, size, Context, Entity, FocusHandle, Focusable, KeyDownEvent, Render, Window,
+    prelude::*, px, size, Context, Entity, FocusHandle, Focusable, KeyDownEvent, Render,
+    UniformListScrollHandle, Window,
 };
 use rand::Rng;
 use std::collections::HashMap;
@@ -131,6 +133,7 @@ pub struct SonydyApp {
     pub is_compact_window: bool,
     pub sidebar_collapsed: bool,
     pub mobile_search_open: bool,
+    pub queue_scroll_handle: UniformListScrollHandle,
 
     // Background scan completion channel
     scan_tx: Sender<ScanReport>,
@@ -169,13 +172,6 @@ impl SonydyApp {
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window);
 
-        let initial_base: Vec<i64> = tracks.iter().map(|t| t.id).collect();
-        let initial_track = tracks.first().map(|t| t.id);
-        let initial_queue = if settings.shuffle {
-            build_shuffled_queue(&initial_base, initial_track)
-        } else {
-            initial_base.clone()
-        };
         let image_cache = LruImageCache::new(32, cx);
         db.shrink_memory();
 
@@ -194,9 +190,9 @@ impl SonydyApp {
             most_played_ids: Vec::new(),
             image_cache,
             playback: PlaybackSnapshot::default(),
-            base_queue: initial_base,
-            queue: initial_queue,
-            current_track_id: initial_track,
+            base_queue: Vec::new(),
+            queue: Vec::new(),
+            current_track_id: None,
             blurred_backdrop: None,
             active_view: ActiveView::Home,
             home_tab: HomeTab::AllTracks,
@@ -212,6 +208,7 @@ impl SonydyApp {
             is_compact_window: false,
             sidebar_collapsed: false,
             mobile_search_open: false,
+            queue_scroll_handle: UniformListScrollHandle::new(),
             scan_tx,
             scan_rx,
             last_mpris_key: (None, false, 0),
@@ -219,6 +216,13 @@ impl SonydyApp {
         };
 
         app.rebuild_indexes();
+        app.base_queue = app.all_track_ids.clone();
+        app.current_track_id = app.all_track_ids.first().copied();
+        app.queue = if app.settings.shuffle {
+            build_shuffled_queue(&app.base_queue, app.current_track_id)
+        } else {
+            app.base_queue.clone()
+        };
         app.refresh_blurred_backdrop();
 
         // Observe les changements de taille / maximisation de fenêtre
@@ -331,15 +335,47 @@ impl SonydyApp {
     pub fn rebuild_indexes(&mut self) {
         self.track_index.clear();
         self.track_index.reserve(self.tracks.len());
-        self.all_track_ids.clear();
-        self.all_track_ids.reserve(self.tracks.len());
         for (idx, t) in self.tracks.iter().enumerate() {
             self.track_index.insert(t.id, idx);
-            self.all_track_ids.push(t.id);
         }
 
-        let mut order: Vec<usize> = (0..self.tracks.len()).collect();
-        order.sort_by(|&ia, &ib| {
+        // Onglet « Tous les morceaux » : tri alphabétique ou par durée (indépendant des écoutes)
+        let mut all_order: Vec<usize> = (0..self.tracks.len()).collect();
+        let sort_mode = self.settings.all_tracks_sort;
+        all_order.sort_by(|&ia, &ib| {
+            let a = &self.tracks[ia];
+            let b = &self.tracks[ib];
+            match sort_mode {
+                AllTracksSort::AlphaAsc => a
+                    .title
+                    .to_lowercase()
+                    .cmp(&b.title.to_lowercase())
+                    .then_with(|| a.artist.to_lowercase().cmp(&b.artist.to_lowercase())),
+                AllTracksSort::AlphaDesc => b
+                    .title
+                    .to_lowercase()
+                    .cmp(&a.title.to_lowercase())
+                    .then_with(|| b.artist.to_lowercase().cmp(&a.artist.to_lowercase())),
+                AllTracksSort::DurationDesc => b
+                    .duration_secs
+                    .total_cmp(&a.duration_secs)
+                    .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase())),
+                AllTracksSort::DurationAsc => a
+                    .duration_secs
+                    .total_cmp(&b.duration_secs)
+                    .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase())),
+            }
+        });
+        self.all_track_ids = all_order.into_iter().map(|i| self.tracks[i].id).collect();
+
+        // Onglet « Plus écoutés » : uniquement les morceaux déjà écoutés (play_count > 0)
+        let mut played_order: Vec<usize> = self
+            .tracks
+            .iter()
+            .enumerate()
+            .filter_map(|(i, t)| (t.play_count > 0).then_some(i))
+            .collect();
+        played_order.sort_by(|&ia, &ib| {
             let a = &self.tracks[ia];
             let b = &self.tracks[ib];
             b.play_count
@@ -347,7 +383,13 @@ impl SonydyApp {
                 .then_with(|| b.last_played_at.cmp(&a.last_played_at))
                 .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
         });
-        self.most_played_ids = order.into_iter().map(|i| self.tracks[i].id).collect();
+        self.most_played_ids = played_order.into_iter().map(|i| self.tracks[i].id).collect();
+    }
+
+    pub fn set_all_tracks_sort(&mut self, sort: AllTracksSort) {
+        self.settings.all_tracks_sort = sort;
+        self.persist_settings();
+        self.rebuild_indexes();
     }
 
     pub fn current_track(&self) -> Option<&Track> {
