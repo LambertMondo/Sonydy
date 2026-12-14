@@ -39,19 +39,22 @@ pub fn artwork_box(
     palette: &ThemePalette,
 ) -> Div {
     let inner_r = (radius_px - 1.0).max(0.0);
-    let base = div()
+    let mut base = div()
         .size(px(size_px))
         .rounded(px(radius_px))
         .overflow_hidden()
         .flex_shrink_0()
         .border_1()
-        .border_color(palette.border)
-        .shadow(vec![BoxShadow {
+        .border_color(palette.border);
+
+    if !palette.no_shadows {
+        base = base.shadow(vec![BoxShadow {
             color: palette.shadow_color,
-            offset: point(px(0.0), px(6.0)),
-            blur_radius: px(16.0),
+            offset: point(px(0.0), px(4.0)),
+            blur_radius: px(12.0),
             spread_radius: px(0.0),
         }]);
+    }
 
     let large = size_px > 190.0;
     if let Some(raw_path) = artwork_path

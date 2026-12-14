@@ -1,6 +1,6 @@
 use crate::app::{ActiveView, SonydyApp};
 use crate::models::{ListDensity, Track};
-use crate::theme::ThemePalette;
+use crate::theme::{Radii, ThemePalette};
 use crate::ui::components::artwork::artwork_box;
 use crate::ui::components::button::{icon_button, icon_svg};
 use crate::ui::components::glass_panel::{format_badge, glass_card};
@@ -71,7 +71,7 @@ pub fn render_single_track_row(
         .w_full()
         .px(px(if is_mobile { 6.0 } else { 10.0 }))
         .py(px(row_py))
-        .rounded(px(12.0))
+        .rounded(px(Radii::CONTROL))
         .flex()
         .items_center()
         .gap(px(if is_mobile { 8.0 } else { 12.0 }))
@@ -113,7 +113,7 @@ pub fn render_single_track_row(
                     track.artwork_path.as_ref(),
                     &track.album,
                     if is_mobile { 38.0 } else { 42.0 },
-                    10.0,
+                    Radii::CONTROL,
                     palette,
                 ))
                 .child(
@@ -256,7 +256,8 @@ pub fn render_single_track_row(
 
     actions = actions.child(
         div()
-            .w(px(if is_mobile { 36.0 } else { 42.0 }))
+            .w(px(if is_mobile { 40.0 } else { 46.0 }))
+            .flex_shrink_0()
             .text_size(px(12.0))
             .text_color(palette.text_muted)
             .flex()

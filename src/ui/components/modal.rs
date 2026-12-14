@@ -1,6 +1,6 @@
 use crate::app::{ActiveInput, ModalState, SonydyApp};
-use crate::theme::{rgba_u8, ThemePalette};
-use crate::ui::components::button::{glass_button, icon_button, primary_button};
+use crate::theme::{rgba_u8, Radii, ThemePalette};
+use crate::ui::components::button::{icon_button, primary_button, text_button, tinted_button};
 use crate::ui::components::glass_panel::glass_elevated;
 use crate::ui::layout::LayoutMode;
 use gpui::{div, prelude::*, px, AnyElement, Context};
@@ -12,10 +12,16 @@ pub fn render_modals(
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> Option<AnyElement> {
-    let modal_width = if layout == LayoutMode::Mobile {
+    // Largeurs canoniques CamerInd (`AppDialogWidth.form` = 420, `message/choice` = 380)
+    let form_width = if layout == LayoutMode::Mobile {
         328.0
     } else {
-        436.0
+        420.0
+    };
+    let choice_width = if layout == LayoutMode::Mobile {
+        328.0
+    } else {
+        380.0
     };
 
     match &app.modal {
@@ -61,7 +67,8 @@ pub fn render_modals(
                         glass_elevated(palette)
                             .id("modal-create-card")
                             .occlude()
-                            .w(px(modal_width))
+                            .w(px(form_width))
+                            .rounded(px(Radii::MODAL))
                             .p(px(22.0))
                             .flex()
                             .flex_col()
@@ -190,7 +197,7 @@ pub fn render_modals(
                                     .justify_end()
                                     .gap(px(8.0))
                                     .child(
-                                        glass_button("modal-cancel-create", None, "Annuler", palette)
+                                        text_button("modal-cancel-create", "Annuler", palette)
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 cx.stop_propagation();
                                                 this.modal = ModalState::None;
@@ -297,7 +304,8 @@ pub fn render_modals(
                         glass_elevated(palette)
                             .id("modal-add-card")
                             .occlude()
-                            .w(px(modal_width))
+                            .w(px(choice_width))
+                            .rounded(px(Radii::MODAL))
                             .p(px(22.0))
                             .flex()
                             .flex_col()
@@ -347,7 +355,7 @@ pub fn render_modals(
                                     .justify_between()
                                     .items_center()
                                     .child(
-                                        glass_button(
+                                        tinted_button(
                                             "modal-add-new-pl",
                                             Some("icons/plus.svg"),
                                             "Nouvelle",
@@ -360,7 +368,7 @@ pub fn render_modals(
                                         })),
                                     )
                                     .child(
-                                        glass_button("modal-add-close", None, "Fermer", palette)
+                                        text_button("modal-add-close", "Fermer", palette)
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 cx.stop_propagation();
                                                 this.modal = ModalState::None;
