@@ -1,33 +1,49 @@
 use crate::theme::tokens::{rgba_u8, ThemePalette};
 
-/// Thème natif 1 : Glassy Blanc Crème (Porcelaine chaude & verre givré lumineux — 100% opaque)
+/// Thème natif 1 : Glassy Blanc Crème (« The Clean Aperture » — papier `#FDFBF7`,
+/// cartes blanches `#FFFFFF` nettes, chrome flottante en verre dépoli lumineux).
 pub fn palette(glass_alpha: f32) -> ThemePalette {
-    let accent = rgba_u8(184, 107, 67, 1.0); // Caramel chaud
+    let accent_rgb = [164, 88, 49]; // Caramel profond (5.4:1 WCAG AA sur #FDFBF7)
+    let accent = rgba_u8(accent_rgb[0], accent_rgb[1], accent_rgb[2], 1.0);
+    let window_bg_rgb = [253, 251, 247]; // #FDFBF7 papier chaud
+    let surface_rgb = [255, 255, 255]; // #FFFFFF cartes nettes
+    let text_primary_rgb = [28, 25, 23]; // #1C1917 encre chaude
+    let text_secondary_rgb = [78, 72, 66]; // >8:1
+    let text_muted_rgb = [108, 101, 94]; // >5.2:1 sur #FDFBF7
+
     ThemePalette {
         is_dark: false,
-        window_bg: rgba_u8(246, 240, 230, 1.0),
-        titlebar_bg: rgba_u8(251, 247, 240, 0.86),
-        sidebar_bg: rgba_u8(255, 252, 246, (glass_alpha * 0.88).clamp(0.68, 0.94)),
-        surface: rgba_u8(255, 252, 246, glass_alpha.clamp(0.62, 0.95)),
-        surface_elevated: rgba_u8(255, 253, 249, (glass_alpha + 0.14).clamp(0.84, 0.98)),
-        surface_subtle: rgba_u8(122, 104, 84, 0.075),
-        surface_hover: rgba_u8(122, 104, 84, 0.125),
-        surface_active: rgba_u8(122, 104, 84, 0.18),
-        border: rgba_u8(120, 100, 78, 0.17),
-        border_strong: rgba_u8(120, 100, 78, 0.28),
-        specular: rgba_u8(255, 255, 255, 0.90),
-        text_primary: rgba_u8(34, 29, 24, 1.0),
-        text_secondary: rgba_u8(92, 82, 72, 1.0),
-        text_muted: rgba_u8(124, 112, 101, 1.0),
+        no_shadows: false,
+        window_bg: rgba_u8(window_bg_rgb[0], window_bg_rgb[1], window_bg_rgb[2], 1.0),
+        titlebar_bg: rgba_u8(253, 251, 247, 0.96),
+        sidebar_bg: rgba_u8(248, 245, 239, 1.0), // Rail solide papier secondaire (pas de verre sur le rail)
+        surface: rgba_u8(surface_rgb[0], surface_rgb[1], surface_rgb[2], 1.0), // Cartes blanches propres
+        surface_elevated: rgba_u8(255, 254, 251, (glass_alpha + 0.14).clamp(0.86, 0.97)), // Chrome flottante
+        surface_subtle: rgba_u8(244, 241, 235, 1.0),
+        surface_hover: rgba_u8(120, 106, 90, 0.08),
+        surface_active: rgba_u8(120, 106, 90, 0.14),
+        border: rgba_u8(226, 221, 212, 0.95),
+        border_strong: rgba_u8(204, 196, 184, 0.95),
+        border_hover: accent.opacity(0.38),
+        tinted_bg: accent.opacity(0.08),
+        tinted_border: accent.opacity(0.38),
+        text_primary: rgba_u8(text_primary_rgb[0], text_primary_rgb[1], text_primary_rgb[2], 1.0),
+        text_secondary: rgba_u8(text_secondary_rgb[0], text_secondary_rgb[1], text_secondary_rgb[2], 1.0),
+        text_muted: rgba_u8(text_muted_rgb[0], text_muted_rgb[1], text_muted_rgb[2], 1.0),
         accent,
-        accent_soft: accent.opacity(0.15),
-        accent_contrast: rgba_u8(255, 250, 245, 1.0),
-        heart: rgba_u8(201, 87, 74, 1.0),
-        slider_track: rgba_u8(95, 85, 75, 0.26),
-        shadow_color: rgba_u8(64, 48, 30, 0.14),
-        ambient_primary: rgba_u8(212, 150, 106, 0.22),
-        ambient_secondary: rgba_u8(154, 178, 162, 0.18),
-        main_blur_veil: rgba_u8(246, 240, 230, 0.80),
-        now_playing_veil: rgba_u8(246, 240, 230, 0.64),
+        accent_soft: accent.opacity(0.12),
+        accent_contrast: rgba_u8(255, 251, 247, 1.0),
+        heart: rgba_u8(184, 54, 68, 1.0),
+        slider_track: rgba_u8(120, 108, 96, 0.22),
+        shadow_color: rgba_u8(48, 36, 24, 0.10),
+        ambient_primary: rgba_u8(212, 150, 106, 0.18),
+        ambient_secondary: rgba_u8(154, 178, 162, 0.14),
+        now_playing_veil: rgba_u8(253, 251, 247, 0.66),
+        window_bg_rgb,
+        surface_rgb,
+        text_primary_rgb,
+        text_secondary_rgb,
+        text_muted_rgb,
+        accent_rgb,
     }
 }

@@ -32,6 +32,7 @@ fn main() {
     Application::new()
         .with_assets(SonydyAssets)
         .run(move |cx: &mut App| {
+            SonydyAssets::register_fonts(cx);
             let bounds = Bounds::centered(None, size(px(1240.0), px(800.0)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),

@@ -1,33 +1,49 @@
 use crate::theme::tokens::{rgba_u8, ThemePalette};
 
-/// Thème natif 2 : Noir Profond (Obsidienne OLED & verre fumé aux arêtes fines — 100% opaque)
+/// Thème natif 2 : Noir Profond OLED (« The Clean Aperture » — noir pur `#000000`,
+/// gris strictement neutres R = G = B, séparation par contours fins sans ombres portées).
 pub fn palette(glass_alpha: f32) -> ThemePalette {
-    let accent = rgba_u8(229, 192, 137, 1.0); // Champagne doré doux
+    let accent_rgb = [229, 192, 137]; // Champagne doré doux (>12:1 sur #111111)
+    let accent = rgba_u8(accent_rgb[0], accent_rgb[1], accent_rgb[2], 1.0);
+    let window_bg_rgb = [0, 0, 0]; // #000000 OLED natif
+    let surface_rgb = [17, 17, 17]; // #111111 gris neutre pur
+    let text_primary_rgb = [253, 251, 247]; // #FDFBF7
+    let text_secondary_rgb = [212, 212, 212]; // #D4D4D4 gris neutre
+    let text_muted_rgb = [148, 148, 148]; // #949494 (>6:1 sur #111111)
+
     ThemePalette {
         is_dark: true,
-        window_bg: rgba_u8(9, 9, 13, 1.0),
-        titlebar_bg: rgba_u8(14, 14, 19, 0.86),
-        sidebar_bg: rgba_u8(16, 16, 22, (glass_alpha * 0.88).clamp(0.68, 0.94)),
-        surface: rgba_u8(20, 20, 27, glass_alpha.clamp(0.60, 0.94)),
-        surface_elevated: rgba_u8(28, 28, 36, (glass_alpha + 0.14).clamp(0.84, 0.97)),
-        surface_subtle: rgba_u8(255, 255, 255, 0.055),
-        surface_hover: rgba_u8(255, 255, 255, 0.10),
-        surface_active: rgba_u8(255, 255, 255, 0.15),
-        border: rgba_u8(255, 255, 255, 0.11),
-        border_strong: rgba_u8(255, 255, 255, 0.21),
-        specular: rgba_u8(255, 255, 255, 0.14),
-        text_primary: rgba_u8(244, 242, 238, 1.0),
-        text_secondary: rgba_u8(174, 170, 180, 1.0),
-        text_muted: rgba_u8(126, 122, 134, 1.0),
+        no_shadows: true,
+        window_bg: rgba_u8(0, 0, 0, 1.0),
+        titlebar_bg: rgba_u8(0, 0, 0, 1.0),
+        sidebar_bg: rgba_u8(10, 10, 10, 1.0), // #0A0A0A rail neutre séparé par filet 1 px
+        surface: rgba_u8(17, 17, 17, 1.0),    // #111111 carte solide neutre
+        surface_elevated: rgba_u8(24, 24, 24, (glass_alpha + 0.14).clamp(0.86, 0.96)), // Verre fumé neutre
+        surface_subtle: rgba_u8(26, 26, 26, 1.0), // #1A1A1A contrôle neutre
+        surface_hover: rgba_u8(255, 255, 255, 0.07),
+        surface_active: rgba_u8(255, 255, 255, 0.12),
+        border: rgba_u8(42, 42, 42, 1.0),        // #2A2A2A contour net OLED
+        border_strong: rgba_u8(56, 56, 56, 1.0), // #383838 contour chrome
+        border_hover: accent.opacity(0.38),
+        tinted_bg: accent.opacity(0.12),
+        tinted_border: accent.opacity(0.38),
+        text_primary: rgba_u8(text_primary_rgb[0], text_primary_rgb[1], text_primary_rgb[2], 1.0),
+        text_secondary: rgba_u8(text_secondary_rgb[0], text_secondary_rgb[1], text_secondary_rgb[2], 1.0),
+        text_muted: rgba_u8(text_muted_rgb[0], text_muted_rgb[1], text_muted_rgb[2], 1.0),
         accent,
-        accent_soft: accent.opacity(0.18),
-        accent_contrast: rgba_u8(18, 16, 13, 1.0),
-        heart: rgba_u8(239, 111, 108, 1.0),
-        slider_track: rgba_u8(255, 255, 255, 0.22),
-        shadow_color: rgba_u8(0, 0, 0, 0.58),
-        ambient_primary: rgba_u8(229, 192, 137, 0.22),
-        ambient_secondary: rgba_u8(114, 132, 186, 0.18),
-        main_blur_veil: rgba_u8(9, 9, 13, 0.78),
-        now_playing_veil: rgba_u8(9, 9, 13, 0.58),
+        accent_soft: accent.opacity(0.16),
+        accent_contrast: rgba_u8(16, 14, 11, 1.0),
+        heart: rgba_u8(244, 120, 126, 1.0),
+        slider_track: rgba_u8(255, 255, 255, 0.20),
+        shadow_color: rgba_u8(0, 0, 0, 0.0), // Zéro ombre sur le noir OLED
+        ambient_primary: rgba_u8(229, 192, 137, 0.20),
+        ambient_secondary: rgba_u8(120, 120, 120, 0.14),
+        now_playing_veil: rgba_u8(0, 0, 0, 0.62),
+        window_bg_rgb,
+        surface_rgb,
+        text_primary_rgb,
+        text_secondary_rgb,
+        text_muted_rgb,
+        accent_rgb,
     }
 }

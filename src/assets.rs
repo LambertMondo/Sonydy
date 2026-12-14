@@ -1,8 +1,31 @@
 use anyhow::Result;
-use gpui::{AssetSource, SharedString};
+use gpui::{App, AssetSource, SharedString};
 use std::borrow::Cow;
 
 pub struct SonydyAssets;
+
+pub const BRAND_FONT_FAMILY: &str = "Plus Jakarta Sans";
+
+const EMBEDDED_FONTS: &[&[u8]] = &[
+    include_bytes!("../assets/fonts/PlusJakartaSans-Regular.ttf"),
+    include_bytes!("../assets/fonts/PlusJakartaSans-Medium.ttf"),
+    include_bytes!("../assets/fonts/PlusJakartaSans-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/PlusJakartaSans-Bold.ttf"),
+    include_bytes!("../assets/fonts/PlusJakartaSans-ExtraBold.ttf"),
+];
+
+impl SonydyAssets {
+    /// Enregistre la police de marque Plus Jakarta Sans (5 graisses embarquées localement).
+    pub fn register_fonts(cx: &App) {
+        let fonts = EMBEDDED_FONTS
+            .iter()
+            .map(|bytes| Cow::Borrowed(*bytes))
+            .collect();
+        if let Err(err) = cx.text_system().add_fonts(fonts) {
+            log::warn!("Impossible de charger Plus Jakarta Sans : {err}");
+        }
+    }
+}
 
 const ICONS: &[(&str, &[u8])] = &[
     ("icons/logo.svg", include_bytes!("../assets/icons/logo.svg")),
@@ -89,6 +112,10 @@ const ICONS: &[(&str, &[u8])] = &[
     (
         "icons/compact.svg",
         include_bytes!("../assets/icons/compact.svg"),
+    ),
+    (
+        "icons/panel-left.svg",
+        include_bytes!("../assets/icons/panel-left.svg"),
     ),
 ];
 

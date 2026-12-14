@@ -5,6 +5,7 @@ use crate::library::artwork::{cache_artwork_bytes, ensure_blurred_artwork, resol
 use crate::library::scanner::scan_track_file;
 use crate::models::{AccentPreset, Album, AppSettings, ThemeId, Track};
 use crate::storage::Database;
+use crate::theme::tokens::{contrast_ratio_rgb, paper_tint_for};
 use crate::theme::ThemePalette;
 use crate::ui::layout::window_frame::{resize_edge, LayoutMode};
 use gpui::{point, px, size, ResizeEdge};
@@ -308,4 +309,73 @@ fn test_memory_reclaim_and_sqlite_shrink() {
             "ICD Vulkan résolue introuvable : {icd}"
         );
     }
+}
+
+#[test]
+fn test_theme_wcag_contrast_charter() {
+    let extreme_covers = [
+        [0, 0, 0],
+        [255, 0, 0],
+        [0, 80, 255],
+        [250, 230, 40],
+        [40, 200, 120],
+    ];
+
+    for theme in ThemeId::ALL {
+        for accent in AccentPreset::ALL {
+            for cover in extreme_covers {
+                let settings = AppSettings {
+                    theme,
+                    accent,
+                    ambient_glow: true,
+                    ..AppSettings::default()
+                };
+                let p = ThemePalette::resolve(&settings, Some((cover, cover)));
+
+                // Invariant Noir OLED pur (CamerInd)
+                if theme == ThemeId::DeepBlack {
+                    assert_eq!(p.window_bg_rgb, [0, 0, 0], "DeepBlack doit être #000000 OLED");
+                    assert!(p.no_shadows, "DeepBlack doit être sans ombres portées");
+                    assert_eq!(
+                        p.surface_rgb[0], p.surface_rgb[1],
+                        "Surfaces DeepBlack doivent être gris neutres R=G=B"
+                    );
+                    assert_eq!(
+                        p.surface_rgb[1], p.surface_rgb[2],
+                        "Surfaces DeepBlack doivent être gris neutres R=G=B"
+                    );
+                }
+
+                // Contraste WCAG AA (>= 4.5:1) garanti sur window_bg et surface
+                for (bg_name, bg) in [("window_bg", p.window_bg_rgb), ("surface", p.surface_rgb)] {
+                    let c_prim = contrast_ratio_rgb(p.text_primary_rgb, bg);
+                    let c_sec = contrast_ratio_rgb(p.text_secondary_rgb, bg);
+                    let c_mut = contrast_ratio_rgb(p.text_muted_rgb, bg);
+                    let c_acc = contrast_ratio_rgb(p.accent_rgb, bg);
+
+                    assert!(
+                        c_prim >= 7.0,
+                        "{theme:?}/{accent:?} text_primary sur {bg_name}: {c_prim:.2}:1 < 7.0"
+                    );
+                    assert!(
+                        c_sec >= 4.5,
+                        "{theme:?}/{accent:?} text_secondary sur {bg_name}: {c_sec:.2}:1 < 4.5"
+                    );
+                    assert!(
+                        c_mut >= 4.5,
+                        "{theme:?}/{accent:?} text_muted sur {bg_name}: {c_mut:.2}:1 < 4.5"
+                    );
+                    assert!(
+                        c_acc >= 4.5,
+                        "{theme:?}/{accent:?} accent sur {bg_name}: {c_acc:.2}:1 < 4.5"
+                    );
+                }
+            }
+        }
+    }
+
+    // Test direct de paper_tint_for avec couleur très sombre
+    let tinted = paper_tint_for([253, 251, 247], [15, 30, 80], [108, 101, 94], [164, 88, 49], 4.5);
+    assert!(contrast_ratio_rgb([108, 101, 94], tinted) >= 4.5);
+    assert!(contrast_ratio_rgb([164, 88, 49], tinted) >= 4.5);
 }
