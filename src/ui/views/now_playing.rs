@@ -122,15 +122,14 @@ pub fn render_now_playing_view(
     } else {
         stage_w
     };
-    // Marge verticale réservée au soulèvement rigide (+9 px max) afin qu'aucun contrôle autour ne bouge
-    let lift_reserve = 12.0;
+    // La pochette reste fixe et rigide (seule son ombre colorée pulse autour)
     let overhead_v = if show_side_queue {
-        (if tight_v { 312.0 } else { 334.0 }) + (if show_specs { 30.0 } else { 0.0 })
+        (if tight_v { 300.0 } else { 322.0 }) + (if show_specs { 30.0 } else { 0.0 })
     } else {
         // Hauteur réelle cumulée en mode Mini :
         // paddings (24) + Bibliothèque (38+10) + barre basse File (38+10) + titres (48) +
-        // slider & transport (86) + gaps (28) + marge rebond (12) + respiration (20) = 314 px
-        (if tight_v { 302.0 } else { 318.0 }) + (if show_specs { 28.0 } else { 0.0 })
+        // slider & transport (86) + gaps (28) + respiration (20) = 302 px
+        (if tight_v { 290.0 } else { 306.0 }) + (if show_specs { 28.0 } else { 0.0 })
     };
     let max_art = match layout {
         LayoutMode::Desktop => 356.0,
@@ -156,7 +155,6 @@ pub fn render_now_playing_view(
         0.0
     };
     let ambient_rgb = current.as_ref().and_then(|t| t.ambient_rgb);
-    let art_slot_h = art_size + lift_reserve;
 
     let sheet_open = !show_side_queue && app.now_playing_mobile_queue;
     let border_hover = palette.border_hover;
@@ -198,7 +196,9 @@ pub fn render_now_playing_view(
                     } else {
                         0.0
                     };
-                    let right_edge = f32::from(window.viewport_size().width) - csd_half - 10.0;
+                    let right_edge = f32::from(window.viewport_size().width)
+                        - csd_half
+                        - if is_mobile { 10.0 } else { 19.0 };
                     let target_w = right_edge - f32::from(ev.position.x);
                     this.set_queue_panel_width(target_w, stage_w);
                     cx.notify();
@@ -342,7 +342,7 @@ pub fn render_now_playing_view(
                         .child(
                             div()
                                 .w(px(art_size))
-                                .h(px(art_slot_h))
+                                .h(px(art_size))
                                 .flex_shrink_0()
                                 .flex()
                                 .items_center()
@@ -352,28 +352,24 @@ pub fn render_now_playing_view(
                                     Animation::new(Duration::from_millis(340))
                                         .with_easing(ease_out_quint()),
                                     move |el, t| {
-                                        // Une fois ouverte (t=1), la taille reste 100 % fixe et rigide
-                                        // (zéro déformation gélatine) : seules la lévitation verticale
-                                        // uniforme (`pb`) et l'ombre colorée pulsante répondent aux basses.
+                                        // La carte pochette reste 100 % immobile et rigide une fois ouverte :
+                                        // seul le halo d'ombre coloré tout autour pulse sur les sous-basses.
                                         let cur_sz = if t >= 0.999 {
                                             art_size
                                         } else {
                                             (art_size * (0.68 + 0.32 * t)).round()
                                         };
                                         let cur_r = art_radius * (0.72 + 0.28 * t);
-                                        let lift_px = beat * 9.0 * t;
-                                        el.opacity(0.20 + 0.80 * t)
-                                            .pb(px(lift_px))
-                                            .child(artwork_box_pulsing(
-                                                art_path_anim.as_ref(),
-                                                &art_title_anim,
-                                                cur_sz,
-                                                cur_r,
-                                                art_use_large,
-                                                ambient_rgb,
-                                                beat * t,
-                                                &art_palette_anim,
-                                            ))
+                                        el.opacity(0.20 + 0.80 * t).child(artwork_box_pulsing(
+                                            art_path_anim.as_ref(),
+                                            &art_title_anim,
+                                            cur_sz,
+                                            cur_r,
+                                            art_use_large,
+                                            ambient_rgb,
+                                            beat * t,
+                                            &art_palette_anim,
+                                        ))
                                     },
                                 ),
                         )

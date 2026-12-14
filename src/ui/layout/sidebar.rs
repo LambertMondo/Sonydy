@@ -123,9 +123,12 @@ pub fn render_sidebar(
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
-    let is_rail = layout == LayoutMode::Tablet || app.sidebar_collapsed;
+    // Sur Tablette, en repli manuel OU lorsque le lecteur agrandi est ouvert dans le shell,
+    // le rail latéral s'affiche en mode icônes compact (68 px) toujours accessible.
+    let is_rail = layout == LayoutMode::Tablet || app.sidebar_collapsed || app.now_playing_open;
     let scale = app.font_scale();
     let fav_count = app.tracks.iter().filter(|t| t.is_favorite).count();
+    let popular_count = app.most_played_ids.len();
     let album_count = app.albums.len();
 
     let nav_item = |id: &'static str,
@@ -246,7 +249,9 @@ pub fn render_sidebar(
     }
 
     let footer_summary = app.library_formats_summary();
-    let on_settings = app.search_query.is_empty() && app.active_view == ActiveView::Settings;
+    let on_settings = !app.now_playing_open
+        && app.search_query.is_empty()
+        && app.active_view == ActiveView::Settings;
     let can_toggle_rail = layout == LayoutMode::Desktop;
     let target_w = if is_rail { 68.0 } else { 240.0 };
     let from_w = if app.sidebar_anim_epoch == 0 || layout == LayoutMode::Tablet {
@@ -372,8 +377,22 @@ pub fn render_sidebar(
                             "Accueil",
                             Some(app.tracks.len()),
                             PageFamily::Home,
-                            app.search_query.is_empty() && app.active_view == ActiveView::Home,
+                            !app.now_playing_open
+                                && app.search_query.is_empty()
+                                && app.active_view == ActiveView::Home,
                             ActiveView::Home,
+                            cx,
+                        ))
+                        .child(nav_item(
+                            "nav-popular",
+                            "icons/star.svg",
+                            "Populaires",
+                            Some(popular_count),
+                            PageFamily::MostPlayed,
+                            !app.now_playing_open
+                                && app.search_query.is_empty()
+                                && app.active_view == ActiveView::MostPlayed,
+                            ActiveView::MostPlayed,
                             cx,
                         ))
                         .child(nav_item(
@@ -382,7 +401,8 @@ pub fn render_sidebar(
                             "Albums",
                             Some(album_count),
                             PageFamily::Albums,
-                            app.search_query.is_empty()
+                            !app.now_playing_open
+                                && app.search_query.is_empty()
                                 && matches!(
                                     app.active_view,
                                     ActiveView::Albums | ActiveView::AlbumDetail(_)
@@ -396,7 +416,9 @@ pub fn render_sidebar(
                             "Favoris",
                             Some(fav_count),
                             PageFamily::Favorites,
-                            app.search_query.is_empty() && app.active_view == ActiveView::Favorites,
+                            !app.now_playing_open
+                                && app.search_query.is_empty()
+                                && app.active_view == ActiveView::Favorites,
                             ActiveView::Favorites,
                             cx,
                         ))
@@ -413,7 +435,8 @@ pub fn render_sidebar(
                                         "Playlists",
                                         Some(app.playlists.len()),
                                         PageFamily::Playlists,
-                                        app.search_query.is_empty()
+                                        !app.now_playing_open
+                                            && app.search_query.is_empty()
                                             && app.active_view == ActiveView::Playlists,
                                         ActiveView::Playlists,
                                         cx,

@@ -36,8 +36,10 @@ pub fn render_shell(
     let modal_layer = render_modals(app, layout, inner_r, &palette, cx);
     let toast_msg = app.toast.as_ref().map(|(m, _)| m.clone());
 
-    let content_body = if app.now_playing_open {
-        // Vue En cours de lecture EXCLUSIVE : fond 100 % opaque flouté sur la pochette active
+    let is_mobile = layout == LayoutMode::Mobile;
+
+    let content_body = if app.now_playing_open && is_mobile {
+        // Sur Mobile (< 600 px), pas de rail gauche : lecteur immersif plein cadre sous la barre haute
         let stage_w = (viewport_w - csd_inset).max(320.0);
         let stage_h = (viewport_h - csd_inset - 40.0).max(360.0);
         views::now_playing::render_now_playing_view(
@@ -45,9 +47,8 @@ pub fn render_shell(
         )
         .into_any_element()
     } else {
-        let is_mobile = layout == LayoutMode::Mobile;
-        let is_collapsed_rail =
-            layout == LayoutMode::Tablet || (layout == LayoutMode::Desktop && app.sidebar_collapsed);
+        let is_collapsed_rail = layout == LayoutMode::Tablet
+            || (layout == LayoutMode::Desktop && (app.sidebar_collapsed || app.now_playing_open));
         let pad_x = match layout {
             LayoutMode::Desktop => 28.0,
             LayoutMode::Tablet => 20.0,
@@ -64,6 +65,62 @@ pub fn render_shell(
         let pane_width_px = (viewport_w - csd_inset - sidebar_w - frame_right_inset).max(320.0);
         let content_width_px = (pane_width_px - pad_x * 2.0).max(280.0);
 
+        let frame_chrome_bg = if app.settings.ambient_glow {
+            palette.sidebar_bg
+        } else {
+            palette.sidebar_bg.opacity(1.0)
+        };
+
+        // Mode Desktop / Tablette : lecteur ouvert DANS le shell à côté du rail replié 68 px
+        // → [Rail fermé 68px | Lecteur ouvert | Panneau File d'attente flottant]
+        if app.now_playing_open {
+            let np_stage_w = pane_width_px;
+            let np_stage_h = (viewport_h - csd_inset - 40.0 - 10.0).max(360.0);
+            let pane_inner_r = (Radii::PANEL - 1.0).max(0.0);
+
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .rounded_b(px(inner_r))
+                .bg(frame_chrome_bg)
+                .pr(px(8.0))
+                .pb(px(8.0))
+                .flex()
+                .flex_row()
+                .child(render_sidebar(app, layout, inner_r, &palette, cx))
+                .child(
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .overflow_hidden()
+                        .rounded(px(Radii::PANEL))
+                        .border_1()
+                        .border_color(palette.border)
+                        .flex()
+                        .flex_col()
+                        .child(blurred_backdrop_layer(
+                            app.blurred_backdrop.as_ref(),
+                            &palette,
+                            palette.now_playing_veil,
+                            true,
+                            pane_inner_r,
+                        ))
+                        .child(views::now_playing::render_now_playing_view(
+                            app,
+                            layout,
+                            np_stage_w,
+                            np_stage_h,
+                            pane_inner_r,
+                            &palette,
+                            cx,
+                        )),
+                )
+                .into_any_element()
+        } else {
         // Masquer le lecteur flottant en recherche mobile (mode mini) ET sur la page Paramètres
         let mobile_search_active =
             is_mobile && (app.mobile_search_open || !app.search_query.trim().is_empty());
@@ -85,7 +142,7 @@ pub fn render_shell(
         };
 
         let is_home_scrollable = app.search_query.trim().is_empty()
-            && app.active_view == ActiveView::Home
+            && matches!(app.active_view, ActiveView::Home | ActiveView::MostPlayed)
             && !app.tracks.is_empty();
 
         let is_virtualized_view = if !app.search_query.trim().is_empty() {
@@ -103,7 +160,7 @@ pub fn render_shell(
             count > VIRTUALIZE_THRESHOLD
         } else {
             match app.active_view {
-                ActiveView::Home => !app.tracks.is_empty(),
+                ActiveView::Home | ActiveView::MostPlayed => !app.tracks.is_empty(),
                 ActiveView::Albums => !app.albums.is_empty(),
                 ActiveView::Favorites => {
                     app.tracks.iter().filter(|t| t.is_favorite).count() > VIRTUALIZE_THRESHOLD
@@ -119,6 +176,15 @@ pub fn render_shell(
         } else {
             match &app.active_view {
                 ActiveView::Home => views::home::render_home_view(
+                    app,
+                    layout,
+                    base_pt,
+                    bottom_scroll_clearance,
+                    &palette,
+                    cx,
+                )
+                .into_any_element(),
+                ActiveView::MostPlayed => views::home::render_most_played_view(
                     app,
                     layout,
                     base_pt,
@@ -227,11 +293,6 @@ pub fn render_shell(
             palette.window_bg.opacity(0.86)
         } else {
             palette.window_bg
-        };
-        let frame_chrome_bg = if app.settings.ambient_glow {
-            palette.sidebar_bg
-        } else {
-            palette.sidebar_bg.opacity(1.0)
         };
 
         div()
@@ -345,14 +406,15 @@ pub fn render_shell(
                     ),
             )
             .into_any_element()
+        }
     };
 
     // Flou velouté véritable façon Gapless :
-    // - En lecteur immersif : flou plein cadre + voile léger (barre haute transparente fusionnée).
-    // - En bibliothèque (si ambient_glow actif) : flou sous-jacent homogène sous le rail,
-    //   la barre haute (même teinte par défaut translucide) et la zone de contenu teintée.
-    let show_blur = app.now_playing_open || app.settings.ambient_glow;
-    let backdrop_veil = if app.now_playing_open {
+    // - Sur Mobile lecteur ouvert : flou plein cadre + voile léger (barre haute transparente fusionnée).
+    // - En bibliothèque & lecteur dans le shell (si ambient_glow actif) : flou sous-jacent homogène
+    //   sous le rail et la barre haute, tandis que la zone de contenu/lecteur incrustée a sa propre couche.
+    let show_blur = (app.now_playing_open && is_mobile) || app.settings.ambient_glow;
+    let backdrop_veil = if app.now_playing_open && is_mobile {
         palette.now_playing_veil
     } else {
         transparent_black()

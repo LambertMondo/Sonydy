@@ -514,8 +514,8 @@ pub fn render_settings_view(
                         ))
                         .child(setting_row(
                             false,
-                            "Rebond rythmique de la pochette",
-                            "Fait pulser la pochette et son halo ambiant au rythme de la musique",
+                            "Halo rythmique autour de la pochette",
+                            "Fait pulser l'ombre colorée autour de la pochette au rythme des sous-basses",
                             toggle_switch("opt-beat-pulse", s.beat_pulse, palette)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     cx.stop_propagation();

@@ -87,18 +87,18 @@ pub fn artwork_box_pulsing(
         .border_color(palette.border);
 
     if let Some([ar, ag, ab]) = ambient_rgb {
-        // Ombre colorée pulsante liée à la lévitation rigide de la pochette :
-        // plus la carte se soulève sur les basses, plus le halo coloré s'approfondit et s'élargit.
+        // La pochette reste 100 % immobile et rigide ; seul son halo coloré ambiant
+        // pulse tout autour au rythme des sous-basses (35–135 Hz).
         let glow_alpha = if palette.is_dark {
-            0.28 + p * 0.38
+            0.26 + p * 0.44
         } else {
-            0.20 + p * 0.32
+            0.20 + p * 0.38
         };
-        let glow_blur = 20.0 + p * 30.0;
-        let glow_spread = p * 7.0;
+        let glow_blur = 18.0 + p * 34.0;
+        let glow_spread = 1.0 + p * 11.0;
         let mut shadows = vec![BoxShadow {
             color: rgba_u8(ar, ag, ab, glow_alpha),
-            offset: point(px(0.0), px(10.0 + p * 12.0)),
+            offset: point(px(0.0), px(4.0)),
             blur_radius: px(glow_blur),
             spread_radius: px(glow_spread),
         }];
@@ -108,10 +108,10 @@ pub fn artwork_box_pulsing(
                     0,
                     0,
                     0,
-                    if palette.is_dark { 0.30 } else { 0.14 + p * 0.10 },
+                    if palette.is_dark { 0.30 } else { 0.14 + p * 0.06 },
                 ),
-                offset: point(px(0.0), px(12.0 + p * 10.0)),
-                blur_radius: px(26.0 + p * 16.0),
+                offset: point(px(0.0), px(10.0)),
+                blur_radius: px(24.0 + p * 8.0),
                 spread_radius: px(0.0),
             });
         }
@@ -195,8 +195,13 @@ pub fn blurred_backdrop_layer(
         if let Some(path) = blurred_path
             && path.exists()
         {
+            // `.absolute().inset_0()` garantit que l'image épouse exactement les dimensions
+            // du conteneur (même sur une capsule très large 330×60) afin que `quad_sdf`
+            // arrondisse les 4 coins sans jamais dépasser en bas.
             layer = layer.child(
                 img(path.clone())
+                    .absolute()
+                    .inset_0()
                     .size_full()
                     .rounded(r)
                     .object_fit(ObjectFit::Fill),

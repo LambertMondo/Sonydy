@@ -27,15 +27,10 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HomeTab {
-    AllTracks,
-    MostPlayed,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ActiveView {
     Home,
+    MostPlayed,
     Albums,
     AlbumDetail(String),
     Favorites,
@@ -48,6 +43,7 @@ impl ActiveView {
     pub fn title(&self) -> &'static str {
         match self {
             ActiveView::Home => "Accueil",
+            ActiveView::MostPlayed => "Populaires",
             ActiveView::Albums | ActiveView::AlbumDetail(_) => "Albums",
             ActiveView::Favorites => "Favoris",
             ActiveView::Playlists | ActiveView::PlaylistDetail(_) => "Playlists",
@@ -147,7 +143,6 @@ pub struct SonydySession {
 
     // État de navigation préservé entre masquage et réouverture
     pub active_view: ActiveView,
-    pub home_tab: HomeTab,
     pub now_playing_open: bool,
     pub is_compact_window: bool,
     pub sidebar_collapsed: bool,
@@ -205,7 +200,6 @@ impl SonydySession {
             current_track_id: None,
             blurred_backdrop: None,
             active_view: ActiveView::Home,
-            home_tab: HomeTab::AllTracks,
             now_playing_open: false,
             is_compact_window: false,
             sidebar_collapsed: false,
@@ -258,7 +252,7 @@ impl SonydySession {
             self.track_index.insert(t.id, idx);
         }
 
-        // Onglet « Tous les morceaux » : tri alphabétique ou par durée (indépendant des écoutes)
+        // Vue « Accueil / Tous les morceaux » : tri par Nom, Lecture ou Durée (asc / desc)
         let mut all_order: Vec<usize> = (0..self.tracks.len()).collect();
         let sort_mode = self.settings.all_tracks_sort;
         all_order.sort_by(|&ia, &ib| {
@@ -275,6 +269,15 @@ impl SonydySession {
                     .to_lowercase()
                     .cmp(&a.title.to_lowercase())
                     .then_with(|| b.artist.to_lowercase().cmp(&a.artist.to_lowercase())),
+                AllTracksSort::PlaysDesc => b
+                    .play_count
+                    .cmp(&a.play_count)
+                    .then_with(|| b.last_played_at.cmp(&a.last_played_at))
+                    .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase())),
+                AllTracksSort::PlaysAsc => a
+                    .play_count
+                    .cmp(&b.play_count)
+                    .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase())),
                 AllTracksSort::DurationDesc => b
                     .duration_secs
                     .total_cmp(&a.duration_secs)
@@ -1067,6 +1070,9 @@ impl SonydyApp {
     pub fn open_now_playing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.now_playing_open {
             self.np_anim_epoch = self.np_anim_epoch.wrapping_add(1);
+            if !self.sidebar_collapsed {
+                self.sidebar_anim_epoch = self.sidebar_anim_epoch.wrapping_add(1);
+            }
         }
         self.now_playing_open = true;
         self.gc_pending = true;
@@ -1120,12 +1126,22 @@ impl SonydyApp {
             if self.active_input == ActiveInput::QueueSearch {
                 self.active_input = ActiveInput::None;
             }
+            if !self.sidebar_collapsed {
+                self.sidebar_anim_epoch = self.sidebar_anim_epoch.wrapping_add(1);
+            }
             self.page_anim_epoch = self.page_anim_epoch.wrapping_add(1);
             self.gc_pending = true;
         }
     }
 
     pub fn toggle_sidebar_collapsed(&mut self) {
+        if self.now_playing_open {
+            // En lecteur ouvert dans le shell, cliquer sur le bouton déplier ferme le lecteur
+            // et rétablit le rail étendu.
+            self.sidebar_collapsed = false;
+            self.close_now_playing();
+            return;
+        }
         self.sidebar_collapsed = !self.sidebar_collapsed;
         self.sidebar_anim_epoch = self.sidebar_anim_epoch.wrapping_add(1);
     }
@@ -1136,14 +1152,6 @@ impl SonydyApp {
             self.sheet_anim_epoch = self.sheet_anim_epoch.wrapping_add(1);
         }
         self.scroll_queue_to_current();
-    }
-
-    pub fn set_home_tab(&mut self, tab: HomeTab) {
-        if self.home_tab != tab {
-            self.home_tab = tab;
-            self.page_anim_epoch = self.page_anim_epoch.wrapping_add(1);
-            self.gc_pending = true;
-        }
     }
 
     pub fn toggle_compact_window(&mut self, window: &mut Window) {
@@ -1621,13 +1629,17 @@ impl SonydyApp {
     }
 
     pub fn navigate(&mut self, view: ActiveView) {
-        let changed =
-            self.active_view != view || !self.search_query.is_empty() || self.now_playing_open;
+        let was_np = self.now_playing_open;
+        let changed = self.active_view != view || !self.search_query.is_empty() || was_np;
         self.search_query.clear();
         self.mobile_search_open = false;
         self.active_input = ActiveInput::None;
         self.now_playing_open = false;
+        self.now_playing_mobile_queue = false;
         self.active_view = view;
+        if was_np && !self.sidebar_collapsed {
+            self.sidebar_anim_epoch = self.sidebar_anim_epoch.wrapping_add(1);
+        }
         if changed {
             self.page_anim_epoch = self.page_anim_epoch.wrapping_add(1);
             self.gc_pending = true;

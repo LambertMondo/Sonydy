@@ -1,5 +1,5 @@
 use crate::app::SonydyApp;
-use crate::models::{ListDensity, Track};
+use crate::models::{AllTracksSort, ListDensity, Track};
 use crate::theme::{Radii, ThemePalette};
 use crate::ui::components::artwork::artwork_box;
 use crate::ui::components::button::{icon_button, icon_svg};
@@ -19,7 +19,179 @@ pub struct TrackRowOptions {
     pub context_queue: Rc<Vec<i64>>,
 }
 
-/// Rend une ligne unique de piste (partagée entre listes courtes et `uniform_list` virtualisées).
+/// Géométrie partagée des colonnes du tableau (`[# | Miniature+Nom | Artiste | Lecture | Durée]`)
+/// afin d'assurer un alignement vertical exact au pixel entre l'en-tête et chaque ligne.
+fn table_col_widths(layout: LayoutMode) -> (f32, f32, f32, f32, f32, f32) {
+    // (row_px, col_gap, num_w, artist_w, plays_w, dur_w)
+    match layout {
+        LayoutMode::Desktop => (10.0, 12.0, 28.0, 196.0, 124.0, 54.0),
+        LayoutMode::Tablet => (10.0, 10.0, 26.0, 132.0, 118.0, 52.0),
+        LayoutMode::Mobile => (6.0, 6.0, 20.0, 0.0, 82.0, 42.0),
+    }
+}
+
+/// En-tête de tableau des morceaux :
+/// `[ # | Nom (triable) | Artiste | Lecture (triable) | Durée (triable) ]`.
+pub fn render_track_table_header(
+    sortable: bool,
+    current_sort: AllTracksSort,
+    layout: LayoutMode,
+    palette: &ThemePalette,
+    cx: &mut Context<SonydyApp>,
+) -> impl IntoElement {
+    let is_mobile = layout == LayoutMode::Mobile;
+    let (row_px, col_gap, num_w, artist_w, plays_w, dur_w) = table_col_widths(layout);
+    let hover_bg = palette.surface_hover;
+
+    let name_active = sortable && current_sort.is_alpha();
+    let plays_active = sortable && current_sort.is_plays();
+    let dur_active = sortable && current_sort.is_duration();
+
+    let name_label = if sortable {
+        current_sort.name_col_label()
+    } else {
+        "Nom"
+    };
+    let plays_label = if sortable {
+        current_sort.plays_col_label()
+    } else {
+        "Lecture"
+    };
+    let dur_label = if sortable {
+        current_sort.duration_col_label()
+    } else {
+        "Durée"
+    };
+
+    let next_alpha = current_sort.next_alpha();
+    let next_plays = current_sort.next_plays();
+    let next_dur = current_sort.next_duration();
+
+    div()
+        .w_full()
+        .px(px(row_px))
+        .py(px(7.0))
+        .border_b_1()
+        .border_color(palette.border)
+        .flex()
+        .items_center()
+        .gap(px(col_gap))
+        // Col 1 : #
+        .child(
+            div()
+                .w(px(num_w))
+                .flex_shrink_0()
+                .flex()
+                .justify_center()
+                .text_size(px(11.2))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(palette.text_muted)
+                .child("#"),
+        )
+        // Col 2 : Nom (triable asc / desc)
+        .child(
+            div()
+                .id("tbl-col-name")
+                .flex_1()
+                .min_w_0()
+                .h(px(26.0))
+                .px(px(4.0))
+                .rounded(px(6.0))
+                .flex()
+                .items_center()
+                .text_size(px(11.5))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(if name_active {
+                    palette.accent
+                } else {
+                    palette.text_muted
+                })
+                .when(sortable, |d| {
+                    d.cursor_pointer()
+                        .hover(move |s| s.bg(hover_bg))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.set_all_tracks_sort(next_alpha);
+                            cx.notify();
+                        }))
+                })
+                .child(name_label),
+        )
+        // Col 3 : Artiste (Desktop / Tablette)
+        .when(!is_mobile, |d| {
+            d.child(
+                div()
+                    .w(px(artist_w))
+                    .flex_shrink_0()
+                    .text_size(px(11.5))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(palette.text_muted)
+                    .child("Artiste"),
+            )
+        })
+        // Col 4 : Lecture (écoutes + ♥ + +, triable asc / desc)
+        .child(
+            div()
+                .id("tbl-col-plays")
+                .w(px(plays_w))
+                .flex_shrink_0()
+                .h(px(26.0))
+                .px(px(4.0))
+                .rounded(px(6.0))
+                .flex()
+                .items_center()
+                .justify_end()
+                .text_size(px(11.5))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(if plays_active {
+                    palette.accent
+                } else {
+                    palette.text_muted
+                })
+                .when(sortable, |d| {
+                    d.cursor_pointer()
+                        .hover(move |s| s.bg(hover_bg))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.set_all_tracks_sort(next_plays);
+                            cx.notify();
+                        }))
+                })
+                .child(plays_label),
+        )
+        // Col 5 : Durée (triable asc / desc)
+        .child(
+            div()
+                .id("tbl-col-dur")
+                .w(px(dur_w))
+                .flex_shrink_0()
+                .h(px(26.0))
+                .px(px(4.0))
+                .rounded(px(6.0))
+                .flex()
+                .items_center()
+                .justify_end()
+                .text_size(px(11.5))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(if dur_active {
+                    palette.accent
+                } else {
+                    palette.text_muted
+                })
+                .when(sortable, |d| {
+                    d.cursor_pointer()
+                        .hover(move |s| s.bg(hover_bg))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.set_all_tracks_sort(next_dur);
+                            cx.notify();
+                        }))
+                })
+                .child(dur_label),
+        )
+}
+
+/// Rend une ligne unique du tableau `[ # | Miniature+Nom | Artiste | Lecture (écoutes + ♥ + +) | Durée ]`.
 pub fn render_single_track_row(
     app: &SonydyApp,
     track: &Track,
@@ -30,12 +202,13 @@ pub fn render_single_track_row(
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
     let is_mobile = layout == LayoutMode::Mobile;
+    let (row_px, col_gap, num_w, artist_w, plays_w, dur_w) = table_col_widths(layout);
     let row_py = match app.settings.density {
         ListDensity::Airy => {
             if is_mobile {
-                7.5
+                7.0
             } else {
-                9.0
+                8.5
             }
         }
         ListDensity::Compact => 5.5,
@@ -56,30 +229,134 @@ pub fn render_single_track_row(
             } else {
                 "icons/play.svg"
             },
-            14.0,
+            13.5,
             palette.accent,
         )
         .into_any_element()
     } else {
+        let label = if opts.show_rank {
+            format!("#{}", idx + 1)
+        } else {
+            format!("{}", idx + 1)
+        };
         div()
-            .text_size(px(12.2 * scale))
+            .text_size(px(11.8 * scale))
+            .font_weight(if opts.show_rank {
+                gpui::FontWeight::SEMIBOLD
+            } else {
+                gpui::FontWeight::NORMAL
+            })
             .text_color(palette.text_muted)
-            .child(format!("{}", idx + 1))
+            .child(label)
             .into_any_element()
     };
 
-    let mut row = div()
+    let fav_icon = if track.is_favorite {
+        "icons/heart-filled.svg"
+    } else {
+        "icons/heart.svg"
+    };
+    let fav_color = if track.is_favorite {
+        palette.heart
+    } else {
+        palette.text_muted
+    };
+    let btn_sz = if is_mobile { 26.0 } else { 28.0 };
+
+    let play_count_text = if track.play_count > 0 {
+        format!("{}", track.play_count)
+    } else {
+        "—".to_string()
+    };
+
+    let mut lecture_cell = div()
+        .w(px(plays_w))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_end()
+        .gap(px(if is_mobile { 2.0 } else { 4.0 }))
+        .child(
+            div()
+                .w(px(if is_mobile { 24.0 } else { 46.0 }))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_end()
+                .gap(px(3.5))
+                .text_size(px(if is_mobile { 11.2 } else { 11.8 }))
+                .text_color(if track.play_count > 0 {
+                    palette.text_secondary
+                } else {
+                    palette.text_muted
+                })
+                .when(!is_mobile && track.play_count > 0, |d| {
+                    d.child(icon_svg("icons/headphones.svg", 11.5, palette.text_muted))
+                })
+                .child(play_count_text),
+        )
+        .child(
+            icon_button(
+                ("track-fav", track_id as usize + idx * 100_043),
+                fav_icon,
+                if is_mobile { 14.0 } else { 15.0 },
+                btn_sz,
+                fav_color,
+                palette,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.toggle_favorite(track_id);
+                cx.notify();
+            })),
+        );
+
+    if let Some(pl_id) = opts.playlist_id {
+        lecture_cell = lecture_cell.child(
+            icon_button(
+                ("track-rem-pl", track_id as usize + idx * 100_049),
+                "icons/trash.svg",
+                13.5,
+                btn_sz,
+                palette.text_muted,
+                palette,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.remove_track_from_playlist(pl_id, track_id);
+                cx.notify();
+            })),
+        );
+    } else {
+        lecture_cell = lecture_cell.child(
+            icon_button(
+                ("track-add-pl", track_id as usize + idx * 100_057),
+                "icons/plus.svg",
+                if is_mobile { 14.0 } else { 15.0 },
+                btn_sz,
+                palette.text_muted,
+                palette,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.open_add_to_playlist_modal(track_id);
+                cx.notify();
+            })),
+        );
+    }
+
+    div()
         .id(("track-row", track_id as usize + idx * 100_003))
         .w_full()
-        .px(px(if is_mobile { 6.0 } else { 10.0 }))
+        .px(px(row_px))
         .py(px(row_py))
         .rounded(px(Radii::CONTROL))
         .flex()
         .items_center()
-        .gap(px(if is_mobile { 8.0 } else { 12.0 }))
+        .gap(px(col_gap))
         .when(is_current, |d| d.bg(palette.accent_soft))
         .hover(move |s| s.bg(hover_bg))
-        // Zone principale cliquable
+        // Colonnes cliquables de lecture (# + Miniature + Nom + Artiste)
         .child(
             div()
                 .id(("track-play", track_id as usize + idx * 100_007))
@@ -87,7 +364,7 @@ pub fn render_single_track_row(
                 .min_w_0()
                 .flex()
                 .items_center()
-                .gap(px(if is_mobile { 9.0 } else { 12.0 }))
+                .gap(px(col_gap))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
@@ -100,158 +377,107 @@ pub fn render_single_track_row(
                     }
                     cx.notify();
                 }))
-                .when(!is_mobile, |d| {
-                    d.child(
-                        div()
-                            .w(px(24.0))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .flex_shrink_0()
-                            .child(rank_el),
-                    )
-                })
-                .child(artwork_box(
-                    track.artwork_path.as_ref(),
-                    &track.album,
-                    if is_mobile { 38.0 } else { 42.0 },
-                    Radii::CONTROL,
-                    palette,
-                ))
+                // Col 1 : Numéro / Play actif
+                .child(
+                    div()
+                        .w(px(num_w))
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(rank_el),
+                )
+                // Col 2 : Miniature + Nom (+ Artiste empilé sur Mobile uniquement)
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
                         .flex()
-                        .flex_col()
-                        .gap(px(1.5))
+                        .items_center()
+                        .gap(px(if is_mobile { 8.0 } else { 11.0 }))
+                        .child(artwork_box(
+                            track.artwork_path.as_ref(),
+                            &track.album,
+                            if is_mobile { 36.0 } else { 40.0 },
+                            Radii::CONTROL,
+                            palette,
+                        ))
                         .child(
                             div()
-                                .text_size(px(13.6 * scale))
-                                .font_weight(if is_current {
-                                    gpui::FontWeight::SEMIBOLD
-                                } else {
-                                    gpui::FontWeight::MEDIUM
-                                })
-                                .text_color(if is_current {
-                                    palette.accent
-                                } else {
-                                    palette.text_primary
-                                })
-                                .truncate()
-                                .child(track.title.clone()),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(12.0 * scale))
-                                .text_color(palette.text_secondary)
-                                .truncate()
-                                .child(track.artist.clone()),
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap(px(1.5))
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(6.0))
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .text_size(px(13.5 * scale))
+                                                .font_weight(if is_current {
+                                                    gpui::FontWeight::SEMIBOLD
+                                                } else {
+                                                    gpui::FontWeight::MEDIUM
+                                                })
+                                                .text_color(if is_current {
+                                                    palette.accent
+                                                } else {
+                                                    palette.text_primary
+                                                })
+                                                .truncate()
+                                                .child(track.title.clone()),
+                                        )
+                                        .when(show_formats, |d| {
+                                            d.child(format_badge(track.format.clone(), palette))
+                                        }),
+                                )
+                                .when(is_mobile, |d| {
+                                    d.child(
+                                        div()
+                                            .text_size(px(11.6 * scale))
+                                            .text_color(palette.text_secondary)
+                                            .truncate()
+                                            .child(track.artist.clone()),
+                                    )
+                                }),
                         ),
-                ),
-        );
-
-    if show_formats {
-        row = row.child(format_badge(track.format.clone(), palette));
-    }
-
-    if !is_mobile && (opts.show_rank || track.play_count > 0) {
-        row = row.child(
+                )
+                // Col 3 : Artiste dédiée (Desktop / Tablette)
+                .when(!is_mobile, |d| {
+                    d.child(
+                        div()
+                            .w(px(artist_w))
+                            .flex_shrink_0()
+                            .text_size(px(12.6 * scale))
+                            .text_color(palette.text_secondary)
+                            .truncate()
+                            .child(track.artist.clone()),
+                    )
+                }),
+        )
+        // Col 4 : Lecture (écoutes + ♥ + +)
+        .child(lecture_cell)
+        // Col 5 : Durée
+        .child(
             div()
-                .w(px(50.0))
-                .flex()
-                .items_center()
-                .justify_end()
-                .gap(px(4.0))
+                .w(px(dur_w))
+                .flex_shrink_0()
                 .text_size(px(12.0))
                 .text_color(palette.text_muted)
-                .child(icon_svg("icons/headphones.svg", 12.0, palette.text_muted))
-                .child(format!("{}", track.play_count)),
-        );
-    }
-
-    let fav_icon = if track.is_favorite {
-        "icons/heart-filled.svg"
-    } else {
-        "icons/heart.svg"
-    };
-    let fav_color = if track.is_favorite {
-        palette.heart
-    } else {
-        palette.text_muted
-    };
-
-    let mut actions = div()
-        .flex()
-        .items_center()
-        .gap(px(2.0))
-        .flex_shrink_0()
-        .child(
-            icon_button(
-                ("track-fav", track_id as usize + idx * 100_043),
-                fav_icon,
-                15.0,
-                28.0,
-                fav_color,
-                palette,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.toggle_favorite(track_id);
-                cx.notify();
-            })),
-        );
-
-    if let Some(pl_id) = opts.playlist_id {
-        actions = actions.child(
-            icon_button(
-                ("track-rem-pl", track_id as usize + idx * 100_049),
-                "icons/trash.svg",
-                14.0,
-                28.0,
-                palette.text_muted,
-                palette,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.remove_track_from_playlist(pl_id, track_id);
-                cx.notify();
-            })),
-        );
-    } else {
-        actions = actions.child(
-            icon_button(
-                ("track-add-pl", track_id as usize + idx * 100_057),
-                "icons/plus.svg",
-                15.0,
-                28.0,
-                palette.text_muted,
-                palette,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.open_add_to_playlist_modal(track_id);
-                cx.notify();
-            })),
-        );
-    }
-
-    actions = actions.child(
-        div()
-            .w(px(if is_mobile { 40.0 } else { 46.0 }))
-            .flex_shrink_0()
-            .text_size(px(12.0))
-            .text_color(palette.text_muted)
-            .flex()
-            .justify_end()
-            .child(track.duration_formatted()),
-    );
-
-    row.child(actions)
+                .flex()
+                .justify_end()
+                .child(track.duration_formatted()),
+        )
 }
 
-/// Liste courte de pistes (Accueil court, Favoris, détail d'album ou playlist)
-/// avec séparateur fin 1 px entre chaque morceau.
+/// Tableau court de pistes (Favoris, détail d'album ou playlist, recherche courte)
+/// avec en-tête de colonnes aligné et séparateur fin 1 px entre chaque morceau.
 pub fn render_track_list(
     app: &SonydyApp,
     tracks: &[Track],
@@ -265,7 +491,19 @@ pub fn render_track_list(
     }
 
     let sep_color = palette.border.opacity(0.65);
-    let mut list = glass_card(palette).p(px(6.0)).flex().flex_col();
+    let mut list = glass_card(palette)
+        .px(px(6.0))
+        .pb(px(6.0))
+        .pt(px(2.0))
+        .flex()
+        .flex_col()
+        .child(render_track_table_header(
+            false,
+            app.settings.all_tracks_sort,
+            layout,
+            palette,
+            cx,
+        ));
 
     for (idx, track) in tracks.iter().enumerate() {
         if idx > 0 {
@@ -285,10 +523,7 @@ pub fn render_track_list(
     list.into_any_element()
 }
 
-/// Liste virtualisée (`uniform_list`) : ne monte que les ~15 pistes visibles à l'écran,
-/// même sur des milliers de résultats (Accueil, Favoris, Recherche).
-/// S'étend jusqu'au bord inférieur derrière le dock lecteur / la barre flottante mobile,
-/// avec des lignes tampons transparentes en fin de liste pour dégager la dernière piste.
+/// Tableau virtualisé (`uniform_list`) avec en-tête de colonnes fixe en haut de carte.
 pub fn render_virtualized_track_list(
     id: impl Into<ElementId>,
     track_ids: Rc<Vec<i64>>,
@@ -320,7 +555,7 @@ pub fn render_virtualized_track_list(
         .border_color(palette.border)
         .rounded_t(px(Radii::CARD))
         .px(px(6.0))
-        .pt(px(6.0))
+        .pt(px(2.0))
         .pb_0()
         .flex()
         .flex_col();
@@ -335,6 +570,13 @@ pub fn render_virtualized_track_list(
     }
 
     container
+        .child(render_track_table_header(
+            false,
+            AllTracksSort::AlphaAsc,
+            layout,
+            palette,
+            cx,
+        ))
         .child(
             uniform_list(
                 id,
@@ -360,7 +602,7 @@ pub fn render_virtualized_track_list(
                                         &palette_copy,
                                         cx,
                                     ))
-                                    // Séparateur uniforme 1 px entre chaque piste (hauteur identique sur tous les slots)
+                                    // Séparateur uniforme 1 px entre chaque piste
                                     .child(
                                         div().w_full().px(px(10.0)).py(px(1.0)).child(
                                             div()
@@ -378,7 +620,6 @@ pub fn render_virtualized_track_list(
                                     .into_any_element(),
                             );
                         } else {
-                            // Espace tampon transparent en bas de liste (dégagement chrome flottante)
                             out.push(div().w_full().h(px(1.0)).into_any_element());
                         }
                     }

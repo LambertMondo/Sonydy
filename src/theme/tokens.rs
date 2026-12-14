@@ -22,6 +22,7 @@ impl Radii {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PageFamily {
     Home,
+    MostPlayed,
     Albums,
     Favorites,
     Playlists,
@@ -203,6 +204,9 @@ impl ThemePalette {
     pub fn family_colors(&self, family: PageFamily) -> (Hsla, Hsla) {
         let fg = match (family, self.is_dark) {
             (PageFamily::Home, _) => self.accent,
+            // Ambre doré (Populaires / Plus écoutés)
+            (PageFamily::MostPlayed, false) => rgba_u8(154, 91, 6, 1.0), // #9A5B06 (>5.2:1 sur blanc)
+            (PageFamily::MostPlayed, true) => rgba_u8(246, 196, 83, 1.0), // #F6C453 (>11:1 sur noir)
             // Océan / Ardoise (Albums)
             (PageFamily::Albums, false) => rgba_u8(21, 94, 117, 1.0), // #155E75 (>7:1 sur blanc)
             (PageFamily::Albums, true) => rgba_u8(103, 212, 232, 1.0), // #67D4E8 (>10:1 sur noir)

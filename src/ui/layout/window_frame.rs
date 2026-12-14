@@ -204,8 +204,8 @@ pub fn render_titlebar(
         app.active_view.title().to_string()
     };
 
-    let titlebar_bg = if app.now_playing_open {
-        // En lecteur immersif, la barre haute fusionne dans le flou velouté façon Gapless
+    let titlebar_bg = if app.now_playing_open && layout == LayoutMode::Mobile {
+        // Sur Mobile sans rail gauche, la barre haute fusionne dans le flou velouté du lecteur
         transparent_black()
     } else if app.settings.ambient_glow {
         palette.titlebar_bg

@@ -146,6 +146,8 @@ pub enum AllTracksSort {
     #[default]
     AlphaAsc,
     AlphaDesc,
+    PlaysDesc,
+    PlaysAsc,
     DurationDesc,
     DurationAsc,
 }
@@ -155,21 +157,58 @@ impl AllTracksSort {
         matches!(self, AllTracksSort::AlphaAsc | AllTracksSort::AlphaDesc)
     }
 
+    pub fn is_plays(self) -> bool {
+        matches!(self, AllTracksSort::PlaysDesc | AllTracksSort::PlaysAsc)
+    }
+
     pub fn is_duration(self) -> bool {
         matches!(self, AllTracksSort::DurationDesc | AllTracksSort::DurationAsc)
     }
 
-    pub fn alpha_label(self) -> &'static str {
-        match self {
-            AllTracksSort::AlphaDesc => "Z–A",
-            _ => "A–Z",
+    pub fn next_alpha(self) -> Self {
+        if self == AllTracksSort::AlphaAsc {
+            AllTracksSort::AlphaDesc
+        } else {
+            AllTracksSort::AlphaAsc
         }
     }
 
-    pub fn duration_label(self) -> &'static str {
+    pub fn next_plays(self) -> Self {
+        if self == AllTracksSort::PlaysDesc {
+            AllTracksSort::PlaysAsc
+        } else {
+            AllTracksSort::PlaysDesc
+        }
+    }
+
+    pub fn next_duration(self) -> Self {
+        if self == AllTracksSort::DurationDesc {
+            AllTracksSort::DurationAsc
+        } else {
+            AllTracksSort::DurationDesc
+        }
+    }
+
+    pub fn name_col_label(self) -> &'static str {
         match self {
-            AllTracksSort::DurationAsc => "Durée ↑",
+            AllTracksSort::AlphaAsc => "Nom ↑",
+            AllTracksSort::AlphaDesc => "Nom ↓",
+            _ => "Nom",
+        }
+    }
+
+    pub fn plays_col_label(self) -> &'static str {
+        match self {
+            AllTracksSort::PlaysDesc => "Lecture ↓",
+            AllTracksSort::PlaysAsc => "Lecture ↑",
+            _ => "Lecture",
+        }
+    }
+
+    pub fn duration_col_label(self) -> &'static str {
+        match self {
             AllTracksSort::DurationDesc => "Durée ↓",
+            AllTracksSort::DurationAsc => "Durée ↑",
             _ => "Durée",
         }
     }

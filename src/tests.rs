@@ -537,3 +537,30 @@ fn test_sub_bass_detector_selectivity_and_vocal_rejection() {
         "Les médiums/voix (1500 Hz) ne doivent pas faire rebondir la pochette : got {vocal_env:.4}"
     );
 }
+
+#[test]
+fn test_track_table_sort_cycling_and_most_played_family() {
+    use crate::models::AllTracksSort;
+    use crate::theme::PageFamily;
+
+    // Clics sur les en-têtes de colonnes : Nom, Lecture, Durée (asc / desc réversible)
+    assert_eq!(AllTracksSort::AlphaAsc.next_alpha(), AllTracksSort::AlphaDesc);
+    assert_eq!(AllTracksSort::AlphaDesc.next_alpha(), AllTracksSort::AlphaAsc);
+    assert_eq!(AllTracksSort::PlaysDesc.next_alpha(), AllTracksSort::AlphaAsc);
+
+    assert_eq!(AllTracksSort::AlphaAsc.next_plays(), AllTracksSort::PlaysDesc);
+    assert_eq!(AllTracksSort::PlaysDesc.next_plays(), AllTracksSort::PlaysAsc);
+    assert_eq!(AllTracksSort::PlaysAsc.next_plays(), AllTracksSort::PlaysDesc);
+
+    assert_eq!(AllTracksSort::AlphaAsc.next_duration(), AllTracksSort::DurationDesc);
+    assert_eq!(AllTracksSort::DurationDesc.next_duration(), AllTracksSort::DurationAsc);
+    assert_eq!(AllTracksSort::DurationAsc.next_duration(), AllTracksSort::DurationDesc);
+
+    // Vérifie que la famille chromatique `MostPlayed` existe sur tous les thèmes
+    for theme in ThemeId::ALL {
+        let p = ThemePalette::resolve(&AppSettings { theme, ..Default::default() }, None);
+        let (fg, bg) = p.family_colors(PageFamily::MostPlayed);
+        assert!(fg.a > 0.99);
+        assert!(bg.a > 0.05 && bg.a < 0.5);
+    }
+}
