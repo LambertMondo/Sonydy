@@ -186,7 +186,8 @@ impl ThemePalette {
                     );
                     palette.window_bg_rgb = tinted;
                     palette.window_bg = rgba_u8(tinted[0], tinted[1], tinted[2], 1.0);
-                    palette.titlebar_bg = rgba_u8(tinted[0], tinted[1], tinted[2], 0.96);
+                    // `titlebar_bg` et `sidebar_bg` restent intentionnellement dans la même teinte
+                    // par défaut translucide (cohérence barre haute + rail sur fond flouté).
                 }
             }
         } else {

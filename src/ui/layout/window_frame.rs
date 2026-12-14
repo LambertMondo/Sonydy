@@ -204,6 +204,15 @@ pub fn render_titlebar(
         app.active_view.title().to_string()
     };
 
+    let titlebar_bg = if app.now_playing_open {
+        // En lecteur immersif, la barre haute fusionne dans le flou velouté façon Gapless
+        transparent_black()
+    } else if app.settings.ambient_glow {
+        palette.titlebar_bg
+    } else {
+        palette.titlebar_bg.opacity(1.0)
+    };
+
     div()
         .id("sonydy-titlebar")
         .relative()
@@ -212,9 +221,10 @@ pub fn render_titlebar(
         .flex_shrink_0()
         .px(px(12.0))
         .rounded_t(px(top_rounding))
-        .bg(palette.titlebar_bg)
-        .border_b_1()
-        .border_color(palette.border)
+        .bg(titlebar_bg)
+        .when(!app.now_playing_open, |d| {
+            d.border_b_1().border_color(palette.border)
+        })
         .flex()
         .items_center()
         .justify_between()

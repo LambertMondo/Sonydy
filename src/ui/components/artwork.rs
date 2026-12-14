@@ -131,7 +131,9 @@ pub fn blurred_backdrop_layer(
         }
 
         // Voile coloré du thème arrondi au même rayon pour préserver des coins parfaits
-        layer = layer.child(div().absolute().inset_0().rounded(r).bg(veil));
+        if veil.a > 0.001 {
+            layer = layer.child(div().absolute().inset_0().rounded(r).bg(veil));
+        }
     }
 
     layer

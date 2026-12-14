@@ -55,6 +55,7 @@ fn base_stem(artwork_path: &Path) -> String {
         .unwrap_or("cover");
     stem.strip_suffix("_sq")
         .or_else(|| stem.strip_suffix("_th"))
+        .or_else(|| stem.strip_suffix("_blur2"))
         .or_else(|| stem.strip_suffix("_blur"))
         .unwrap_or(stem)
         .to_string()
@@ -85,15 +86,47 @@ fn generate_square_variant(img: &DynamicImage, size: u32, dest: &Path) {
     save_rgb_jpeg(&cropped, dest);
 }
 
+/// Génère un véritable flou atmosphérique velouté façon Gapless :
+/// 1. Réduction douce 56×56 + léger rehaussement de saturation (évite le gris terne)
+/// 2. Double passe gaussienne large (σ = 10.5 puis σ = 7.5 → équivalent σ ≈ 135 px plein écran)
+/// 3. Rééchantillonnage Catmull-Rom 144×144 + vignettage radial subtil sur les bords.
 fn generate_blurred_from_image(img: &DynamicImage, dest: &Path) {
     if dest.exists() {
         return;
     }
-    let small = img.resize_to_fill(64, 64, FilterType::Triangle);
-    let blurred = image::imageops::blur(&small, 8.5);
-    let smooth =
-        DynamicImage::ImageRgba8(blurred).resize_exact(BLUR_SIZE, BLUR_SIZE, FilterType::CatmullRom);
-    save_rgb_jpeg(&smooth, dest);
+    let mut small = img.resize_to_fill(56, 56, FilterType::Triangle).to_rgba8();
+    // Rehaussement chromatique subtil (+36 % saturation) pour un halo riche façon Gapless
+    for p in small.pixels_mut() {
+        let r = p[0] as f32;
+        let g = p[1] as f32;
+        let b = p[2] as f32;
+        let luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        let sat = 1.36;
+        p[0] = (luma + (r - luma) * sat).clamp(0.0, 255.0) as u8;
+        p[1] = (luma + (g - luma) * sat).clamp(0.0, 255.0) as u8;
+        p[2] = (luma + (b - luma) * sat).clamp(0.0, 255.0) as u8;
+    }
+
+    let pass1 = image::imageops::blur(&small, 10.5);
+    let pass2 = image::imageops::blur(&pass1, 7.5);
+    let mut smooth = DynamicImage::ImageRgba8(pass2)
+        .resize_exact(BLUR_SIZE, BLUR_SIZE, FilterType::CatmullRom)
+        .to_rgb8();
+
+    // Vignettage radial doux (centre lumineux, périphérie veloutée)
+    let half = (BLUR_SIZE as f32) * 0.5;
+    let max_d = (half * half * 2.0).sqrt();
+    for (x, y, p) in smooth.enumerate_pixels_mut() {
+        let dx = x as f32 - half;
+        let dy = y as f32 - half;
+        let norm = ((dx * dx + dy * dy).sqrt() / max_d).clamp(0.0, 1.0);
+        let vig = 1.0 - 0.18 * norm * norm;
+        p[0] = ((p[0] as f32) * vig).clamp(0.0, 255.0) as u8;
+        p[1] = ((p[1] as f32) * vig).clamp(0.0, 255.0) as u8;
+        p[2] = ((p[2] as f32) * vig).clamp(0.0, 255.0) as u8;
+    }
+
+    let _ = smooth.save(dest);
 }
 
 /// Résout une variante carrée 1:1 optimisée pour l'affichage GPUI :
@@ -156,7 +189,7 @@ pub fn ensure_blurred_artwork(artwork_path: &Path) -> Option<PathBuf> {
         return Some(cached.clone());
     }
 
-    let dest = sibling_path(artwork_path, "_blur.jpg");
+    let dest = sibling_path(artwork_path, "_blur2.jpg");
     if !dest.exists() {
         if !artwork_path.exists() {
             return None;
@@ -186,7 +219,7 @@ pub fn cache_artwork_bytes(raw_bytes: &[u8]) -> Option<ProcessedArtwork> {
     let cache_dir = artwork_cache_dir();
     let cached_path = cache_dir.join(format!("{hash:016x}_sq.jpg"));
     let thumb_path = cache_dir.join(format!("{hash:016x}_th.jpg"));
-    let blur_path = cache_dir.join(format!("{hash:016x}_blur.jpg"));
+    let blur_path = cache_dir.join(format!("{hash:016x}_blur2.jpg"));
 
     let img = if cached_path.exists() {
         image::open(&cached_path).ok()?

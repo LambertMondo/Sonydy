@@ -15,8 +15,8 @@ pub fn palette(glass_alpha: f32) -> ThemePalette {
         is_dark: true,
         no_shadows: false,
         window_bg: rgba_u8(window_bg_rgb[0], window_bg_rgb[1], window_bg_rgb[2], 1.0),
-        titlebar_bg: rgba_u8(26, 24, 30, 0.98),
-        sidebar_bg: rgba_u8(31, 29, 36, 1.0), // Rail solide ardoise
+        titlebar_bg: rgba_u8(31, 29, 36, 0.85),
+        sidebar_bg: rgba_u8(31, 29, 36, 0.85), // Barre haute & rail ardoise unifiés sur flou ambiant
         surface: rgba_u8(surface_rgb[0], surface_rgb[1], surface_rgb[2], 1.0),
         surface_elevated: rgba_u8(48, 44, 56, (glass_alpha + 0.14).clamp(0.86, 0.96)),
         surface_subtle: rgba_u8(46, 43, 53, 1.0),
@@ -38,7 +38,7 @@ pub fn palette(glass_alpha: f32) -> ThemePalette {
         shadow_color: rgba_u8(8, 7, 11, 0.36),
         ambient_primary: rgba_u8(220, 158, 106, 0.22),
         ambient_secondary: rgba_u8(154, 134, 184, 0.16),
-        now_playing_veil: rgba_u8(26, 24, 30, 0.60),
+        now_playing_veil: rgba_u8(22, 19, 26, 0.44),
         window_bg_rgb,
         surface_rgb,
         text_primary_rgb,
