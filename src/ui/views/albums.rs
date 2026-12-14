@@ -80,12 +80,18 @@ pub fn render_albums_view(
                 )
                 .into_any_element()
         } else {
+            // +1 rangée tampon transparente en fin de grille pour dégager la dernière ligne d'albums
+            // au-dessus du dock lecteur et de la barre mobile flottante.
             uniform_list(
                 "albums-virtual-grid",
-                row_count,
+                row_count + 1,
                 cx.processor(move |this, range: std::ops::Range<usize>, _window, cx| {
                     let mut rows = Vec::with_capacity(range.len());
                     for row_idx in range {
+                        if row_idx >= row_count {
+                            rows.push(div().w_full().h(px(1.0)).into_any_element());
+                            continue;
+                        }
                         let start = row_idx * cols;
                         let end = (start + cols).min(this.albums.len());
                         let mut row = div()

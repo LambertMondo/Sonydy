@@ -90,14 +90,16 @@ pub fn render_shell(
             }
         };
 
+        // Dégagement bas (`shellBottomInset` façon CamerInd) pour permettre aux derniers éléments
+        // de défiler complètement au-dessus du dock lecteur et de la barre flottante mobile.
+        let bottom_scroll_clearance = if is_mobile { 164.0 } else { 104.0 };
+
         let body_slot = if is_virtualized_view {
             div()
-                .flex_1()
-                .min_h_0()
-                .w_full()
+                .size_full()
                 .px(px(pad_x))
                 .pt(px(if is_mobile { 14.0 } else { 22.0 }))
-                .pb(px(10.0))
+                .pb_0()
                 .flex()
                 .flex_col()
                 .child(
@@ -115,17 +117,17 @@ pub fn render_shell(
         } else {
             div()
                 .id("main-view-scroll")
-                .flex_1()
-                .min_h_0()
+                .size_full()
                 .overflow_y_scroll()
                 .px(px(pad_x))
                 .pt(px(if is_mobile { 14.0 } else { 22.0 }))
-                .pb(px(18.0))
+                .pb_0()
                 .child(
                     div()
                         .w_full()
                         .max_w(px(1020.0))
                         .mx_auto()
+                        .pb(px(bottom_scroll_clearance))
                         .child(active_content),
                 )
                 .into_any_element()
@@ -165,11 +167,29 @@ pub fn render_shell(
                             )
                         },
                     )
-                    .child(body_slot)
-                    .child(render_player_bar(app, layout, &palette, cx))
-                    .when(is_mobile, |d| {
-                        d.child(render_mobile_bottom_nav(app, &palette, cx))
-                    }),
+                    // Scène étendue (`extendBody`) : la page défile en plein cadre jusque derrière
+                    // le dock lecteur et la barre basse mobile, dont les conteneurs restent 100 % transparents.
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .child(body_slot)
+                            .child(
+                                div()
+                                    .absolute()
+                                    .bottom_0()
+                                    .left_0()
+                                    .right_0()
+                                    .flex()
+                                    .flex_col()
+                                    .child(render_player_bar(app, layout, &palette, cx))
+                                    .when(is_mobile, |d| {
+                                        d.child(render_mobile_bottom_nav(app, &palette, cx))
+                                    }),
+                            ),
+                    ),
             )
             .into_any_element()
     };

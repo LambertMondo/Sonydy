@@ -297,7 +297,9 @@ pub fn render_track_list(
 }
 
 /// Liste virtualisée (`uniform_list`) : ne monte que les ~15 pistes visibles à l'écran,
-/// même sur des milliers de résultats (Favoris, Recherche, grandes playlists).
+/// même sur des milliers de résultats (Accueil, Favoris, Recherche).
+/// S'étend jusqu'au bord inférieur derrière le dock lecteur / la barre flottante mobile,
+/// avec des lignes tampons transparentes en fin de liste pour dégager la dernière piste.
 pub fn render_virtualized_track_list(
     id: impl Into<ElementId>,
     track_ids: Rc<Vec<i64>>,
@@ -310,15 +312,38 @@ pub fn render_virtualized_track_list(
         return render_empty_track_card(palette).into_any_element();
     }
 
-    let count = track_ids.len();
+    let is_mobile = layout == LayoutMode::Mobile;
+    let trailing_spacers: usize = if is_mobile { 4 } else { 2 };
+    let count = track_ids.len() + trailing_spacers;
     let palette_copy = palette.clone();
-    glass_card(palette)
+
+    let mut container = div()
+        .relative()
         .flex_1()
         .min_h_0()
         .w_full()
-        .p(px(6.0))
+        .bg(palette.surface)
+        .border_t_1()
+        .border_l_1()
+        .border_r_1()
+        .border_color(palette.border)
+        .rounded_t(px(Radii::CARD))
+        .px(px(6.0))
+        .pt(px(6.0))
+        .pb_0()
         .flex()
-        .flex_col()
+        .flex_col();
+
+    if !palette.no_shadows {
+        container = container.shadow(vec![gpui::BoxShadow {
+            color: palette.shadow_color,
+            offset: gpui::point(px(0.0), px(2.0)),
+            blur_radius: px(10.0),
+            spread_radius: px(0.0),
+        }]);
+    }
+
+    container
         .child(
             uniform_list(
                 id,
@@ -344,6 +369,9 @@ pub fn render_virtualized_track_list(
                                     ))
                                     .into_any_element(),
                             );
+                        } else {
+                            // Espace tampon transparent en bas de liste (dégagement chrome flottante)
+                            out.push(div().w_full().h(px(1.0)).into_any_element());
                         }
                     }
                     out

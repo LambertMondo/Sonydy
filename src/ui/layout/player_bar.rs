@@ -50,6 +50,7 @@ pub fn render_player_bar(
             .pb(px(8.0))
             .child(
                 glass_elevated(palette)
+                    .block_mouse_except_scroll()
                     .rounded(px(16.0))
                     .overflow_hidden()
                     .flex()
@@ -194,6 +195,7 @@ pub fn render_player_bar(
         .justify_center()
         .child(
             glass_elevated(palette)
+                .block_mouse_except_scroll()
                 .w_full()
                 .max_w(px(1020.0))
                 .px(px(16.0))

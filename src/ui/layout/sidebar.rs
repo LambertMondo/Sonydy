@@ -528,6 +528,7 @@ pub fn render_mobile_bottom_nav(
             .pb(px(10.0))
             .child(
                 glass_elevated(palette)
+                    .block_mouse_except_scroll()
                     .rounded(px(Radii::PILL))
                     .p(px(5.0))
                     .child(render_search_field(app, palette, true, cx)),
@@ -585,6 +586,7 @@ pub fn render_mobile_bottom_nav(
         // Pilule flottante des 4 destinations musicales (60 px de haut, rayon capsule)
         .child(
             glass_elevated(palette)
+                .block_mouse_except_scroll()
                 .flex_1()
                 .h(px(60.0))
                 .px(px(5.0))
@@ -641,6 +643,7 @@ pub fn render_mobile_bottom_nav(
         .child(
             glass_elevated(palette)
                 .id("mob-search-orb")
+                .block_mouse_except_scroll()
                 .size(px(52.0))
                 .rounded(px(Radii::PILL))
                 .flex_shrink_0()
