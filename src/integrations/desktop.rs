@@ -13,6 +13,11 @@ pub const APP_ID: &str = "io.github.LambertMondo.Sonydy";
 /// Logo vectoriel officiel de Sonydy embarqué dans le binaire.
 pub const ICON_SVG: &str = include_str!("../../assets/sonydy.svg");
 
+/// Dossier contenant le logo vectoriel officiel `io.github.LambertMondo.Sonydy.svg`.
+pub fn icon_theme_dir() -> PathBuf {
+    data_home().join("icons/hicolor/scalable/apps")
+}
+
 /// Installe ou met à jour l'icône et le fichier `.desktop` dans `~/.local/share`.
 /// Ne réécrit rien si déjà à jour ; silencieux en cas d'erreur de permission.
 pub fn install_desktop_integration() {
@@ -21,9 +26,7 @@ pub fn install_desktop_integration() {
         return;
     };
     let data = data_home();
-    let icon = data
-        .join("icons/hicolor/scalable/apps")
-        .join(format!("{APP_ID}.svg"));
+    let icon = icon_theme_dir().join(format!("{APP_ID}.svg"));
     let entry = data.join("applications").join(format!("{APP_ID}.desktop"));
     let Some(icon_str) = icon.to_str() else {
         return;

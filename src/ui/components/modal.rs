@@ -1,6 +1,9 @@
 use crate::app::{ActiveInput, ModalState, SonydyApp};
 use crate::theme::{rgba_u8, Radii, ThemePalette};
-use crate::ui::components::button::{icon_button, primary_button, text_button, tinted_button};
+use crate::ui::components::button::{
+    glass_button, icon_button, icon_svg, primary_button, sonydy_brand_mark, text_button,
+    tinted_button,
+};
 use crate::ui::components::glass_panel::glass_elevated;
 use crate::ui::layout::LayoutMode;
 use gpui::{div, ease_out_quint, prelude::*, px, Animation, AnimationExt, AnyElement, Context};
@@ -385,6 +388,232 @@ pub fn render_modals(
                             )
                             .with_animation(
                                 ("modal-add-enter", app.modal_anim_epoch),
+                                Animation::new(Duration::from_millis(190))
+                                    .with_easing(ease_out_quint()),
+                                |el, t| el.opacity(0.2 + 0.8 * t).mt(px((1.0 - t) * 14.0)),
+                            ),
+                    )
+                    .into_any_element(),
+            )
+        }
+        ModalState::CloseConfirm { remember } => {
+            let remember_checked = *remember;
+            let hover_bg = palette.surface_hover;
+            Some(
+                div()
+                    .id("modal-backdrop-close-confirm")
+                    .occlude()
+                    .absolute()
+                    .inset_0()
+                    .rounded(px(window_rounding))
+                    .bg(rgba_u8(10, 10, 14, 0.56))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.modal = ModalState::None;
+                        cx.notify();
+                    }))
+                    .child(
+                        glass_elevated(palette)
+                            .id("modal-close-confirm-card")
+                            .occlude()
+                            .w(px(form_width))
+                            .rounded(px(Radii::MODAL))
+                            .p(px(22.0))
+                            .flex()
+                            .flex_col()
+                            .gap(px(16.0))
+                            .on_click(|_, _, cx| {
+                                cx.stop_propagation();
+                            })
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap(px(10.0))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(10.0))
+                                            .child(sonydy_brand_mark(26.0, palette))
+                                            .child(
+                                                div()
+                                                    .text_size(px(17.0))
+                                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                    .text_color(palette.text_primary)
+                                                    .child("Fermer Sonydy"),
+                                            ),
+                                    )
+                                    .child(
+                                        icon_button(
+                                            "modal-close-confirm-x",
+                                            "icons/close.svg",
+                                            15.0,
+                                            30.0,
+                                            palette.text_secondary,
+                                            palette,
+                                        )
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.modal = ModalState::None;
+                                            cx.notify();
+                                        })),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(13.6))
+                                    .line_height(px(20.0))
+                                    .text_color(palette.text_secondary)
+                                    .child(
+                                        "Voulez-vous maintenir Sonydy actif en arrière-plan dans la barre système pour continuer votre lecture ?",
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .id("close-confirm-remember")
+                                    .px(px(12.0))
+                                    .py(px(10.0))
+                                    .rounded(px(Radii::CARD))
+                                    .bg(if remember_checked {
+                                        palette.accent_soft
+                                    } else {
+                                        palette.surface_subtle
+                                    })
+                                    .border_1()
+                                    .border_color(if remember_checked {
+                                        palette.accent
+                                    } else {
+                                        palette.border
+                                    })
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(10.0))
+                                    .cursor_pointer()
+                                    .hover(move |s| s.bg(hover_bg))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        if let ModalState::CloseConfirm { remember } =
+                                            &mut this.modal
+                                        {
+                                            *remember = !*remember;
+                                        }
+                                        cx.notify();
+                                    }))
+                                    .child(
+                                        div()
+                                            .size(px(18.0))
+                                            .flex_shrink_0()
+                                            .rounded(px(5.0))
+                                            .bg(if remember_checked {
+                                                palette.accent
+                                            } else {
+                                                palette.surface
+                                            })
+                                            .border_1()
+                                            .border_color(if remember_checked {
+                                                palette.accent
+                                            } else {
+                                                palette.border_strong
+                                            })
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .when(remember_checked, |d| {
+                                                d.child(icon_svg(
+                                                    "icons/check.svg",
+                                                    12.0,
+                                                    palette.accent_contrast,
+                                                ))
+                                            }),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .flex()
+                                            .flex_col()
+                                            .gap(px(1.5))
+                                            .child(
+                                                div()
+                                                    .text_size(px(13.2))
+                                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                                    .text_color(palette.text_primary)
+                                                    .child("Mémoriser mon choix"),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(px(11.6))
+                                                    .text_color(palette.text_muted)
+                                                    .child("Modifiable à tout moment dans Paramètres"),
+                                            ),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap(px(8.0))
+                                    .child(
+                                        text_button("close-confirm-cancel", "Annuler", palette)
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.modal = ModalState::None;
+                                                cx.notify();
+                                            })),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(8.0))
+                                            .child(
+                                                glass_button(
+                                                    "close-confirm-quit",
+                                                    None,
+                                                    "Quitter",
+                                                    palette,
+                                                )
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        cx.stop_propagation();
+                                                        this.confirm_close_choice(
+                                                            false,
+                                                            remember_checked,
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    },
+                                                )),
+                                            )
+                                            .child(
+                                                primary_button(
+                                                    "close-confirm-bg",
+                                                    None,
+                                                    "Arrière-plan",
+                                                    palette,
+                                                )
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        cx.stop_propagation();
+                                                        this.confirm_close_choice(
+                                                            true,
+                                                            remember_checked,
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    },
+                                                )),
+                                            ),
+                                    ),
+                            )
+                            .with_animation(
+                                ("modal-close-confirm-enter", app.modal_anim_epoch),
                                 Animation::new(Duration::from_millis(190))
                                     .with_easing(ease_out_quint()),
                                 |el, t| el.opacity(0.2 + 0.8 * t).mt(px((1.0 - t) * 14.0)),

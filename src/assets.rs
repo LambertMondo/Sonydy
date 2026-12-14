@@ -121,6 +121,7 @@ const ICONS: &[(&str, &[u8])] = &[
         "icons/panel-left.svg",
         include_bytes!("../assets/icons/panel-left.svg"),
     ),
+    ("icons/check.svg", include_bytes!("../assets/icons/check.svg")),
 ];
 
 impl AssetSource for SonydyAssets {

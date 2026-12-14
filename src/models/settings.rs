@@ -175,6 +175,34 @@ impl AllTracksSort {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum CloseBehavior {
+    /// Demande à l'utilisateur à chaque fermeture (avec option de mémorisation)
+    #[default]
+    Ask,
+    /// Maintient Sonydy actif en arrière-plan dans la barre système
+    KeepInBackground,
+    /// Quitte complètement l'application
+    Quit,
+}
+
+impl CloseBehavior {
+    pub const ALL: [CloseBehavior; 3] = [
+        CloseBehavior::Ask,
+        CloseBehavior::KeepInBackground,
+        CloseBehavior::Quit,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            CloseBehavior::Ask => "Toujours demander",
+            CloseBehavior::KeepInBackground => "Arrière-plan",
+            CloseBehavior::Quit => "Quitter",
+        }
+    }
+}
+
 pub const CURRENT_SETTINGS_SCHEMA: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -190,6 +218,7 @@ pub struct AppSettings {
     pub font_scale: FontScale,
     pub show_format_badges: bool,
     pub all_tracks_sort: AllTracksSort,
+    pub close_behavior: CloseBehavior,
     pub gapless: bool,
     pub high_precision_resampling: bool,
     pub output_device: Option<String>,
@@ -219,6 +248,7 @@ impl Default for AppSettings {
             font_scale: FontScale::Normal,
             show_format_badges: false,
             all_tracks_sort: AllTracksSort::AlphaAsc,
+            close_behavior: CloseBehavior::Ask,
             gapless: true,
             high_precision_resampling: true,
             output_device: None,

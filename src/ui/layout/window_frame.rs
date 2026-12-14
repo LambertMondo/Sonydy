@@ -394,11 +394,10 @@ pub fn render_titlebar(
                         .justify_center()
                         .cursor_pointer()
                         .hover(move |s| s.bg(close_hover).text_color(close_hover_fg))
-                        .on_click(|_, window, cx| {
+                        .on_click(cx.listener(|this, _, window, cx| {
                             cx.stop_propagation();
-                            window.remove_window();
-                            cx.quit();
-                        })
+                            this.request_close_window(window, cx);
+                        }))
                         .child(icon_svg("icons/close.svg", 13.5, palette.text_secondary)),
                 ),
         )

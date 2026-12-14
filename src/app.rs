@@ -1,10 +1,12 @@
 use crate::audio::{list_output_devices, AudioCommand, AudioEngine, PlaybackSnapshot};
-use crate::integrations::{MprisBridge, MprisCommand, MprisStateUpdate};
+use crate::integrations::{
+    MprisBridge, MprisCommand, MprisStateUpdate, TrayBridge, TrayCommand, TrayStateUpdate,
+};
 use crate::library::artwork::{ensure_blurred_artwork, resolve_display_artwork};
 use crate::library::{scan_folders, scan_single_files, LibraryWatcher, ScanReport};
 use crate::models::{
-    AccentPreset, Album, AllTracksSort, AppSettings, FontScale, ListDensity, Playlist, RepeatMode,
-    ThemeId, Track,
+    AccentPreset, Album, AllTracksSort, AppSettings, CloseBehavior, FontScale, ListDensity,
+    Playlist, RepeatMode, ThemeId, Track,
 };
 use crate::perf::reclaim_unused_heap;
 use crate::storage::{db_path, load_settings, save_settings, Database};
@@ -18,9 +20,11 @@ use gpui::{
 use rand::Rng;
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +65,26 @@ pub enum ActiveInput {
     NewPlaylistDesc,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExitAction {
+    Quit,
+    HideToTray,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BackgroundExit {
+    ShowWindow,
+    Quit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CoreWindowSignal {
+    None,
+    ShowWindow,
+    HideWindow,
+    Quit,
+}
+
 /// Construit une liste aléatoire (Fisher-Yates) en plaçant `current_first` en tête (index 0)
 /// afin que Précédent et Suivant parcourent de façon déterministe et réversible l'ordre mélangé.
 pub fn build_shuffled_queue(base: &[i64], current_first: Option<i64>) -> Vec<i64> {
@@ -91,12 +115,16 @@ pub enum ModalState {
     None,
     CreatePlaylist { name: String, description: String },
     AddToPlaylist { track_id: i64 },
+    CloseConfirm { remember: bool },
 }
 
-pub struct SonydyApp {
+/// État persistant vivant en continu (fenêtre ouverte ET arrière-plan dans la barre système) :
+/// moteur audio, MPRIS, icône système, bibliothèque SQLite, file de lecture et préférences.
+pub struct SonydySession {
     pub db: Database,
     pub audio: AudioEngine,
     pub mpris: MprisBridge,
+    pub tray: TrayBridge,
     pub watcher: LibraryWatcher,
 
     pub settings: AppSettings,
@@ -107,7 +135,6 @@ pub struct SonydyApp {
     pub track_index: HashMap<i64, usize>,
     pub all_track_ids: Vec<i64>,
     pub most_played_ids: Vec<i64>,
-    pub image_cache: Entity<LruImageCache>,
 
     // Playback & Queue
     pub playback: PlaybackSnapshot,
@@ -118,61 +145,22 @@ pub struct SonydyApp {
     pub current_track_id: Option<i64>,
     pub blurred_backdrop: Option<PathBuf>,
 
-    // UI Navigation & Interactive state
+    // État de navigation préservé entre masquage et réouverture
     pub active_view: ActiveView,
     pub home_tab: HomeTab,
-    pub search_query: String,
-    pub queue_search_query: String,
-    pub active_input: ActiveInput,
     pub now_playing_open: bool,
-    pub now_playing_mobile_queue: bool,
-    pub modal: ModalState,
-    pub is_scanning: bool,
-    pub toast: Option<(String, Instant)>,
-
-    // Window UX state (double-clic barre titre, bascule mode compact, repli rail, recherche mobile)
-    pub last_titlebar_click: Option<Instant>,
     pub is_compact_window: bool,
     pub sidebar_collapsed: bool,
-    pub mobile_search_open: bool,
-    pub queue_scroll_handle: UniformListScrollHandle,
-    /// Tranche réellement visible `(start, end)` dans la file virtualisée (mise à jour au rendu)
-    pub queue_visible_range: Rc<Cell<(usize, usize)>>,
-    /// Liste virtualisée à hauteur variable de l'Accueil (en-tête scrollable + pistes)
-    pub home_list_state: ListState,
-    /// Signature `(nb_items, onglet, tri, layout)` pour ne réinitialiser `home_list_state` qu'au besoin
-    pub home_list_sig: Cell<(usize, u8, u8, u8)>,
+    pub saved_window_size: (f32, f32),
+    pub did_initial_scan: bool,
 
-    // Animation epochs (pilotent `gpui::AnimationExt` à 60 FPS uniquement pendant les transitions)
-    pub page_anim_epoch: usize,
-    pub sidebar_anim_epoch: usize,
-    pub search_anim_epoch: usize,
-    pub np_anim_epoch: usize,
-    pub sheet_anim_epoch: usize,
-    pub modal_anim_epoch: usize,
-    pub toast_anim_epoch: usize,
-
-    // Collecteur mémoire périodique (glibc `malloc_trim(0)` + SQLite `shrink_memory`)
-    last_gc_at: Instant,
-    gc_pending: bool,
-
-    // Background scan completion channel
-    scan_tx: Sender<ScanReport>,
-    scan_rx: Receiver<ScanReport>,
-
-    // Last pushed MPRIS summary to avoid spamming D-Bus
+    // Derniers résumés envoyés à D-Bus pour éviter le bruit
     last_mpris_key: (Option<i64>, bool, u64),
-    pub focus_handle: FocusHandle,
+    last_tray_state: TrayStateUpdate,
 }
 
-impl Focusable for SonydyApp {
-    fn focus_handle(&self, _cx: &gpui::App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
-
-impl SonydyApp {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+impl SonydySession {
+    pub fn boot() -> Self {
         let settings = load_settings();
         let db = Database::open(&db_path()).expect("Impossible d'ouvrir la base SQLite Sonydy");
         let tracks = db.list_all_tracks().unwrap_or_default();
@@ -189,17 +177,19 @@ impl SonydyApp {
         let mut watcher = LibraryWatcher::new();
         watcher.update_folders(&settings.library_folders, settings.watch_folders);
 
-        let (scan_tx, scan_rx) = mpsc::channel();
-        let focus_handle = cx.focus_handle();
-        focus_handle.focus(window);
-
-        let image_cache = LruImageCache::new(56, cx);
         db.shrink_memory();
 
-        let mut app = Self {
+        let initial_tray = TrayStateUpdate {
+            window_visible: true,
+            ..Default::default()
+        };
+        let tray = TrayBridge::spawn(initial_tray.clone());
+
+        let mut session = Self {
             db,
             audio,
             mpris,
+            tray,
             watcher,
             settings,
             tracks,
@@ -209,7 +199,6 @@ impl SonydyApp {
             track_index: HashMap::new(),
             all_track_ids: Vec::new(),
             most_played_ids: Vec::new(),
-            image_cache,
             playback: PlaybackSnapshot::default(),
             base_queue: Vec::new(),
             queue: Vec::new(),
@@ -217,172 +206,30 @@ impl SonydyApp {
             blurred_backdrop: None,
             active_view: ActiveView::Home,
             home_tab: HomeTab::AllTracks,
-            search_query: String::new(),
-            queue_search_query: String::new(),
-            active_input: ActiveInput::None,
             now_playing_open: false,
-            now_playing_mobile_queue: false,
-            modal: ModalState::None,
-            is_scanning: false,
-            toast: None,
-            last_titlebar_click: None,
             is_compact_window: false,
             sidebar_collapsed: false,
-            mobile_search_open: false,
-            queue_scroll_handle: UniformListScrollHandle::new(),
-            queue_visible_range: Rc::new(Cell::new((0, 0))),
-            home_list_state: ListState::new(0, ListAlignment::Top, px(220.0)),
-            home_list_sig: Cell::new((0, 255, 255, 255)),
-            page_anim_epoch: 0,
-            sidebar_anim_epoch: 0,
-            search_anim_epoch: 0,
-            np_anim_epoch: 0,
-            sheet_anim_epoch: 0,
-            modal_anim_epoch: 0,
-            toast_anim_epoch: 0,
-            last_gc_at: Instant::now(),
-            gc_pending: false,
-            scan_tx,
-            scan_rx,
+            saved_window_size: (1240.0, 800.0),
+            did_initial_scan: false,
             last_mpris_key: (None, false, 0),
-            focus_handle,
+            last_tray_state: initial_tray,
         };
 
-        app.rebuild_indexes();
-        app.base_queue = app.all_track_ids.clone();
-        app.current_track_id = app.all_track_ids.first().copied();
-        app.queue = if app.settings.shuffle {
-            build_shuffled_queue(&app.base_queue, app.current_track_id)
+        session.rebuild_indexes();
+        session.base_queue = session.all_track_ids.clone();
+        session.current_track_id = session.all_track_ids.first().copied();
+        session.queue = if session.settings.shuffle {
+            build_shuffled_queue(&session.base_queue, session.current_track_id)
         } else {
-            app.base_queue.clone()
+            session.base_queue.clone()
         };
-        app.refresh_blurred_backdrop();
-
-        // Observe les changements de taille / maximisation de fenêtre
-        cx.observe_window_appearance(window, |_, window, _| {
-            window.refresh();
-        })
-        .detach();
-
-        // Purge différée du tas post-compilation Naga (1.2 s) puis rescan différé (1.8 s)
-        // afin d'éviter tout chevauchement de pic RAM au démarrage.
-        let has_folders = !app.settings.library_folders.is_empty();
-        cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(1200))
-                .await;
-            reclaim_unused_heap();
-            if has_folders {
-                cx.background_executor()
-                    .timer(Duration::from_millis(600))
-                    .await;
-                let _ = this.update(cx, |app, cx| {
-                    app.trigger_rescan(false);
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
-
-        // Boucle périodique économique (5 Hz — aucun redessin à l'arrêt)
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(200))
-                    .await;
-                let keep_going = this.update(cx, |app, cx| {
-                    app.tick(cx);
-                });
-                if keep_going.is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
-
-        app
+        session.refresh_blurred_backdrop();
+        session.push_tray_update(true);
+        session
     }
 
-    pub fn open_now_playing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.now_playing_open {
-            self.np_anim_epoch = self.np_anim_epoch.wrapping_add(1);
-        }
-        self.now_playing_open = true;
-        self.gc_pending = true;
-        self.scroll_queue_to_current();
-        let mut keep = Vec::with_capacity(3);
-        if let Some(blur) = &self.blurred_backdrop {
-            keep.push(blur.clone());
-        }
-        if let Some(art) = self.current_track().and_then(|t| t.artwork_path.as_deref()) {
-            if let Some(sq) = resolve_display_artwork(art, true) {
-                keep.push(sq);
-            }
-            if let Some(th) = resolve_display_artwork(art, false) {
-                keep.push(th);
-            }
-        }
-        self.image_cache.update(cx, |cache, cx| {
-            cache.retain_only(&keep, window, cx);
-        });
-    }
-
-    /// Positionne la file d'attente exactement sur le morceau actuellement joué (en haut de liste).
-    pub fn scroll_queue_to_current(&self) {
-        let active_queue = if self.queue.is_empty() {
-            &self.all_track_ids
-        } else {
-            &self.queue
-        };
-        if let Some(cur_id) = self.current_track_id
-            && let Some(pos) = active_queue.iter().position(|&id| id == cur_id)
-        {
-            self.queue_scroll_handle
-                .scroll_to_item_strict(pos, ScrollStrategy::Top);
-        }
-    }
-
-    pub fn open_search(&mut self, window: &mut Window) {
-        self.modal = ModalState::None;
-        self.now_playing_open = false;
-        self.mobile_search_open = true;
-        self.focus_handle.focus(window);
-        self.active_input = ActiveInput::Search;
-        self.search_anim_epoch = self.search_anim_epoch.wrapping_add(1);
-    }
-
-    pub fn close_now_playing(&mut self) {
-        if self.now_playing_open {
-            self.now_playing_open = false;
-            self.now_playing_mobile_queue = false;
-            self.queue_search_query.clear();
-            if self.active_input == ActiveInput::QueueSearch {
-                self.active_input = ActiveInput::None;
-            }
-            self.page_anim_epoch = self.page_anim_epoch.wrapping_add(1);
-            self.gc_pending = true;
-        }
-    }
-
-    pub fn toggle_sidebar_collapsed(&mut self) {
-        self.sidebar_collapsed = !self.sidebar_collapsed;
-        self.sidebar_anim_epoch = self.sidebar_anim_epoch.wrapping_add(1);
-    }
-
-    pub fn open_mobile_queue_sheet(&mut self) {
-        if !self.now_playing_mobile_queue {
-            self.now_playing_mobile_queue = true;
-            self.sheet_anim_epoch = self.sheet_anim_epoch.wrapping_add(1);
-        }
-        self.scroll_queue_to_current();
-    }
-
-    pub fn set_home_tab(&mut self, tab: HomeTab) {
-        if self.home_tab != tab {
-            self.home_tab = tab;
-            self.page_anim_epoch = self.page_anim_epoch.wrapping_add(1);
-            self.gc_pending = true;
-        }
+    pub fn shutdown_audio(&self) {
+        self.audio.send(AudioCommand::Shutdown);
     }
 
     pub fn refresh_blurred_backdrop(&mut self) {
@@ -390,30 +237,6 @@ impl SonydyApp {
             .current_track()
             .and_then(|t| t.artwork_path.as_deref())
             .and_then(ensure_blurred_artwork);
-    }
-
-    pub fn toggle_compact_window(&mut self, window: &mut Window) {
-        let current_w = f32::from(window.viewport_size().width);
-        if current_w < 580.0 {
-            self.is_compact_window = false;
-            window.resize(size(px(1240.0), px(800.0)));
-        } else {
-            self.is_compact_window = true;
-            window.resize(size(px(430.0), px(740.0)));
-        }
-    }
-
-    pub fn handle_titlebar_mouse_down(&mut self, window: &mut Window) {
-        let now = Instant::now();
-        if let Some(prev) = self.last_titlebar_click
-            && now.duration_since(prev) <= Duration::from_millis(380)
-        {
-            self.last_titlebar_click = None;
-            window.zoom_window();
-            return;
-        }
-        self.last_titlebar_click = Some(now);
-        window.start_window_move();
     }
 
     pub fn palette(&self) -> ThemePalette {
@@ -488,6 +311,11 @@ impl SonydyApp {
         self.rebuild_indexes();
     }
 
+    pub fn set_close_behavior(&mut self, behavior: CloseBehavior) {
+        self.settings.close_behavior = behavior;
+        self.persist_settings();
+    }
+
     pub fn current_track(&self) -> Option<&Track> {
         let id = self.current_track_id?;
         self.track_by_id(id)
@@ -505,11 +333,6 @@ impl SonydyApp {
             .filter(|t| t.is_favorite)
             .map(|t| t.id)
             .collect()
-    }
-
-    pub fn show_toast(&mut self, message: impl Into<String>) {
-        self.toast = Some((message.into(), Instant::now()));
-        self.toast_anim_epoch = self.toast_anim_epoch.wrapping_add(1);
     }
 
     pub fn persist_settings(&self) {
@@ -539,110 +362,30 @@ impl SonydyApp {
         reclaim_unused_heap();
     }
 
-    fn tick(&mut self, cx: &mut Context<Self>) {
-        let mut needs_redraw = false;
-
-        let snap = self.audio.snapshot();
-        let (finished_id, counted_id, err_msg) = self.audio.take_events();
-
-        if snap.is_playing != self.playback.is_playing
-            || (snap.position_secs - self.playback.position_secs).abs() >= 0.25
-            || (snap.duration_secs - self.playback.duration_secs).abs() >= 0.1
-            || snap.track_id != self.playback.track_id
-            || snap.muted != self.playback.muted
-            || (snap.volume - self.playback.volume).abs() >= 0.005
-        {
-            self.playback = snap;
-            needs_redraw = true;
-        }
-
-        if let Some(track_id) = counted_id
-            && let Ok(new_count) = self.db.increment_play_count(track_id)
-        {
-            if let Some(&idx) = self.track_index.get(&track_id)
-                && let Some(t) = self.tracks.get_mut(idx)
-            {
-                t.play_count = new_count;
+    fn build_tray_state(&self, window_visible: bool) -> TrayStateUpdate {
+        if let Some(track) = self.current_track() {
+            TrayStateUpdate {
+                title: track.title.clone(),
+                artist: track.artist.clone(),
+                has_track: true,
+                is_playing: self.playback.is_playing,
+                is_favorite: track.is_favorite,
+                window_visible,
             }
-            self.rebuild_indexes();
-            needs_redraw = true;
-        }
-
-        if let Some(err) = err_msg {
-            self.show_toast(err);
-            needs_redraw = true;
-        }
-
-        if let Some(done_id) = finished_id {
-            self.handle_track_finished(done_id);
-            needs_redraw = true;
-        }
-
-        for cmd in self.mpris.drain_commands() {
-            match cmd {
-                MprisCommand::Play => self.play_or_resume(),
-                MprisCommand::Pause => self.audio.send(AudioCommand::Pause),
-                MprisCommand::PlayPause => self.toggle_play(),
-                MprisCommand::Stop => self.audio.send(AudioCommand::Stop),
-                MprisCommand::Next => self.next_track(),
-                MprisCommand::Previous => self.prev_track(),
-                MprisCommand::SeekOffsetSecs(delta) => {
-                    self.seek_to(self.playback.position_secs + delta);
-                }
-                MprisCommand::SetPositionSecs(pos) => self.seek_to(pos),
-                MprisCommand::SetVolume(vol) => self.set_volume(vol),
+        } else {
+            TrayStateUpdate {
+                has_track: false,
+                window_visible,
+                ..Default::default()
             }
-            needs_redraw = true;
         }
+    }
 
-        let mpris_key = (
-            self.current_track_id,
-            self.playback.is_playing,
-            self.playback.position_secs.floor() as u64,
-        );
-        if mpris_key != self.last_mpris_key {
-            self.last_mpris_key = mpris_key;
-            self.push_mpris_update();
-        }
-
-        while let Ok(report) = self.scan_rx.try_recv() {
-            self.is_scanning = false;
-            self.reload_library_from_db();
-            if report.added_or_updated > 0 || report.removed > 0 {
-                self.show_toast(format!(
-                    "Bibliothèque synchronisée : {} titres ({} nouveaux, {} retirés)",
-                    self.tracks.len(),
-                    report.added_or_updated,
-                    report.removed
-                ));
-            }
-            needs_redraw = true;
-        }
-
-        if self.settings.watch_folders && !self.is_scanning && self.watcher.take_dirty() {
-            self.trigger_rescan(false);
-            needs_redraw = true;
-        }
-
-        if let Some((_, created)) = &self.toast
-            && created.elapsed() > Duration::from_millis(4000)
-        {
-            self.toast = None;
-            needs_redraw = true;
-        }
-
-        // Collecte mémoire automatique (restitution des pages libres au noyau + purge cache SQLite)
-        let gc_due = (self.gc_pending && self.last_gc_at.elapsed() >= Duration::from_secs(3))
-            || self.last_gc_at.elapsed() >= Duration::from_secs(12);
-        if gc_due && !self.is_scanning {
-            self.gc_pending = false;
-            self.last_gc_at = Instant::now();
-            self.db.shrink_memory();
-            reclaim_unused_heap();
-        }
-
-        if needs_redraw {
-            cx.notify();
+    pub fn push_tray_update(&mut self, window_visible: bool) {
+        let next = self.build_tray_state(window_visible);
+        if next != self.last_tray_state {
+            self.last_tray_state = next.clone();
+            self.tray.push_update(next);
         }
     }
 
@@ -667,6 +410,143 @@ impl SonydyApp {
             }
         };
         self.mpris.push_update(update);
+    }
+
+    fn poll_core_tick(&mut self, window_visible: bool) -> (bool, Option<String>, CoreWindowSignal) {
+        let mut changed = false;
+        let mut win_signal = CoreWindowSignal::None;
+
+        let snap = self.audio.snapshot();
+        let (finished_id, counted_id, err_msg) = self.audio.take_events();
+
+        if snap.is_playing != self.playback.is_playing
+            || (snap.position_secs - self.playback.position_secs).abs() >= 0.25
+            || (snap.duration_secs - self.playback.duration_secs).abs() >= 0.1
+            || snap.track_id != self.playback.track_id
+            || snap.muted != self.playback.muted
+            || (snap.volume - self.playback.volume).abs() >= 0.005
+        {
+            self.playback = snap;
+            changed = true;
+        }
+
+        if let Some(track_id) = counted_id
+            && let Ok(new_count) = self.db.increment_play_count(track_id)
+        {
+            if let Some(&idx) = self.track_index.get(&track_id)
+                && let Some(t) = self.tracks.get_mut(idx)
+            {
+                t.play_count = new_count;
+            }
+            self.rebuild_indexes();
+            changed = true;
+        }
+
+        if let Some(done_id) = finished_id {
+            self.handle_track_finished(done_id);
+            changed = true;
+        }
+
+        for cmd in self.mpris.drain_commands() {
+            match cmd {
+                MprisCommand::Play => self.play_or_resume(),
+                MprisCommand::Pause => self.audio.send(AudioCommand::Pause),
+                MprisCommand::PlayPause => self.toggle_play(),
+                MprisCommand::Stop => self.audio.send(AudioCommand::Stop),
+                MprisCommand::Next => self.next_track(),
+                MprisCommand::Previous => self.prev_track(),
+                MprisCommand::SeekOffsetSecs(delta) => {
+                    self.seek_to(self.playback.position_secs + delta);
+                }
+                MprisCommand::SetPositionSecs(pos) => self.seek_to(pos),
+                MprisCommand::SetVolume(vol) => self.set_volume(vol),
+            }
+            changed = true;
+        }
+
+        for cmd in self.tray.drain_commands() {
+            match cmd {
+                TrayCommand::ShowWindow => {
+                    win_signal = CoreWindowSignal::ShowWindow;
+                }
+                TrayCommand::HideWindow => {
+                    win_signal = CoreWindowSignal::HideWindow;
+                }
+                TrayCommand::ToggleWindow => {
+                    win_signal = if window_visible {
+                        CoreWindowSignal::HideWindow
+                    } else {
+                        CoreWindowSignal::ShowWindow
+                    };
+                }
+                TrayCommand::PlayPause => {
+                    self.toggle_play();
+                    changed = true;
+                }
+                TrayCommand::Next => {
+                    self.next_track();
+                    changed = true;
+                }
+                TrayCommand::Previous => {
+                    self.prev_track();
+                    changed = true;
+                }
+                TrayCommand::ToggleFavorite => {
+                    if let Some(id) = self.current_track_id {
+                        self.toggle_favorite(id);
+                        changed = true;
+                    }
+                }
+                TrayCommand::VolumeDelta(delta) => {
+                    let step = if delta > 0 { 0.05 } else { -0.05 };
+                    self.set_volume(self.settings.volume + step);
+                    changed = true;
+                }
+                TrayCommand::Quit => {
+                    win_signal = CoreWindowSignal::Quit;
+                }
+            }
+        }
+
+        let mpris_key = (
+            self.current_track_id,
+            self.playback.is_playing,
+            self.playback.position_secs.floor() as u64,
+        );
+        if mpris_key != self.last_mpris_key {
+            self.last_mpris_key = mpris_key;
+            self.push_mpris_update();
+        }
+
+        self.push_tray_update(window_visible);
+
+        (changed, err_msg, win_signal)
+    }
+
+    /// Maintient Sonydy vivant sans fenêtre GPU (audio, MPRIS, barre système, enchaînement de pistes)
+    /// jusqu'à ce que l'utilisateur rouvre la fenêtre ou quitte depuis la barre système.
+    pub fn run_background_until_wake(&mut self) -> BackgroundExit {
+        self.push_tray_update(false);
+        self.db.shrink_memory();
+        reclaim_unused_heap();
+
+        let mut last_gc = Instant::now();
+        loop {
+            let (_, _, sig) = self.poll_core_tick(false);
+            match sig {
+                CoreWindowSignal::ShowWindow => return BackgroundExit::ShowWindow,
+                CoreWindowSignal::Quit => return BackgroundExit::Quit,
+                CoreWindowSignal::None | CoreWindowSignal::HideWindow => {}
+            }
+
+            if last_gc.elapsed() >= Duration::from_secs(30) {
+                last_gc = Instant::now();
+                self.db.shrink_memory();
+                reclaim_unused_heap();
+            }
+
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 
     // =========================================================================
@@ -701,7 +581,6 @@ impl SonydyApp {
         self.playback.position_secs = 0.0;
         self.playback.is_playing = true;
         self.refresh_blurred_backdrop();
-        self.gc_pending = true;
 
         self.audio.send(AudioCommand::LoadAndPlay {
             track_id: track.id,
@@ -843,38 +722,6 @@ impl SonydyApp {
         self.audio.send(AudioCommand::SetMuted(next));
     }
 
-    pub fn toggle_shuffle(&mut self) {
-        self.settings.shuffle = !self.settings.shuffle;
-        self.persist_settings();
-        if self.base_queue.is_empty() {
-            self.base_queue = if self.queue.is_empty() {
-                self.all_track_ids.clone()
-            } else {
-                self.queue.clone()
-            };
-        }
-        if self.settings.shuffle {
-            self.queue = build_shuffled_queue(&self.base_queue, self.current_track_id);
-        } else {
-            self.queue = self.base_queue.clone();
-        }
-        self.show_toast(if self.settings.shuffle {
-            "File mélangée (aléatoire activé)"
-        } else {
-            "Ordre d'origine rétabli"
-        });
-    }
-
-    pub fn cycle_repeat(&mut self) {
-        self.settings.repeat = self.settings.repeat.cycle();
-        self.persist_settings();
-        self.show_toast(self.settings.repeat.label());
-    }
-
-    // =========================================================================
-    // FAVORIS & PLAYLISTS
-    // =========================================================================
-
     pub fn toggle_favorite(&mut self, track_id: i64) {
         if let Some(track) = self.tracks.iter_mut().find(|t| t.id == track_id) {
             let next = !track.is_favorite;
@@ -882,6 +729,511 @@ impl SonydyApp {
             let _ = self.db.set_favorite(track_id, next);
         }
     }
+}
+
+pub struct SonydyApp {
+    session: Option<SonydySession>,
+    handoff: Arc<Mutex<Option<SonydySession>>>,
+    exit_action: ExitAction,
+    allow_window_close: bool,
+
+    pub image_cache: Entity<LruImageCache>,
+
+    // UI Interactive state
+    pub search_query: String,
+    pub queue_search_query: String,
+    pub active_input: ActiveInput,
+    pub now_playing_mobile_queue: bool,
+    pub modal: ModalState,
+    pub is_scanning: bool,
+    pub toast: Option<(String, Instant)>,
+
+    // Window UX state
+    pub last_titlebar_click: Option<Instant>,
+    pub mobile_search_open: bool,
+    pub queue_scroll_handle: UniformListScrollHandle,
+    /// Tranche réellement visible `(start, end)` dans la file virtualisée (mise à jour au rendu)
+    pub queue_visible_range: Rc<Cell<(usize, usize)>>,
+    /// Liste virtualisée à hauteur variable de l'Accueil (en-tête scrollable + pistes)
+    pub home_list_state: ListState,
+    /// Signature `(nb_items, onglet, tri, layout)` pour ne réinitialiser `home_list_state` qu'au besoin
+    pub home_list_sig: Cell<(usize, u8, u8, u8)>,
+
+    // Animation epochs (pilotent `gpui::AnimationExt` à 60 FPS uniquement pendant les transitions)
+    pub page_anim_epoch: usize,
+    pub sidebar_anim_epoch: usize,
+    pub search_anim_epoch: usize,
+    pub np_anim_epoch: usize,
+    pub sheet_anim_epoch: usize,
+    pub modal_anim_epoch: usize,
+    pub toast_anim_epoch: usize,
+
+    // Collecteur mémoire périodique (glibc `malloc_trim(0)` + SQLite `shrink_memory`)
+    last_gc_at: Instant,
+    gc_pending: bool,
+
+    // Background scan completion channel
+    scan_tx: Sender<ScanReport>,
+    scan_rx: Receiver<ScanReport>,
+
+    pub focus_handle: FocusHandle,
+}
+
+impl Deref for SonydyApp {
+    type Target = SonydySession;
+
+    fn deref(&self) -> &Self::Target {
+        self.session
+            .as_ref()
+            .expect("SonydySession toujours présente tant que SonydyApp est actif")
+    }
+}
+
+impl DerefMut for SonydyApp {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.session
+            .as_mut()
+            .expect("SonydySession toujours présente tant que SonydyApp est actif")
+    }
+}
+
+impl Focusable for SonydyApp {
+    fn focus_handle(&self, _cx: &gpui::App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+impl SonydyApp {
+    pub fn from_session(
+        mut session: SonydySession,
+        handoff: Arc<Mutex<Option<SonydySession>>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let (scan_tx, scan_rx) = mpsc::channel();
+        let focus_handle = cx.focus_handle();
+        focus_handle.focus(window);
+
+        let image_cache = LruImageCache::new(56, cx);
+        let should_initial_scan =
+            !session.did_initial_scan && !session.settings.library_folders.is_empty();
+        session.did_initial_scan = true;
+        session.push_tray_update(true);
+
+        let app = Self {
+            session: Some(session),
+            handoff,
+            exit_action: ExitAction::Quit,
+            allow_window_close: false,
+            image_cache,
+            search_query: String::new(),
+            queue_search_query: String::new(),
+            active_input: ActiveInput::None,
+            now_playing_mobile_queue: false,
+            modal: ModalState::None,
+            is_scanning: false,
+            toast: None,
+            last_titlebar_click: None,
+            mobile_search_open: false,
+            queue_scroll_handle: UniformListScrollHandle::new(),
+            queue_visible_range: Rc::new(Cell::new((0, 0))),
+            home_list_state: ListState::new(0, ListAlignment::Top, px(220.0)),
+            home_list_sig: Cell::new((0, 255, 255, 255)),
+            page_anim_epoch: 0,
+            sidebar_anim_epoch: 0,
+            search_anim_epoch: 0,
+            np_anim_epoch: 0,
+            sheet_anim_epoch: 0,
+            modal_anim_epoch: 0,
+            toast_anim_epoch: 0,
+            last_gc_at: Instant::now(),
+            gc_pending: false,
+            scan_tx,
+            scan_rx,
+            focus_handle,
+        };
+
+        // Intercepte Alt+F4 / fermeture système pour appliquer le comportement choisi (modale / arrière-plan / quitter)
+        let weak_close = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |window, cx| {
+            weak_close
+                .update(cx, |this, cx| this.handle_window_should_close(window, cx))
+                .unwrap_or(true)
+        });
+
+        // Observe les changements de taille / maximisation de fenêtre
+        cx.observe_window_appearance(window, |_, window, _| {
+            window.refresh();
+        })
+        .detach();
+
+        // Purge différée du tas post-compilation Naga (1.2 s) puis rescan différé au 1er lancement (1.8 s)
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(1200))
+                .await;
+            reclaim_unused_heap();
+            if should_initial_scan {
+                cx.background_executor()
+                    .timer(Duration::from_millis(600))
+                    .await;
+                let _ = this.update(cx, |app, cx| {
+                    app.trigger_rescan(false);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+
+        // Boucle périodique économique (5 Hz — aucun redessin à l'arrêt) avec accès à la fenêtre
+        let window_handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(200))
+                    .await;
+                let keep_going = window_handle.update(cx, |_, window, cx| {
+                    this.update(cx, |app, cx| {
+                        app.tick(window, cx);
+                    })
+                });
+                if keep_going.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+
+        app
+    }
+
+    // =========================================================================
+    // FERMETURE FENÊTRE, MODALE DE CONFIRMATION & ARRIÈRE-PLAN
+    // =========================================================================
+
+    pub fn request_close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.settings.close_behavior {
+            CloseBehavior::Ask => {
+                self.modal = ModalState::CloseConfirm { remember: false };
+                self.active_input = ActiveInput::None;
+                self.modal_anim_epoch = self.modal_anim_epoch.wrapping_add(1);
+                cx.notify();
+            }
+            CloseBehavior::KeepInBackground => {
+                self.hide_to_background(window, cx);
+            }
+            CloseBehavior::Quit => {
+                self.quit_completely(window, cx);
+            }
+        }
+    }
+
+    pub fn handle_window_should_close(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.allow_window_close {
+            return true;
+        }
+        match self.settings.close_behavior {
+            CloseBehavior::Ask => {
+                self.modal = ModalState::CloseConfirm { remember: false };
+                self.active_input = ActiveInput::None;
+                self.modal_anim_epoch = self.modal_anim_epoch.wrapping_add(1);
+                cx.notify();
+                false
+            }
+            CloseBehavior::KeepInBackground => {
+                self.prepare_hide_to_background(window);
+                true
+            }
+            CloseBehavior::Quit => {
+                self.exit_action = ExitAction::Quit;
+                self.allow_window_close = true;
+                true
+            }
+        }
+    }
+
+    pub fn confirm_close_choice(
+        &mut self,
+        keep_in_background: bool,
+        remember: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if remember {
+            let next = if keep_in_background {
+                CloseBehavior::KeepInBackground
+            } else {
+                CloseBehavior::Quit
+            };
+            self.set_close_behavior(next);
+        }
+        if keep_in_background {
+            self.hide_to_background(window, cx);
+        } else {
+            self.quit_completely(window, cx);
+        }
+    }
+
+    fn prepare_hide_to_background(&mut self, window: &Window) {
+        let vp = window.viewport_size();
+        let w = f32::from(vp.width).clamp(360.0, 3840.0);
+        let h = f32::from(vp.height).clamp(560.0, 2160.0);
+        if let Some(session) = self.session.as_mut() {
+            session.saved_window_size = (w, h);
+            session.push_tray_update(false);
+        }
+        self.modal = ModalState::None;
+        self.active_input = ActiveInput::None;
+        self.exit_action = ExitAction::HideToTray;
+        self.allow_window_close = true;
+    }
+
+    pub fn hide_to_background(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.prepare_hide_to_background(window);
+        window.remove_window();
+        cx.quit();
+    }
+
+    pub fn quit_completely(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.modal = ModalState::None;
+        self.active_input = ActiveInput::None;
+        self.exit_action = ExitAction::Quit;
+        self.allow_window_close = true;
+        window.remove_window();
+        cx.quit();
+    }
+
+    // =========================================================================
+    // NAVIGATION & UI
+    // =========================================================================
+
+    pub fn open_now_playing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.now_playing_open {
+            self.np_anim_epoch = self.np_anim_epoch.wrapping_add(1);
+        }
+        self.now_playing_open = true;
+        self.gc_pending = true;
+        self.scroll_queue_to_current();
+        let mut keep = Vec::with_capacity(3);
+        if let Some(blur) = &self.blurred_backdrop {
+            keep.push(blur.clone());
+        }
+        if let Some(art) = self.current_track().and_then(|t| t.artwork_path.as_deref()) {
+            if let Some(sq) = resolve_display_artwork(art, true) {
+                keep.push(sq);
+            }
+            if let Some(th) = resolve_display_artwork(art, false) {
+                keep.push(th);
+            }
+        }
+        self.image_cache.update(cx, |cache, cx| {
+            cache.retain_only(&keep, window, cx);
+        });
+    }
+
+    /// Positionne la file d'attente exactement sur le morceau actuellement joué (en haut de liste).
+    pub fn scroll_queue_to_current(&self) {
+        let active_queue = if self.queue.is_empty() {
+            &self.all_track_ids
+        } else {
+            &self.queue
+        };
+        if let Some(cur_id) = self.current_track_id
+            && let Some(pos) = active_queue.iter().position(|&id| id == cur_id)
+        {
+            self.queue_scroll_handle
+                .scroll_to_item_strict(pos, ScrollStrategy::Top);
+        }
+    }
+
+    pub fn open_search(&mut self, window: &mut Window) {
+        self.modal = ModalState::None;
+        self.now_playing_open = false;
+        self.mobile_search_open = true;
+        self.focus_handle.focus(window);
+        self.active_input = ActiveInput::Search;
+        self.search_anim_epoch = self.search_anim_epoch.wrapping_add(1);
+    }
+
+    pub fn close_now_playing(&mut self) {
+        if self.now_playing_open {
+            self.now_playing_open = false;
+            self.now_playing_mobile_queue = false;
+            self.queue_search_query.clear();
+            if self.active_input == ActiveInput::QueueSearch {
+                self.active_input = ActiveInput::None;
+            }
+            self.page_anim_epoch = self.page_anim_epoch.wrapping_add(1);
+            self.gc_pending = true;
+        }
+    }
+
+    pub fn toggle_sidebar_collapsed(&mut self) {
+        self.sidebar_collapsed = !self.sidebar_collapsed;
+        self.sidebar_anim_epoch = self.sidebar_anim_epoch.wrapping_add(1);
+    }
+
+    pub fn open_mobile_queue_sheet(&mut self) {
+        if !self.now_playing_mobile_queue {
+            self.now_playing_mobile_queue = true;
+            self.sheet_anim_epoch = self.sheet_anim_epoch.wrapping_add(1);
+        }
+        self.scroll_queue_to_current();
+    }
+
+    pub fn set_home_tab(&mut self, tab: HomeTab) {
+        if self.home_tab != tab {
+            self.home_tab = tab;
+            self.page_anim_epoch = self.page_anim_epoch.wrapping_add(1);
+            self.gc_pending = true;
+        }
+    }
+
+    pub fn toggle_compact_window(&mut self, window: &mut Window) {
+        let current_w = f32::from(window.viewport_size().width);
+        if current_w < 580.0 {
+            self.is_compact_window = false;
+            window.resize(size(px(1240.0), px(800.0)));
+        } else {
+            self.is_compact_window = true;
+            window.resize(size(px(430.0), px(740.0)));
+        }
+    }
+
+    pub fn handle_titlebar_mouse_down(&mut self, window: &mut Window) {
+        let now = Instant::now();
+        if let Some(prev) = self.last_titlebar_click
+            && now.duration_since(prev) <= Duration::from_millis(380)
+        {
+            self.last_titlebar_click = None;
+            window.zoom_window();
+            return;
+        }
+        self.last_titlebar_click = Some(now);
+        window.start_window_move();
+    }
+
+    pub fn show_toast(&mut self, message: impl Into<String>) {
+        self.toast = Some((message.into(), Instant::now()));
+        self.toast_anim_epoch = self.toast_anim_epoch.wrapping_add(1);
+    }
+
+    pub fn play_track(&mut self, track_id: i64, context_queue: Option<Vec<i64>>) {
+        self.session
+            .as_mut()
+            .unwrap()
+            .play_track(track_id, context_queue);
+        self.gc_pending = true;
+    }
+
+    pub fn toggle_shuffle(&mut self) {
+        let enabled = {
+            let s = self.session.as_mut().unwrap();
+            s.settings.shuffle = !s.settings.shuffle;
+            s.persist_settings();
+            if s.base_queue.is_empty() {
+                s.base_queue = if s.queue.is_empty() {
+                    s.all_track_ids.clone()
+                } else {
+                    s.queue.clone()
+                };
+            }
+            if s.settings.shuffle {
+                s.queue = build_shuffled_queue(&s.base_queue, s.current_track_id);
+            } else {
+                s.queue = s.base_queue.clone();
+            }
+            s.settings.shuffle
+        };
+        self.show_toast(if enabled {
+            "File mélangée (aléatoire activé)"
+        } else {
+            "Ordre d'origine rétabli"
+        });
+    }
+
+    pub fn cycle_repeat(&mut self) {
+        let label = {
+            let s = self.session.as_mut().unwrap();
+            s.settings.repeat = s.settings.repeat.cycle();
+            s.persist_settings();
+            s.settings.repeat.label()
+        };
+        self.show_toast(label);
+    }
+
+    fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (mut needs_redraw, err_msg, win_signal) =
+            self.session.as_mut().unwrap().poll_core_tick(true);
+
+        if let Some(err) = err_msg {
+            self.show_toast(err);
+            needs_redraw = true;
+        }
+
+        match win_signal {
+            CoreWindowSignal::HideWindow => {
+                self.hide_to_background(window, cx);
+                return;
+            }
+            CoreWindowSignal::ShowWindow => {
+                window.activate_window();
+                cx.activate(true);
+            }
+            CoreWindowSignal::Quit => {
+                self.quit_completely(window, cx);
+                return;
+            }
+            CoreWindowSignal::None => {}
+        }
+
+        while let Ok(report) = self.scan_rx.try_recv() {
+            self.is_scanning = false;
+            self.reload_library_from_db();
+            if report.added_or_updated > 0 || report.removed > 0 {
+                let total = self.tracks.len();
+                self.show_toast(format!(
+                    "Bibliothèque synchronisée : {total} titres ({} nouveaux, {} retirés)",
+                    report.added_or_updated, report.removed
+                ));
+            }
+            needs_redraw = true;
+        }
+
+        if self.settings.watch_folders && !self.is_scanning && self.watcher.take_dirty() {
+            self.trigger_rescan(false);
+            needs_redraw = true;
+        }
+
+        if let Some((_, created)) = &self.toast
+            && created.elapsed() > Duration::from_millis(4000)
+        {
+            self.toast = None;
+            needs_redraw = true;
+        }
+
+        // Collecte mémoire automatique (restitution des pages libres au noyau + purge cache SQLite)
+        let gc_due = (self.gc_pending && self.last_gc_at.elapsed() >= Duration::from_secs(3))
+            || self.last_gc_at.elapsed() >= Duration::from_secs(12);
+        if gc_due && !self.is_scanning {
+            self.gc_pending = false;
+            self.last_gc_at = Instant::now();
+            self.db.shrink_memory();
+            reclaim_unused_heap();
+        }
+
+        if needs_redraw {
+            cx.notify();
+        }
+    }
+
+    // =========================================================================
+    // PLAYLISTS
+    // =========================================================================
 
     pub fn open_create_playlist_modal(&mut self) {
         self.modal = ModalState::CreatePlaylist {
@@ -1026,10 +1378,10 @@ impl SonydyApp {
     }
 
     pub fn toggle_resampling(&mut self) {
-        self.settings.high_precision_resampling = !self.settings.high_precision_resampling;
-        self.audio.send(AudioCommand::SetHighPrecisionResampling(
-            self.settings.high_precision_resampling,
-        ));
+        let next = !self.settings.high_precision_resampling;
+        self.settings.high_precision_resampling = next;
+        self.audio
+            .send(AudioCommand::SetHighPrecisionResampling(next));
         self.persist_settings();
     }
 
@@ -1042,17 +1394,16 @@ impl SonydyApp {
 
     pub fn refresh_output_devices(&mut self) {
         self.output_devices = list_output_devices();
-        self.show_toast(format!(
-            "{} sorties audio détectées",
-            self.output_devices.len()
-        ));
+        let n = self.output_devices.len();
+        self.show_toast(format!("{n} sorties audio détectées"));
     }
 
     pub fn toggle_watch_folders(&mut self) {
-        self.settings.watch_folders = !self.settings.watch_folders;
-        self.watcher
-            .update_folders(&self.settings.library_folders, self.settings.watch_folders);
-        self.persist_settings();
+        let s = self.session.as_mut().unwrap();
+        s.settings.watch_folders = !s.settings.watch_folders;
+        s.watcher
+            .update_folders(&s.settings.library_folders, s.settings.watch_folders);
+        s.persist_settings();
     }
 
     pub fn pick_and_add_folder(&mut self) {
@@ -1063,10 +1414,13 @@ impl SonydyApp {
             return;
         };
         if !self.settings.library_folders.contains(&folder) {
-            self.settings.library_folders.push(folder.clone());
-            self.persist_settings();
-            self.watcher
-                .update_folders(&self.settings.library_folders, self.settings.watch_folders);
+            {
+                let s = self.session.as_mut().unwrap();
+                s.settings.library_folders.push(folder.clone());
+                s.persist_settings();
+                s.watcher
+                    .update_folders(&s.settings.library_folders, s.settings.watch_folders);
+            }
             self.show_toast(format!("Indexation de {}…", folder.display()));
             self.trigger_rescan(true);
         } else {
@@ -1099,12 +1453,16 @@ impl SonydyApp {
         if index >= self.settings.library_folders.len() {
             return;
         }
-        let removed = self.settings.library_folders.remove(index);
-        self.persist_settings();
-        self.watcher
-            .update_folders(&self.settings.library_folders, self.settings.watch_folders);
-        let _ = self.db.remove_tracks_under_folder(&removed);
-        self.reload_library_from_db();
+        let removed = {
+            let s = self.session.as_mut().unwrap();
+            let removed = s.settings.library_folders.remove(index);
+            s.persist_settings();
+            s.watcher
+                .update_folders(&s.settings.library_folders, s.settings.watch_folders);
+            let _ = s.db.remove_tracks_under_folder(&removed);
+            s.reload_library_from_db();
+            removed
+        };
         self.show_toast(format!("Dossier retiré : {}", removed.display()));
     }
 
@@ -1132,7 +1490,8 @@ impl SonydyApp {
     }
 
     pub fn navigate(&mut self, view: ActiveView) {
-        let changed = self.active_view != view || !self.search_query.is_empty() || self.now_playing_open;
+        let changed =
+            self.active_view != view || !self.search_query.is_empty() || self.now_playing_open;
         self.search_query.clear();
         self.mobile_search_open = false;
         self.active_input = ActiveInput::None;
@@ -1245,11 +1604,13 @@ impl SonydyApp {
                 cx.notify();
             }
             "right" => {
-                self.seek_to(self.playback.position_secs + 5.0);
+                let target = self.playback.position_secs + 5.0;
+                self.seek_to(target);
                 cx.notify();
             }
             "left" => {
-                self.seek_to(self.playback.position_secs - 5.0);
+                let target = self.playback.position_secs - 5.0;
+                self.seek_to(target);
                 cx.notify();
             }
             "m" if !mods.control && !mods.platform => {
@@ -1303,7 +1664,18 @@ impl SonydyApp {
 
 impl Drop for SonydyApp {
     fn drop(&mut self) {
-        self.audio.send(AudioCommand::Shutdown);
+        if let Some(session) = self.session.take() {
+            match self.exit_action {
+                ExitAction::HideToTray => {
+                    if let Ok(mut guard) = self.handoff.lock() {
+                        *guard = Some(session);
+                    }
+                }
+                ExitAction::Quit => {
+                    session.shutdown_audio();
+                }
+            }
+        }
     }
 }
 

@@ -6,7 +6,7 @@ pub mod track;
 pub use album::Album;
 pub use playlist::Playlist;
 pub use settings::{
-    AccentPreset, AllTracksSort, AppSettings, FontScale, ListDensity, RepeatMode, ThemeId,
-    CURRENT_SETTINGS_SCHEMA,
+    AccentPreset, AllTracksSort, AppSettings, CloseBehavior, FontScale, ListDensity, RepeatMode,
+    ThemeId, CURRENT_SETTINGS_SCHEMA,
 };
 pub use track::Track;

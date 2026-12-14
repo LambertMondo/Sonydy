@@ -466,3 +466,28 @@ fn test_format_badges_default_off_and_subtitle_dedup() {
         "HOYO-MiX - Topic"
     );
 }
+
+#[test]
+fn test_close_behavior_and_tray_icon_pixmap() {
+    use crate::integrations::tray::render_tray_icon_argb32;
+    use crate::models::CloseBehavior;
+
+    let defaults = AppSettings::default();
+    assert_eq!(
+        defaults.close_behavior,
+        CloseBehavior::Ask,
+        "Par défaut, Sonydy demande quoi faire à la fermeture"
+    );
+
+    for behavior in CloseBehavior::ALL {
+        let json = serde_json::to_string(&behavior).expect("serialize CloseBehavior");
+        let parsed: CloseBehavior = serde_json::from_str(&json).expect("deserialize CloseBehavior");
+        assert_eq!(parsed, behavior);
+    }
+
+    // L'icône ARGB32 générée pour la barre système doit être non vide et de taille exacte 32×32×4
+    let pix = render_tray_icon_argb32(32);
+    assert_eq!(pix.len(), 32 * 32 * 4);
+    let opaque_pixels = pix.chunks_exact(4).filter(|px| px[0] > 200).count();
+    assert!(opaque_pixels > 400, "L'icône tray doit contenir le disque visible");
+}

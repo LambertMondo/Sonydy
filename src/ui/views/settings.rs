@@ -1,6 +1,6 @@
 use crate::app::SonydyApp;
 use crate::audio::SUPPORTED_FORMAT_BADGES;
-use crate::models::{AccentPreset, FontScale, ListDensity, ThemeId};
+use crate::models::{AccentPreset, CloseBehavior, FontScale, ListDensity, ThemeId};
 use crate::theme::{Radii, ThemePalette};
 use crate::ui::components::button::{glass_button, icon_button, icon_svg, tinted_button, toggle_switch};
 use crate::ui::components::glass_panel::{choice_group, format_badge};
@@ -589,6 +589,34 @@ pub fn render_settings_view(
                                     cx.notify();
                                 }))
                                 .into_any_element(),
+                        ))
+                        .child(setting_row(
+                            false,
+                            "À la fermeture de la fenêtre",
+                            "Maintient la lecture active dans la barre système ou quitte l'application",
+                            {
+                                let mut row = div().flex().flex_wrap().gap(px(6.0));
+                                for behavior in CloseBehavior::ALL {
+                                    let id = match behavior {
+                                        CloseBehavior::Ask => "close-ask",
+                                        CloseBehavior::KeepInBackground => "close-bg",
+                                        CloseBehavior::Quit => "close-quit",
+                                    };
+                                    row = row.child(
+                                        pill_choice(
+                                            id,
+                                            behavior.label(),
+                                            s.close_behavior == behavior,
+                                        )
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.set_close_behavior(behavior);
+                                            cx.notify();
+                                        })),
+                                    );
+                                }
+                                row.into_any_element()
+                            },
                         )),
                 ),
         )
