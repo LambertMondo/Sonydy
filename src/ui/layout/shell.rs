@@ -1,4 +1,4 @@
-use crate::app::{ActiveInput, ActiveView, HomeTab, SonydyApp};
+use crate::app::{ActiveInput, ActiveView, SonydyApp};
 use crate::assets::BRAND_FONT_FAMILY;
 use crate::theme::Radii;
 use crate::ui::components::artwork::blurred_backdrop_layer;
@@ -63,6 +63,30 @@ pub fn render_shell(
         let pane_width_px = (viewport_w - csd_inset - sidebar_w).max(320.0);
         let content_width_px = (pane_width_px - pad_x * 2.0).max(280.0);
 
+        // Masquer le lecteur flottant en recherche mobile (mode mini) ET sur la page Paramètres
+        let mobile_search_active =
+            is_mobile && (app.mobile_search_open || !app.search_query.trim().is_empty());
+        let on_settings_page =
+            app.active_view == ActiveView::Settings && app.search_query.trim().is_empty();
+        let show_player_bar = !mobile_search_active && !on_settings_page;
+
+        // Dégagement bas adapté selon les barres réellement visibles
+        let bottom_scroll_clearance = if is_mobile {
+            if show_player_bar {
+                164.0
+            } else {
+                88.0
+            }
+        } else if show_player_bar {
+            104.0
+        } else {
+            28.0
+        };
+
+        let is_home_scrollable = app.search_query.trim().is_empty()
+            && app.active_view == ActiveView::Home
+            && !app.tracks.is_empty();
+
         let is_virtualized_view = if !app.search_query.trim().is_empty() {
             let q = app.search_query.trim().to_lowercase();
             let count = app
@@ -78,13 +102,7 @@ pub fn render_shell(
             count > VIRTUALIZE_THRESHOLD
         } else {
             match app.active_view {
-                ActiveView::Home => {
-                    let active_len = match app.home_tab {
-                        HomeTab::AllTracks => app.all_track_ids.len(),
-                        HomeTab::MostPlayed => app.most_played_ids.len(),
-                    };
-                    active_len > VIRTUALIZE_THRESHOLD
-                }
+                ActiveView::Home => !app.tracks.is_empty(),
                 ActiveView::Albums => !app.albums.is_empty(),
                 ActiveView::Favorites => {
                     app.tracks.iter().filter(|t| t.is_favorite).count() > VIRTUALIZE_THRESHOLD
@@ -93,14 +111,21 @@ pub fn render_shell(
             }
         };
 
+        let base_pt = if is_mobile { 14.0 } else { 22.0 };
+
         let active_content = if !app.search_query.trim().is_empty() {
-            views::home::render_search_view(app, layout, content_width_px, &palette, cx)
-                .into_any_element()
+            views::home::render_search_view(app, layout, &palette, cx).into_any_element()
         } else {
             match &app.active_view {
-                ActiveView::Home => {
-                    views::home::render_home_view(app, layout, &palette, cx).into_any_element()
-                }
+                ActiveView::Home => views::home::render_home_view(
+                    app,
+                    layout,
+                    base_pt,
+                    bottom_scroll_clearance,
+                    &palette,
+                    cx,
+                )
+                .into_any_element(),
                 ActiveView::Albums => views::albums::render_albums_view(
                     app,
                     layout,
@@ -138,35 +163,14 @@ pub fn render_shell(
             }
         };
 
-        // Masquer le lecteur flottant en recherche mobile (mode mini) ET sur la page Paramètres
-        let mobile_search_active =
-            is_mobile && (app.mobile_search_open || !app.search_query.trim().is_empty());
-        let on_settings_page =
-            app.active_view == ActiveView::Settings && app.search_query.trim().is_empty();
-        let show_player_bar = !mobile_search_active && !on_settings_page;
+        let page_anim_key = app.page_anim_epoch;
+        let outer_top_pad = if is_home_scrollable { 0.0 } else { base_pt };
 
-        // Dégagement bas adapté selon les barres réellement visibles
-        let bottom_scroll_clearance = if is_mobile {
-            if show_player_bar {
-                164.0
-            } else {
-                88.0
-            }
-        } else if show_player_bar {
-            104.0
-        } else {
-            28.0
-        };
-
-        // Clé d'animation combinant page/onglet et mode responsive (resize fluide)
-        let page_anim_key = app.page_anim_epoch.wrapping_mul(8) + (layout as usize);
-
-        let base_pt = if is_mobile { 14.0 } else { 22.0 };
         let body_slot = if is_virtualized_view {
             div()
                 .size_full()
                 .px(px(pad_x))
-                .pt(px(base_pt))
+                .pt(px(outer_top_pad))
                 .pb_0()
                 .flex()
                 .flex_col()
@@ -183,8 +187,11 @@ pub fn render_shell(
                 )
                 .with_animation(
                     ("page-enter-v", page_anim_key),
-                    Animation::new(Duration::from_millis(210)).with_easing(ease_out_quint()),
-                    move |el, t| el.opacity(0.22 + 0.78 * t).pt(px(base_pt + (1.0 - t) * 10.0)),
+                    Animation::new(Duration::from_millis(220)).with_easing(ease_out_quint()),
+                    move |el, t| {
+                        el.opacity(0.22 + 0.78 * t)
+                            .pt(px(outer_top_pad + (1.0 - t) * 10.0))
+                    },
                 )
                 .into_any_element()
         } else {
@@ -204,7 +211,7 @@ pub fn render_shell(
                         .child(active_content)
                         .with_animation(
                             ("page-enter-s", page_anim_key),
-                            Animation::new(Duration::from_millis(210))
+                            Animation::new(Duration::from_millis(220))
                                 .with_easing(ease_out_quint()),
                             |el, t| el.opacity(0.22 + 0.78 * t).pt(px((1.0 - t) * 10.0)),
                         ),

@@ -2,7 +2,7 @@ use crate::app::{ActiveInput, SonydyApp};
 use crate::models::track::format_seconds;
 use crate::models::RepeatMode;
 use crate::theme::{rgba_u8, Radii, ThemePalette};
-use crate::ui::components::artwork::artwork_box;
+use crate::ui::components::artwork::{artwork_box, artwork_box_with_tier};
 use crate::ui::components::button::{glass_button, icon_button, icon_svg, play_circle_button};
 use crate::ui::components::glass_panel::format_badge;
 use crate::ui::components::slider::interactive_slider;
@@ -17,11 +17,10 @@ use std::rc::Rc;
 use std::time::Duration;
 
 /// Vue immersive En cours de lecture (fond flouté velouté plein cadre façon Gapless) :
-/// - En-tête : `Bibliothèque` à gauche, `+` (ajouter à une playlist) et `♥` (fond stable) à droite.
+/// - Ouverture progressive pas à pas depuis le bas (croissance fluide de la pochette et montée des contrôles).
 /// - Pochette pure 1:1 redimensionnée dynamiquement selon largeur ET hauteur (zéro chevauchement).
-/// - Contrôles transport centrés symétriquement (`[Aléatoire] [Préc.] [Play] [Suiv.] [Répéter]`).
-/// - File d'attente numérotée (`1..N`) avec séparateurs fins, barre de recherche fond blanc et
-///   ascenseur vertical court, fluide et interactif (clic + glisser) synchronisé sur la tranche visible.
+/// - File d'attente numérotée (`1..N`) avec séparateurs fins, apparition progressive des lignes au scroll,
+///   barre de recherche fond blanc et indicateur vertical roulant sur un trait fin (clic + glisser).
 pub fn render_now_playing_view(
     app: &SonydyApp,
     layout: LayoutMode,
@@ -130,6 +129,7 @@ pub fn render_now_playing_view(
         .clamp(108.0, max_art)
         .floor();
     let art_radius = if art_size < 160.0 { 16.0 } else { 22.0 };
+    let art_use_large = art_size > 190.0;
     let play_btn_sz = if tight_v { 48.0 } else { 56.0 };
 
     let sheet_open = !show_side_queue && app.now_playing_mobile_queue;
@@ -141,6 +141,15 @@ pub fn render_now_playing_view(
         format!("{filtered_len} / {total_queue_len}")
     };
 
+    // Clones légers pour l'animation pas-à-pas de croissance de la pochette
+    let art_path_anim = current.as_ref().and_then(|t| t.artwork_path.clone());
+    let art_title_anim = title.clone();
+    let art_palette_anim = *palette;
+    let art_anim_key = app
+        .np_anim_epoch
+        .wrapping_mul(100_003)
+        .wrapping_add(current_id.unwrap_or(0) as usize);
+
     div()
         .id("now-playing-view")
         .relative()
@@ -149,7 +158,7 @@ pub fn render_now_playing_view(
         .w_full()
         .flex()
         .flex_row()
-        // Scène principale : en-tête fixe + pochette/contrôles ajustés + pied `∧ File` fixe
+        // Scène principale : en-tête fixe + pochette qui grandit pas-à-pas + contrôles + `∧ File`
         .child(
             div()
                 .relative()
@@ -249,7 +258,7 @@ pub fn render_now_playing_view(
                             )
                         }),
                 )
-                // Centre : pochette animée au changement de titre + métadonnées + seek + transport
+                // Centre : pochette qui grandit fluidement (68 % → 100 %) + métadonnées + contrôles
                 .child(
                     div()
                         .flex_1()
@@ -269,18 +278,28 @@ pub fn render_now_playing_view(
                         }))
                         .child(
                             div()
-                                .child(artwork_box(
-                                    current.as_ref().and_then(|t| t.artwork_path.as_ref()),
-                                    &title,
-                                    art_size,
-                                    art_radius,
-                                    palette,
-                                ))
+                                .w(px(art_size))
+                                .h(px(art_size))
+                                .flex_shrink_0()
+                                .flex()
+                                .items_center()
+                                .justify_center()
                                 .with_animation(
-                                    ("np-cover-appear", current_id.unwrap_or(0) as usize),
-                                    Animation::new(Duration::from_millis(240))
+                                    ("np-cover-grow", art_anim_key),
+                                    Animation::new(Duration::from_millis(340))
                                         .with_easing(ease_out_quint()),
-                                    |el, t| el.opacity(0.35 + 0.65 * t).mt(px((1.0 - t) * 8.0)),
+                                    move |el, t| {
+                                        let cur_sz = (art_size * (0.68 + 0.32 * t)).round();
+                                        let cur_r = art_radius * (0.72 + 0.28 * t);
+                                        el.opacity(0.20 + 0.80 * t).child(artwork_box_with_tier(
+                                            art_path_anim.as_ref(),
+                                            &art_title_anim,
+                                            cur_sz,
+                                            cur_r,
+                                            art_use_large,
+                                            &art_palette_anim,
+                                        ))
+                                    },
                                 ),
                         )
                         .child(
@@ -314,6 +333,12 @@ pub fn render_now_playing_view(
                                         .text_color(palette.text_secondary)
                                         .truncate()
                                         .child(subtitle),
+                                )
+                                .with_animation(
+                                    ("np-meta-rise", app.np_anim_epoch),
+                                    Animation::new(Duration::from_millis(320))
+                                        .with_easing(ease_out_quint()),
+                                    |el, t| el.opacity(0.15 + 0.85 * t).pt(px((1.0 - t) * 16.0)),
                                 ),
                         )
                         .child(
@@ -443,6 +468,12 @@ pub fn render_now_playing_view(
                                                 cx.notify();
                                             })),
                                         ),
+                                )
+                                .with_animation(
+                                    ("np-controls-rise", app.np_anim_epoch),
+                                    Animation::new(Duration::from_millis(360))
+                                        .with_easing(ease_out_quint()),
+                                    |el, t| el.opacity(0.15 + 0.85 * t).pt(px((1.0 - t) * 22.0)),
                                 ),
                         ),
                 )
@@ -495,7 +526,7 @@ pub fn render_now_playing_view(
                     )
                 }),
         )
-        // Panneau droit File d'attente virtualisé + recherche fond blanc + ascenseur réel (Desktop)
+        // Panneau droit File d'attente virtualisé + recherche fond blanc + indicateur roulant (Desktop)
         .when(show_side_queue, |d| {
             d.child(
                 div()
@@ -582,7 +613,6 @@ pub fn render_now_playing_view(
                             .on_click(|_, _, cx| {
                                 cx.stop_propagation();
                             })
-                            // Poignée de fermeture centrée (`SheetHandle` 40×4 CamerInd)
                             .child(
                                 div()
                                     .id("np-queue-sheet-handle")
@@ -607,7 +637,6 @@ pub fn render_now_playing_view(
                                             .bg(palette.border_strong),
                                     ),
                             )
-                            // En-tête de la bottom sheet
                             .child(
                                 div()
                                     .w_full()
@@ -653,9 +682,7 @@ pub fn render_now_playing_view(
                                         })),
                                     ),
                             )
-                            // Barre de recherche fond blanc
                             .child(render_queue_search_field(app, palette, cx))
-                            // Liste virtualisée numérotée + séparateurs + ascenseur réel
                             .child(build_virtualized_queue(
                                 "np-mob-queue-list",
                                 filtered_queue,
@@ -666,17 +693,22 @@ pub fn render_now_playing_view(
                             ))
                             .with_animation(
                                 ("np-queue-sheet-enter", app.sheet_anim_epoch),
-                                Animation::new(Duration::from_millis(230))
+                                Animation::new(Duration::from_millis(260))
                                     .with_easing(ease_out_quint()),
-                                |el, t| el.h(relative(0.58 + 0.24 * t)).opacity(0.25 + 0.75 * t),
+                                |el, t| el.h(relative(0.45 + 0.37 * t)).opacity(0.25 + 0.75 * t),
                             ),
                     ),
             )
         })
+        // Croissance fluide du lecteur immersif depuis le dock bas
         .with_animation(
-            ("np-view-enter", app.np_anim_epoch),
-            Animation::new(Duration::from_millis(240)).with_easing(ease_out_quint()),
-            |el, t| el.opacity(0.2 + 0.8 * t).pt(px((1.0 - t) * 12.0)),
+            ("np-view-expand", app.np_anim_epoch),
+            Animation::new(Duration::from_millis(320)).with_easing(ease_out_quint()),
+            |el, t| {
+                el.opacity(0.15 + 0.85 * t)
+                    .pt(px((1.0 - t) * 42.0))
+                    .px(px((1.0 - t) * 16.0))
+            },
         )
 }
 
@@ -758,8 +790,36 @@ fn render_queue_search_field(
         })
 }
 
-/// File d'attente virtualisée numérotée (`1..N`) avec séparateurs fins entre chaque morceau
-/// et ascenseur vertical compact synchronisé en direct sur la tranche visible `range`.
+/// Calcule le ratio exact `[0.0 ..= 1.0]` de défilement de la file (`offset / max_scroll`)
+/// directement depuis `UniformListScrollState`, avec repli sûr sur la tranche visible.
+fn queue_scroll_ratio(
+    handle: &UniformListScrollHandle,
+    visible_range: &Cell<(usize, usize)>,
+    count: usize,
+) -> Option<(f32, f32)> {
+    let state = handle.0.borrow();
+    if let Some(sz) = state.last_item_size {
+        let viewport_h = f32::from(sz.item.height);
+        let content_h = f32::from(sz.contents.height);
+        let max_scroll = content_h - viewport_h;
+        if max_scroll > 2.0 {
+            let scrolled = (-f32::from(state.base_handle.offset().y)).clamp(0.0, max_scroll);
+            return Some(((scrolled / max_scroll).clamp(0.0, 1.0), max_scroll));
+        }
+        return None;
+    }
+
+    let (vis_start, vis_end) = visible_range.get();
+    let vis_len = vis_end.saturating_sub(vis_start).max(1);
+    if count <= vis_len {
+        return None;
+    }
+    let max_start = count.saturating_sub(vis_len).max(1);
+    Some(((vis_start as f32 / max_start as f32).clamp(0.0, 1.0), 0.0))
+}
+
+/// File d'attente virtualisée numérotée (`1..N`) avec séparateurs fins, apparition fluide
+/// des éléments au défilement et petit indicateur qui roule verticalement sur un trait fin.
 fn build_virtualized_queue(
     id: &'static str,
     queue_ids: Rc<Vec<i64>>,
@@ -796,11 +856,13 @@ fn build_virtualized_queue(
     let bounds_for_click = Rc::clone(&track_bounds_cell);
     let bounds_for_drag = Rc::clone(&track_bounds_cell);
 
+    let handle_for_canvas = scroll_handle.clone();
     let handle_for_click = scroll_handle.clone();
     let handle_for_drag = scroll_handle.clone();
 
-    let track_bg = palette.slider_track.opacity(0.50);
-    let thumb_bg = palette.accent.opacity(0.82);
+    let rail_color = palette.border_strong.opacity(0.75);
+    let pill_color = palette.accent;
+    let pill_ring = palette.surface;
 
     div()
         .id((id, 900_001usize))
@@ -810,12 +872,15 @@ fn build_virtualized_queue(
         .flex()
         .flex_row()
         .gap(px(6.0))
+        .on_scroll_wheel(cx.listener(|_, _, _, cx| {
+            // Repeint l'indicateur vertical en temps réel à chaque cran de molette
+            cx.notify();
+        }))
         .child(
             uniform_list(
                 id,
                 count,
                 cx.processor(move |this, range: std::ops::Range<usize>, _window, cx| {
-                    // Capture exacte de la tranche rendue à chaque frame de scroll
                     range_for_list.set((range.start, range.end));
 
                     let mut items = Vec::with_capacity(range.len());
@@ -851,7 +916,6 @@ fn build_virtualized_queue(
                                                 this.play_track(tid, None);
                                                 cx.notify();
                                             }))
-                                            // Numérotation explicite de la piste dans la file (`1..N`)
                                             .child(
                                                 div()
                                                     .w(px(30.0))
@@ -921,7 +985,6 @@ fn build_virtualized_queue(
                                                     .child(duration_str),
                                             ),
                                     )
-                                    // Séparateur uniforme 1 px entre chaque piste de la file
                                     .child(
                                         div().w_full().px(px(10.0)).py(px(1.0)).child(
                                             div()
@@ -929,6 +992,12 @@ fn build_virtualized_queue(
                                                 .h(px(1.0))
                                                 .when(show_sep, |d| d.bg(sep_color)),
                                         ),
+                                    )
+                                    .with_animation(
+                                        ("q-row-reveal", tid as usize),
+                                        Animation::new(Duration::from_millis(160))
+                                            .with_easing(ease_out_quint()),
+                                        |el, t| el.opacity(t),
                                     )
                                     .into_any_element(),
                             );
@@ -942,14 +1011,14 @@ fn build_virtualized_queue(
             .min_h_0()
             .w_full(),
         )
-        // Ascenseur vertical compact, fidèle au défilement réel et cliquable/glissable
+        // Trait vertical représentant la file + petit indicateur arrondi qui roule dessus
         .child(
             div()
                 .id((id, 900_002usize))
-                .w(px(10.0))
+                .w(px(14.0))
                 .h_full()
                 .flex_shrink_0()
-                .py(px(4.0))
+                .py(px(6.0))
                 .cursor_pointer()
                 .on_mouse_down(
                     MouseButton::Left,
@@ -986,38 +1055,48 @@ fn build_virtualized_queue(
                         },
                         move |bounds, _, window, _| {
                             let h = f32::from(bounds.size.height);
-                            if h < 20.0 {
+                            if h < 36.0 {
                                 return;
                             }
-                            let (vis_start, vis_end) = range_for_canvas.get();
-                            let vis_len = vis_end.saturating_sub(vis_start).max(1);
-                            if count <= vis_len {
+                            let Some((ratio, _)) =
+                                queue_scroll_ratio(&handle_for_canvas, &range_for_canvas, count)
+                            else {
                                 return;
-                            }
+                            };
 
-                            let max_start = count.saturating_sub(vis_len).max(1);
-                            let ratio = (vis_start as f32 / max_start as f32).clamp(0.0, 1.0);
+                            let cx_pos =
+                                f32::from(bounds.origin.x) + f32::from(bounds.size.width) * 0.5;
+                            let top_y = f32::from(bounds.origin.y);
 
-                            // Curseur proportionnel court et élégant (32 px à 28 % max du rail)
-                            let thumb_h =
-                                ((vis_len as f32 / count as f32) * h).clamp(32.0, (h * 0.28).max(32.0));
-                            let travel = (h - thumb_h).max(0.0);
-                            let thumb_y = f32::from(bounds.origin.y) + travel * ratio;
-
-                            let rail_w = px(4.0);
-                            let rail_x =
-                                bounds.origin.x + px((f32::from(bounds.size.width) - 4.0) * 0.5);
+                            // 1. Trait vertical fin (2 px de large, rayon 1 px <= w/2 pour quad_sdf net)
+                            let line_w = 2.0f32;
                             let rail_bounds = Bounds::new(
-                                point(rail_x, bounds.origin.y),
-                                size(rail_w, bounds.size.height),
+                                point(px(cx_pos - line_w * 0.5), px(top_y)),
+                                size(px(line_w), px(h)),
                             );
-                            window.paint_quad(fill(rail_bounds, track_bg).corner_radii(px(99.0)));
+                            window
+                                .paint_quad(fill(rail_bounds, rail_color).corner_radii(px(1.0)));
 
-                            let thumb_bounds = Bounds::new(
-                                point(rail_x, px(thumb_y)),
-                                size(rail_w, px(thumb_h)),
+                            // 2. Petit indicateur tactile (8×26 px, rayon 4 px == w/2) qui roule sur le trait
+                            let ind_w = 8.0f32;
+                            let ind_h = 26.0f32;
+                            let travel = (h - ind_h).max(0.0);
+                            let ind_y = top_y + travel * ratio;
+
+                            // Halo discret 1 px autour de l'indicateur pour le détacher du trait
+                            let ring_bounds = Bounds::new(
+                                point(px(cx_pos - (ind_w + 2.0) * 0.5), px(ind_y - 1.0)),
+                                size(px(ind_w + 2.0), px(ind_h + 2.0)),
                             );
-                            window.paint_quad(fill(thumb_bounds, thumb_bg).corner_radii(px(99.0)));
+                            window
+                                .paint_quad(fill(ring_bounds, pill_ring).corner_radii(px(5.0)));
+
+                            let ind_bounds = Bounds::new(
+                                point(px(cx_pos - ind_w * 0.5), px(ind_y)),
+                                size(px(ind_w), px(ind_h)),
+                            );
+                            window
+                                .paint_quad(fill(ind_bounds, pill_color).corner_radii(px(4.0)));
                         },
                     )
                     .size_full(),
@@ -1038,6 +1117,16 @@ fn scrub_queue_to_y(
         return;
     }
     let y_ratio = ((mouse_y - f32::from(bounds.origin.y)) / h).clamp(0.0, 1.0);
+    if let Some((_, max_scroll)) = queue_scroll_ratio(scroll_handle, visible_range, count)
+        && max_scroll > 2.0
+    {
+        scroll_handle
+            .0
+            .borrow()
+            .base_handle
+            .set_offset(point(px(0.0), px(-(y_ratio * max_scroll))));
+        return;
+    }
     let (vis_start, vis_end) = visible_range.get();
     let vis_len = vis_end.saturating_sub(vis_start).max(1);
     let max_start = count.saturating_sub(vis_len);

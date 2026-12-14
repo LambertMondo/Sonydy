@@ -38,6 +38,19 @@ pub fn artwork_box(
     radius_px: f32,
     palette: &ThemePalette,
 ) -> Div {
+    artwork_box_with_tier(artwork_path, seed, size_px, radius_px, size_px > 190.0, palette)
+}
+
+/// Variante à niveau de texture explicite (`use_large`) pour animer la taille d'une pochette
+/// en continu (60 FPS) sans basculer entre miniature `_th` et grande image `_sq` en cours d'animation.
+pub fn artwork_box_with_tier(
+    artwork_path: Option<&PathBuf>,
+    seed: &str,
+    size_px: f32,
+    radius_px: f32,
+    use_large: bool,
+    palette: &ThemePalette,
+) -> Div {
     let inner_r = (radius_px - 1.0).max(0.0);
     let mut base = div()
         .size(px(size_px))
@@ -56,9 +69,8 @@ pub fn artwork_box(
         }]);
     }
 
-    let large = size_px > 190.0;
     if let Some(raw_path) = artwork_path
-        && let Some(resolved) = resolve_display_artwork(raw_path, large)
+        && let Some(resolved) = resolve_display_artwork(raw_path, use_large)
     {
         return base.child(
             img(resolved)

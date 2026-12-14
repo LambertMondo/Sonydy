@@ -6,8 +6,12 @@ use crate::ui::components::button::{glass_button, icon_svg, primary_button};
 use crate::ui::components::glass_panel::{family_badge, format_badge, glass_card};
 use crate::ui::components::track_row::{render_track_list, TrackRowOptions};
 use crate::ui::layout::LayoutMode;
-use gpui::{div, prelude::*, px, uniform_list, Context, IntoElement};
+use gpui::{
+    div, ease_out_quint, prelude::*, px, uniform_list, Animation, AnimationExt, Context,
+    IntoElement,
+};
 use std::rc::Rc;
+use std::time::Duration;
 
 /// Grille d'albums virtualisée (`uniform_list` par rangée de cartes) :
 /// même avec 500+ albums, seules les ~4 rangées visibles sont rendues en mémoire.
@@ -116,7 +120,15 @@ pub fn render_albums_view(
                                 cx,
                             ));
                         }
-                        rows.push(row.into_any_element());
+                        rows.push(
+                            row.with_animation(
+                                ("album-row-reveal", row_idx),
+                                Animation::new(Duration::from_millis(180))
+                                    .with_easing(ease_out_quint()),
+                                |el, t| el.opacity(t),
+                            )
+                            .into_any_element(),
+                        );
                     }
                     rows
                 }),

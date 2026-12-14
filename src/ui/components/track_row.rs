@@ -5,8 +5,12 @@ use crate::ui::components::artwork::artwork_box;
 use crate::ui::components::button::{icon_button, icon_svg};
 use crate::ui::components::glass_panel::{format_badge, glass_card};
 use crate::ui::layout::LayoutMode;
-use gpui::{div, prelude::*, px, uniform_list, Context, ElementId, IntoElement};
+use gpui::{
+    div, ease_out_quint, prelude::*, px, uniform_list, Animation, AnimationExt, Context, ElementId,
+    IntoElement,
+};
 use std::rc::Rc;
+use std::time::Duration;
 
 #[derive(Clone)]
 pub struct TrackRowOptions {
@@ -364,6 +368,12 @@ pub fn render_virtualized_track_list(
                                                 .h(px(1.0))
                                                 .when(show_sep, |d| d.bg(sep_color)),
                                         ),
+                                    )
+                                    .with_animation(
+                                        ("vtrack-reveal", tid as usize),
+                                        Animation::new(Duration::from_millis(160))
+                                            .with_easing(ease_out_quint()),
+                                        |el, t| el.opacity(t),
                                     )
                                     .into_any_element(),
                             );
