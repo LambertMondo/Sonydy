@@ -1,6 +1,7 @@
-use crate::app::{ActiveView, SearchFilter, SonydyApp};
+use crate::app::{alpha_bucket, ActiveView, SearchFilter, SonydyApp};
 use crate::audio::SUPPORTED_FORMAT_BADGES;
 use crate::models::track::format_total_minutes;
+use crate::models::AllTracksSort;
 use crate::theme::{rgba_u8, Radii, ThemePalette};
 use crate::ui::components::album_card::render_album_card;
 use crate::ui::components::artwork::artwork_box;
@@ -14,20 +15,26 @@ use crate::ui::components::track_row::{
 };
 use crate::ui::layout::LayoutMode;
 use gpui::{
-    div, ease_out_quint, list, point, prelude::*, px, Animation, AnimationExt, BoxShadow, Context,
-    IntoElement,
+    canvas, div, ease_out_quint, list, point, prelude::*, px, Animation, AnimationExt, Bounds,
+    BoxShadow, Context, IntoElement, ListOffset, MouseButton, MouseDownEvent, MouseMoveEvent,
 };
+use std::cell::Cell;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Seuil au-delà duquel Favoris / Recherche basculent en `uniform_list` virtualisée pleine hauteur.
 pub const VIRTUALIZE_THRESHOLD: usize = 100;
 
+const ALPHA_ASC_LETTERS: [char; 27] = [
+    '#', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R',
+    'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
+];
+
 /// Vue Accueil (« Tous les morceaux ») entièrement scrollable (`gpui::list`) :
 /// - Slot 0 : en-tête épuré (Bureau : Tout lire + Aléatoire ; Mobile : 2 ronds blancs `[★]` et `[🔀]`)
-/// - Slot 1 (Bureau / Tablette si albums présents) : bandeau compact « Reprendre l'écoute »
+/// - Slot 1 (Bureau / Tablette) : bandeau compact « Reprendre l'écoute » (4 morceaux récents distincts)
 /// - En-tête du tableau triable `[ # | Nom ↑/↓ | Artiste | Lecture ↑/↓ | Durée ↑/↓ ]`
-/// - Lignes du tableau virtualisées avec séparateurs fins 1 px + dégagement bas.
+/// - Lignes du tableau virtualisées + rail de navigation alphabétique `# A–Z` interactif à droite.
 pub fn render_home_view(
     app: &SonydyApp,
     layout: LayoutMode,
@@ -47,7 +54,7 @@ pub fn render_home_view(
         Rc::new(app.all_track_ids.clone()),
         false,
         true,
-        layout != LayoutMode::Mobile && !app.albums.is_empty(),
+        layout != LayoutMode::Mobile && !app.tracks.is_empty(),
         layout,
         top_pad,
         bottom_clearance,
@@ -124,6 +131,11 @@ fn render_scrollable_track_table(
         app.home_list_state.reset(total_slots);
     }
 
+    let show_alpha_rail = sortable
+        && !is_empty_played
+        && track_count > 10
+        && app.settings.all_tracks_sort.is_alpha();
+
     let opts = TrackRowOptions {
         show_rank: is_popular,
         playlist_id: None,
@@ -132,8 +144,9 @@ fn render_scrollable_track_table(
     let palette_copy = *palette;
     let sep_color = palette.border.opacity(0.65);
     let view_entity = cx.entity().clone();
+    let list_ids = Rc::clone(&active_ids);
 
-    list(app.home_list_state.clone(), move |slot, _window, cx| {
+    let list_el = list(app.home_list_state.clone(), move |slot, _window, cx| {
         view_entity.update(cx, |this, cx| {
             // Slot 0 : En-tête de vue scrollable
             if slot == 0 {
@@ -142,7 +155,7 @@ fn render_scrollable_track_table(
                     is_popular,
                     layout,
                     top_pad,
-                    Rc::clone(&active_ids),
+                    Rc::clone(&list_ids),
                     &palette_copy,
                     cx,
                 )
@@ -182,7 +195,7 @@ fn render_scrollable_track_table(
                     .into_any_element();
             }
 
-            // Slot optionnel : Bandeau compact « Reprendre l'écoute » (4 tuiles Bureau / 2 Tablette)
+            // Slot optionnel : Bandeau compact « Reprendre l'écoute » (morceaux récents distincts)
             if show_resume_strip && slot == 1 {
                 return render_quick_resume_strip(this, layout, &palette_copy, cx)
                     .into_any_element();
@@ -216,7 +229,7 @@ fn render_scrollable_track_table(
             }
 
             let idx = slot - first_row_slot;
-            let Some(&tid) = active_ids.get(idx) else {
+            let Some(&tid) = list_ids.get(idx) else {
                 return div().w_full().into_any_element();
             };
             let Some(track) = this.track_by_id(tid).cloned() else {
@@ -273,11 +286,343 @@ fn render_scrollable_track_table(
     })
     .flex_1()
     .min_h_0()
-    .w_full()
-    .into_any_element()
+    .min_w_0()
+    .h_full();
+
+    if !show_alpha_rail {
+        return list_el.w_full().into_any_element();
+    }
+
+    // Rail alphabétique interactif (# A..Z en ordre ascendant, Z..A # en ordre descendant) :
+    // - Cliquer ou glisser sur une lettre saute immédiatement au 1er morceau de cette lettre.
+    // - Pendant le défilement (molette ou glisser), la lettre courante se met en évidence.
+    // - Dès qu'on relâche / arrête de scroller, la mise en évidence s'efface proprement.
+    let alpha_rail = render_alphabet_scroll_rail(
+        app,
+        &active_ids,
+        first_row_slot,
+        layout,
+        top_pad,
+        bottom_clearance,
+        palette,
+        cx,
+    );
+
+    div()
+        .id("home-table-with-alpha")
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .flex()
+        .flex_row()
+        .gap(px(if layout == LayoutMode::Mobile { 4.0 } else { 8.0 }))
+        .on_scroll_wheel(cx.listener(|this, _, _, cx| {
+            this.home_scroll_active_until = Some(Instant::now() + Duration::from_millis(650));
+            cx.notify();
+        }))
+        .on_mouse_up(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| {
+                if this.home_alpha_dragging {
+                    this.home_alpha_dragging = false;
+                    this.home_alpha_active_letter = None;
+                    cx.notify();
+                }
+            }),
+        )
+        .child(list_el)
+        .child(alpha_rail)
+        .into_any_element()
 }
 
-/// Bandeau compact « Reprendre l'écoute » (4 tuiles horizontales sur Bureau, 2 sur Tablette).
+/// Construit le rail de scroll alphabétique `# A..Z` à droite de la liste des morceaux.
+#[allow(clippy::too_many_arguments)]
+fn render_alphabet_scroll_rail(
+    app: &SonydyApp,
+    active_ids: &[i64],
+    first_row_slot: usize,
+    layout: LayoutMode,
+    top_pad: f32,
+    bottom_clearance: f32,
+    palette: &ThemePalette,
+    cx: &mut Context<SonydyApp>,
+) -> gpui::Div {
+    let is_desc = app.settings.all_tracks_sort == AllTracksSort::AlphaDesc;
+    let is_mobile = layout == LayoutMode::Mobile;
+
+    let mut letters: Vec<char> = ALPHA_ASC_LETTERS.to_vec();
+    if is_desc {
+        letters.reverse();
+    }
+
+    // Associe chaque lettre à l'index du PREMIER morceau correspondant dans `active_ids`
+    let mut first_index_by_letter: [Option<usize>; 27] = [None; 27];
+    for (idx, &tid) in active_ids.iter().enumerate() {
+        if let Some(t) = app.track_by_id(tid) {
+            let b = alpha_bucket(&t.title);
+            let slot = letter_to_slot(b);
+            if first_index_by_letter[slot].is_none() {
+                first_index_by_letter[slot] = Some(idx);
+            }
+        }
+    }
+
+    // Détermine la lettre mise en évidence UNIQUEMENT pendant un clic/glisser ou un scroll actif
+    let wheel_active = app
+        .home_scroll_active_until
+        .is_some_and(|until| Instant::now() < until);
+    let highlighted_letter: Option<char> = if app.home_alpha_dragging {
+        app.home_alpha_active_letter
+    } else if wheel_active {
+        let top_slot = app.home_list_state.logical_scroll_top().item_ix;
+        let track_idx = top_slot
+            .saturating_sub(first_row_slot)
+            .min(active_ids.len().saturating_sub(1));
+        active_ids
+            .get(track_idx)
+            .and_then(|&tid| app.track_by_id(tid))
+            .map(|t| alpha_bucket(&t.title))
+    } else {
+        None
+    };
+
+    // Fonction de résolution d'une lettre -> index de piste cible (avec repli sur la lettre
+    // peuplée la plus proche afin qu'un glisser fluide ne reste jamais bloqué sur une lettre vide)
+    let letters_rc = Rc::new(letters.clone());
+    let resolve_target = move |pos_in_rail: usize| -> (char, Option<usize>) {
+        let ch = letters_rc[pos_in_rail];
+        if let Some(i) = first_index_by_letter[letter_to_slot(ch)] {
+            return (ch, Some(i));
+        }
+        for delta in 1..letters_rc.len() {
+            if pos_in_rail + delta < letters_rc.len() {
+                let c_next = letters_rc[pos_in_rail + delta];
+                if let Some(i) = first_index_by_letter[letter_to_slot(c_next)] {
+                    return (ch, Some(i));
+                }
+            }
+            if pos_in_rail >= delta {
+                let c_prev = letters_rc[pos_in_rail - delta];
+                if let Some(i) = first_index_by_letter[letter_to_slot(c_prev)] {
+                    return (ch, Some(i));
+                }
+            }
+        }
+        (ch, None)
+    };
+
+    let rail_bounds_cell: Rc<Cell<Bounds<gpui::Pixels>>> = Rc::new(Cell::new(Bounds::default()));
+    let bounds_for_canvas = Rc::clone(&rail_bounds_cell);
+    let bounds_for_down = Rc::clone(&rail_bounds_cell);
+    let bounds_for_move = Rc::clone(&rail_bounds_cell);
+
+    let resolve_down = resolve_target.clone();
+    let resolve_move = resolve_target;
+    let letter_count = letters.len();
+
+    let rail_w = if is_mobile { 18.0 } else { 22.0 };
+    let rail_pb = (bottom_clearance - 6.0).max(16.0);
+    let rail_pt = (top_pad + 6.0).max(10.0);
+
+    let mut letter_col = div()
+        .relative()
+        .w(px(rail_w))
+        .h_full()
+        .py(px(4.0))
+        .rounded(px(Radii::PILL))
+        .bg(if highlighted_letter.is_some() {
+            palette.surface_subtle.opacity(0.92)
+        } else {
+            palette.surface_subtle.opacity(0.45)
+        })
+        .border_1()
+        .border_color(if highlighted_letter.is_some() {
+            palette.border_strong
+        } else {
+            palette.border.opacity(0.55)
+        })
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_between();
+
+    for ch in &letters {
+        let is_hl = highlighted_letter == Some(*ch);
+        let has_tracks = first_index_by_letter[letter_to_slot(*ch)].is_some();
+        letter_col = letter_col.child(
+            div()
+                .flex_1()
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .w(px(if is_hl { rail_w - 2.0 } else { rail_w - 4.0 }))
+                        .h(px(if is_hl { 16.0 } else { 13.0 }))
+                        .rounded(px(Radii::PILL))
+                        .when(is_hl, |d| d.bg(palette.accent))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_size(px(if is_hl {
+                            10.2
+                        } else if is_mobile {
+                            8.8
+                        } else {
+                            9.6
+                        }))
+                        .font_weight(if is_hl {
+                            gpui::FontWeight::EXTRA_BOLD
+                        } else if has_tracks {
+                            gpui::FontWeight::SEMIBOLD
+                        } else {
+                            gpui::FontWeight::NORMAL
+                        })
+                        .text_color(if is_hl {
+                            palette.accent_contrast
+                        } else if has_tracks {
+                            palette.text_secondary
+                        } else {
+                            palette.text_muted.opacity(0.40)
+                        })
+                        .child(ch.to_string()),
+                ),
+        );
+    }
+
+    // Pastille loupe flottante positionnée à hauteur exacte de la lettre active (disparaît dès le relâchement)
+    let loupe_badge = highlighted_letter.map(|ch| {
+        let pos_idx = letters.iter().position(|&c| c == ch).unwrap_or(0);
+        let ratio = (pos_idx as f32 / (letter_count.saturating_sub(1).max(1) as f32))
+            .clamp(0.04, 0.90);
+        let mut badge = div()
+            .absolute()
+            .right(px(rail_w + 10.0))
+            .top(gpui::relative(ratio))
+            .mt(px(-12.0))
+            .size(px(36.0))
+            .rounded(px(Radii::CARD))
+            .bg(palette.accent)
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px(16.0))
+            .font_weight(gpui::FontWeight::EXTRA_BOLD)
+            .text_color(palette.accent_contrast)
+            .child(ch.to_string());
+        if !palette.no_shadows {
+            badge = badge.shadow(vec![BoxShadow {
+                color: palette.shadow_color,
+                offset: point(px(0.0), px(4.0)),
+                blur_radius: px(12.0),
+                spread_radius: px(0.0),
+            }]);
+        }
+        badge
+    });
+
+    div()
+        .relative()
+        .w(px(rail_w))
+        .h_full()
+        .flex_shrink_0()
+        .pt(px(rail_pt))
+        .pb(px(rail_pb))
+        .child(
+            div()
+                .id("home-alpha-rail")
+                .relative()
+                .size_full()
+                .cursor_pointer()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, ev: &MouseDownEvent, _window, cx| {
+                        cx.stop_propagation();
+                        let b = bounds_for_down.get();
+                        let h = f32::from(b.size.height);
+                        if h > 10.0 {
+                            let ratio =
+                                ((f32::from(ev.position.y) - f32::from(b.origin.y)) / h)
+                                    .clamp(0.0, 0.9999);
+                            let idx = (ratio * letter_count as f32) as usize;
+                            let (ch, target) = resolve_down(idx.min(letter_count - 1));
+                            this.home_alpha_dragging = true;
+                            this.home_alpha_active_letter = Some(ch);
+                            if let Some(track_idx) = target {
+                                this.home_list_state.scroll_to(ListOffset {
+                                    item_ix: first_row_slot + track_idx,
+                                    offset_in_item: px(0.0),
+                                });
+                            }
+                            cx.notify();
+                        }
+                    }),
+                )
+                .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _window, cx| {
+                    if ev.pressed_button == Some(MouseButton::Left) && this.home_alpha_dragging {
+                        let b = bounds_for_move.get();
+                        let h = f32::from(b.size.height);
+                        if h > 10.0 {
+                            let ratio =
+                                ((f32::from(ev.position.y) - f32::from(b.origin.y)) / h)
+                                    .clamp(0.0, 0.9999);
+                            let idx = (ratio * letter_count as f32) as usize;
+                            let (ch, target) = resolve_move(idx.min(letter_count - 1));
+                            if this.home_alpha_active_letter != Some(ch) {
+                                this.home_alpha_active_letter = Some(ch);
+                                if let Some(track_idx) = target {
+                                    this.home_list_state.scroll_to(ListOffset {
+                                        item_ix: first_row_slot + track_idx,
+                                        offset_in_item: px(0.0),
+                                    });
+                                }
+                                cx.notify();
+                            }
+                        }
+                    } else if this.home_alpha_dragging {
+                        this.home_alpha_dragging = false;
+                        this.home_alpha_active_letter = None;
+                        cx.notify();
+                    }
+                }))
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        if this.home_alpha_dragging {
+                            this.home_alpha_dragging = false;
+                            this.home_alpha_active_letter = None;
+                            cx.notify();
+                        }
+                    }),
+                )
+                .child(letter_col)
+                // Canvas transparent capturant la géométrie exacte du rail pour le clic / glisser
+                .child(
+                    canvas(
+                        move |bounds, _window, _cx| {
+                            bounds_for_canvas.set(bounds);
+                        },
+                        |_bounds, _, _window, _cx| {},
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
+                .when_some(loupe_badge, |d, badge| d.child(badge)),
+        )
+}
+
+fn letter_to_slot(ch: char) -> usize {
+    if ch.is_ascii_uppercase() {
+        1 + (ch as u8 - b'A') as usize
+    } else {
+        0
+    }
+}
+
+/// Bandeau compact « Reprendre l'écoute » : jusqu'à 4 morceaux récents distincts (identifiés
+/// strictement par `track.id` afin d'éviter toute confusion entre deux titres du même dossier).
 fn render_quick_resume_strip(
     app: &SonydyApp,
     layout: LayoutMode,
@@ -285,26 +630,25 @@ fn render_quick_resume_strip(
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
     let limit = if layout == LayoutMode::Desktop { 4 } else { 2 };
-    let recent = app.recent_albums(limit);
-    let current_album = app.current_track().map(|t| t.album.as_str());
+    let recent = app.recent_tracks(limit);
+    let current_track_id = app.current_track_id;
     let is_playing = app.playback.is_playing;
     let hover_border = palette.border_hover;
     let link_hover = palette.surface_hover;
     let scale = app.font_scale();
+    let resume_queue: Vec<i64> = app.all_track_ids.clone();
 
     let mut row = div().w_full().flex().items_center().gap(px(10.0));
-    for (idx, alb) in recent.into_iter().enumerate() {
-        let Some(&first_id) = alb.track_ids.first() else {
-            continue;
-        };
-        let is_cur_alb = current_album == Some(alb.title.as_str());
-        let alb_tracks = alb.track_ids.clone();
-        let ctx_label = format!("Depuis « {} »", alb.title);
-        let play_icon = if is_cur_alb && is_playing {
+    for (idx, track) in recent.into_iter().enumerate() {
+        let tid = track.id;
+        let is_cur = current_track_id == Some(tid);
+        let is_playing_this = is_cur && is_playing;
+        let play_icon = if is_playing_this {
             "icons/pause.svg"
         } else {
             "icons/play.svg"
         };
+        let queue_for_click = resume_queue.clone();
 
         let mut tile = div()
             .id(("quick-resume-tile", idx))
@@ -314,13 +658,13 @@ fn render_quick_resume_strip(
             .p(px(6.0))
             .pr(px(10.0))
             .rounded(px(Radii::CARD))
-            .bg(if is_cur_alb {
+            .bg(if is_cur {
                 palette.accent_soft
             } else {
                 palette.surface
             })
             .border_1()
-            .border_color(if is_cur_alb {
+            .border_color(if is_cur {
                 palette.tinted_border
             } else {
                 palette.border
@@ -332,13 +676,13 @@ fn render_quick_resume_strip(
             .hover(move |s| s.border_color(hover_border))
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
-                if is_cur_alb && this.playback.track_id.is_some() {
+                if this.current_track_id == Some(tid) && this.playback.track_id == Some(tid) {
                     this.toggle_play();
                 } else {
                     this.play_track_with_context(
-                        first_id,
-                        Some(alb_tracks.clone()),
-                        ctx_label.clone(),
+                        tid,
+                        Some(queue_for_click.clone()),
+                        "Depuis « Reprendre l'écoute »",
                     );
                 }
                 cx.notify();
@@ -354,54 +698,70 @@ fn render_quick_resume_strip(
         }
 
         row = row.child(
-            tile.child(artwork_box(
-                alb.artwork_path.as_ref(),
-                &alb.title,
-                44.0,
-                Radii::CONTROL,
-                palette,
-            ))
+            tile.child(
+                // Pochette avec pastille Play/Pause centrée dessus (au survol ou si ce morceau exact joue)
+                // -> libère 100 % de la largeur droite pour le titre et l'artiste sans troncature !
+                div()
+                    .relative()
+                    .flex_shrink_0()
+                    .child(artwork_box(
+                        track.artwork_path.as_ref(),
+                        &track.album,
+                        44.0,
+                        Radii::CONTROL,
+                        palette,
+                    ))
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .rounded(px(Radii::CONTROL))
+                            .bg(rgba_u8(16, 14, 18, 0.42))
+                            .when(!is_cur, |d| {
+                                d.opacity(0.0)
+                                    .group_hover("resume-tile", |s| s.opacity(1.0))
+                            })
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                div()
+                                    .size(px(26.0))
+                                    .rounded(px(Radii::PILL))
+                                    .bg(palette.accent)
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(icon_svg(play_icon, 12.0, palette.accent_contrast)),
+                            ),
+                    ),
+            )
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap(px(1.0))
+                    .gap(px(1.5))
                     .child(
                         div()
                             .text_size(px(12.8 * scale))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(if is_cur_alb {
+                            .text_color(if is_cur {
                                 palette.accent
                             } else {
                                 palette.text_primary
                             })
                             .truncate()
-                            .child(alb.title.clone()),
+                            .child(track.title.clone()),
                     )
                     .child(
                         div()
                             .text_size(px(11.4 * scale))
                             .text_color(palette.text_secondary)
                             .truncate()
-                            .child(alb.artist.clone()),
+                            .child(track.artist.clone()),
                     ),
-            )
-            .child(
-                div()
-                    .size(px(28.0))
-                    .flex_shrink_0()
-                    .rounded(px(Radii::PILL))
-                    .bg(palette.accent)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .when(!is_cur_alb, |d| {
-                        d.opacity(0.0)
-                            .group_hover("resume-tile", |s| s.opacity(1.0))
-                    })
-                    .child(icon_svg(play_icon, 12.5, palette.accent_contrast)),
             ),
         );
     }
@@ -438,10 +798,10 @@ fn render_quick_resume_strip(
                         .hover(move |s| s.bg(link_hover))
                         .on_click(cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
-                            this.navigate(ActiveView::Albums);
+                            this.navigate(ActiveView::MostPlayed);
                             cx.notify();
                         }))
-                        .child("Tous les albums ›"),
+                        .child("Populaires ›"),
                 ),
         )
         .child(row)
@@ -770,8 +1130,8 @@ pub fn render_search_view(
     let album_count = matched_albums.len();
     let filter = app.search_filter;
     let show_tracks = filter == SearchFilter::Tracks || filter == SearchFilter::All;
-    let show_albums =
-        (filter == SearchFilter::Albums || filter == SearchFilter::All) && !matched_albums.is_empty();
+    let show_albums = (filter == SearchFilter::Albums || filter == SearchFilter::All)
+        && !matched_albums.is_empty();
     let is_virtualized = filter == SearchFilter::Tracks && match_count > VIRTUALIZE_THRESHOLD;
 
     let first_id = matched_ids.first().copied();
@@ -827,12 +1187,12 @@ pub fn render_search_view(
         let card_w = ((avail_w - gap * (cols as f32 - 1.0)) / cols as f32)
             .floor()
             .max(120.0);
-        let cur_album = app.current_track().map(|t| t.album.as_str());
+        let cur_tid = app.current_track_id;
         let is_playing = app.playback.is_playing;
 
         let mut grid = div().flex().flex_wrap().gap(px(gap));
         for (idx, alb) in matched_albums.iter().enumerate() {
-            let is_cur = cur_album == Some(alb.title.as_str());
+            let is_cur = cur_tid.is_some_and(|cid| alb.track_ids.contains(&cid));
             grid = grid.child(render_album_card(
                 alb, idx, card_w, is_cur, is_playing, palette, scale, cx,
             ));
@@ -993,7 +1353,6 @@ pub fn render_search_view(
                     cx,
                 )),
         )
-        // Morceaux TOUJOURS en premier lorsque présents
         .when_some(tracks_body, |d, body| d.child(body))
         .when_some(albums_section, |d, sec| d.child(sec))
 }

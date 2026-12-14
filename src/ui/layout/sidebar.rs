@@ -1,6 +1,6 @@
 use crate::app::{ActiveInput, ActiveView, SonydyApp};
 use crate::theme::{PageFamily, Radii, ThemePalette};
-use crate::ui::components::artwork::ambient_chrome_layer;
+use crate::ui::components::artwork::ambient_nav_chrome_layer;
 use crate::ui::components::button::{icon_button, icon_svg};
 use crate::ui::components::glass_panel::glass_elevated;
 use crate::ui::layout::LayoutMode;
@@ -639,7 +639,7 @@ pub fn render_mobile_bottom_nav(
                             .rounded(px(26.0))
                             .p(px(5.0))
                             .when_some(
-                                ambient_chrome_layer(
+                                ambient_nav_chrome_layer(
                                     app.blurred_backdrop.as_ref(),
                                     25.0,
                                     app.settings.ambient_glow,
@@ -718,7 +718,7 @@ pub fn render_mobile_bottom_nav(
                 .items_center()
                 .gap(px(2.0))
                 .when_some(
-                    ambient_chrome_layer(
+                    ambient_nav_chrome_layer(
                         app.blurred_backdrop.as_ref(),
                         29.0,
                         app.settings.ambient_glow,
@@ -784,7 +784,7 @@ pub fn render_mobile_bottom_nav(
                 .items_center()
                 .justify_center()
                 .when_some(
-                    ambient_chrome_layer(
+                    ambient_nav_chrome_layer(
                         app.blurred_backdrop.as_ref(),
                         25.0,
                         app.settings.ambient_glow,

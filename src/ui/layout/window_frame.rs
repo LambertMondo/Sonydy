@@ -29,7 +29,7 @@ impl LayoutMode {
     }
 }
 
-pub const WINDOW_ROUNDING: f32 = 16.0;
+pub const WINDOW_ROUNDING: f32 = 20.0;
 const SHADOW_INSET: f32 = 14.0;
 
 pub fn resize_edge(pos: Point<Pixels>, inset: Pixels, size: Size<Pixels>) -> Option<ResizeEdge> {

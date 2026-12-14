@@ -1,8 +1,9 @@
 use crate::theme::{rgba_u8, Radii, ThemePalette};
 use gpui::{
-    div, linear_color_stop, linear_gradient, prelude::*, px, svg, Div, ElementId, Hsla,
-    SharedString, Stateful, Svg,
+    div, linear_color_stop, linear_gradient, prelude::*, px, svg, Animation, AnimationExt,
+    AnyElement, Div, ElementId, Hsla, SharedString, Stateful, Svg,
 };
+use std::time::Duration;
 
 pub fn icon_svg(path: &'static str, size_px: f32, color: Hsla) -> Svg {
     svg()
@@ -202,40 +203,42 @@ pub fn danger_primary_button(
         .child(label.into())
 }
 
-/// Micro-égaliseur 3 barres (indique visuellement la piste ou l'album en cours de lecture).
-pub fn eq_bars(is_playing: bool, color: Hsla) -> Div {
-    let heights = if is_playing {
-        [7.0f32, 13.0, 9.5]
-    } else {
-        [4.0f32, 6.0, 4.5]
+/// Micro-égaliseur 3 barres : animé en continu (boucle harmonique fluide) pendant la lecture,
+/// posé et immobile (0 % CPU) en pause.
+pub fn eq_bars(id: impl Into<ElementId>, is_playing: bool, color: Hsla) -> AnyElement {
+    let build_bars = move |h1: f32, h2: f32, h3: f32| {
+        div()
+            .h(px(14.0))
+            .flex()
+            .items_end()
+            .justify_center()
+            .gap(px(2.0))
+            .child(div().w(px(2.5)).h(px(h1)).rounded(px(1.5)).bg(color))
+            .child(div().w(px(2.5)).h(px(h2)).rounded(px(1.5)).bg(color))
+            .child(div().w(px(2.5)).h(px(h3)).rounded(px(1.5)).bg(color))
     };
+
+    if !is_playing {
+        return build_bars(4.0, 6.0, 4.5).into_any_element();
+    }
+
     div()
         .h(px(14.0))
         .flex()
         .items_end()
         .justify_center()
-        .gap(px(2.0))
-        .child(
-            div()
-                .w(px(2.5))
-                .h(px(heights[0]))
-                .rounded(px(1.5))
-                .bg(color),
+        .with_animation(
+            id,
+            Animation::new(Duration::from_millis(880)).repeat(),
+            move |container, t| {
+                let phase = t * std::f32::consts::TAU;
+                let h1 = 4.0 + 9.5 * (0.5 + 0.5 * phase.sin());
+                let h2 = 4.5 + 9.5 * (0.5 + 0.5 * (phase * 2.0 + 1.1).sin());
+                let h3 = 4.0 + 9.5 * (0.5 + 0.5 * (phase + 2.4).sin());
+                container.child(build_bars(h1, h2, h3))
+            },
         )
-        .child(
-            div()
-                .w(px(2.5))
-                .h(px(heights[1]))
-                .rounded(px(1.5))
-                .bg(color),
-        )
-        .child(
-            div()
-                .w(px(2.5))
-                .h(px(heights[2]))
-                .rounded(px(1.5))
-                .bg(color),
-        )
+        .into_any_element()
 }
 
 /// Bouton texte léger (Annuler dans les modales — charte `AppDialogActions` CamerInd).

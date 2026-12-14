@@ -88,7 +88,11 @@ pub fn render_album_card(
                         .bg(rgba_u8(16, 14, 18, 0.72))
                         .border_1()
                         .border_color(rgba_u8(255, 255, 255, 0.16))
-                        .child(eq_bars(is_playing, rgba_u8(255, 252, 247, 1.0))),
+                        .child(eq_bars(
+                            ("alb-eq", index),
+                            is_playing,
+                            rgba_u8(255, 252, 247, 1.0),
+                        )),
                 )
             })
             // Pochette 100 % pure au repos : le bouton Play se révèle uniquement au survol de la carte

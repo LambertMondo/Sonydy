@@ -81,6 +81,40 @@ enum CoreWindowSignal {
     Quit,
 }
 
+/// Associe le titre d'un morceau à son compartiment alphabétique `#` ou `'A'..='Z'`
+/// (gère les accents français courants : É/È/Ê → E, À/Â → A, Ç → C, etc.).
+pub fn alpha_bucket(title: &str) -> char {
+    let Some(first) = title.trim_start().chars().next() else {
+        return '#';
+    };
+    let folded = match first.to_lowercase().next().unwrap_or(first) {
+        'à' | 'á' | 'â' | 'ä' | 'ã' | 'å' => 'a',
+        'ç' => 'c',
+        'è' | 'é' | 'ê' | 'ë' => 'e',
+        'ì' | 'í' | 'î' | 'ï' => 'i',
+        'ñ' => 'n',
+        'ò' | 'ó' | 'ô' | 'ö' | 'õ' | 'ø' => 'o',
+        'ù' | 'ú' | 'û' | 'ü' => 'u',
+        'ý' | 'ÿ' => 'y',
+        other => other,
+    };
+    if folded.is_ascii_alphabetic() {
+        folded.to_ascii_uppercase()
+    } else {
+        '#'
+    }
+}
+
+fn alpha_sort_key(title: &str) -> (u8, String) {
+    let bucket = alpha_bucket(title);
+    let rank = if bucket.is_ascii_uppercase() {
+        1 + (bucket as u8 - b'A')
+    } else {
+        0
+    };
+    (rank, title.trim_start().to_lowercase())
+}
+
 /// Construit une liste aléatoire (Fisher-Yates) en plaçant `current_first` en tête (index 0)
 /// afin que Précédent et Suivant parcourent de façon déterministe et réversible l'ordre mélangé.
 pub fn build_shuffled_queue(base: &[i64], current_first: Option<i64>) -> Vec<i64> {
@@ -338,15 +372,11 @@ impl SonydySession {
             let a = &self.tracks[ia];
             let b = &self.tracks[ib];
             match sort_mode {
-                AllTracksSort::AlphaAsc => a
-                    .title
-                    .to_lowercase()
-                    .cmp(&b.title.to_lowercase())
+                AllTracksSort::AlphaAsc => alpha_sort_key(&a.title)
+                    .cmp(&alpha_sort_key(&b.title))
                     .then_with(|| a.artist.to_lowercase().cmp(&b.artist.to_lowercase())),
-                AllTracksSort::AlphaDesc => b
-                    .title
-                    .to_lowercase()
-                    .cmp(&a.title.to_lowercase())
+                AllTracksSort::AlphaDesc => alpha_sort_key(&b.title)
+                    .cmp(&alpha_sort_key(&a.title))
                     .then_with(|| b.artist.to_lowercase().cmp(&a.artist.to_lowercase())),
                 AllTracksSort::PlaysDesc => b
                     .play_count
@@ -845,6 +875,10 @@ pub struct SonydyApp {
     pub home_list_state: ListState,
     /// Signature `(nb_items, onglet, tri, layout)` pour ne réinitialiser `home_list_state` qu'au besoin
     pub home_list_sig: Cell<(usize, u8, u8, u8)>,
+    /// État du rail alphabétique A–Z (actif uniquement pendant glisser/clic ou défilement en cours)
+    pub home_alpha_dragging: bool,
+    pub home_alpha_active_letter: Option<char>,
+    pub home_scroll_active_until: Option<Instant>,
     /// Niveau visuel lissé `[0.0 ..= 1.0]` du rebond rythmique de la pochette en lecteur ouvert
     pub visual_beat: f32,
     /// Redimensionnement libre du panneau File d'attente en cours
@@ -939,6 +973,9 @@ impl SonydyApp {
             queue_visible_range: Rc::new(Cell::new((0, 0))),
             home_list_state: ListState::new(0, ListAlignment::Top, px(220.0)),
             home_list_sig: Cell::new((0, 255, 255, 255)),
+            home_alpha_dragging: false,
+            home_alpha_active_letter: None,
+            home_scroll_active_until: None,
             visual_beat: 0.0,
             queue_resizing: false,
             last_art_track_id: init_track_id,
@@ -1255,26 +1292,14 @@ impl SonydyApp {
         out
     }
 
-    /// Jusqu'à `limit` albums pour le bandeau « Reprendre l'écoute » (les plus récemment écoutés
-    /// ou les plus écoutés en priorité, complétés par les albums disponibles).
-    pub fn recent_albums(&self, limit: usize) -> Vec<Album> {
+    /// Jusqu'à `limit` morceaux récents pour « Reprendre l'écoute » (triés par dernière écoute,
+    /// puis nombre d'écoutes) — chaque tuile correspond à un morceau unique identifié par son ID.
+    pub fn recent_tracks(&self, limit: usize) -> Vec<Track> {
         let mut scored: Vec<(i64, u64, usize)> = self
-            .albums
+            .tracks
             .iter()
             .enumerate()
-            .map(|(idx, alb)| {
-                let mut last_ts = 0i64;
-                let mut plays = 0u64;
-                for &tid in &alb.track_ids {
-                    if let Some(t) = self.track_by_id(tid) {
-                        if let Some(ts) = t.last_played_at {
-                            last_ts = last_ts.max(ts);
-                        }
-                        plays += t.play_count;
-                    }
-                }
-                (last_ts, plays, idx)
-            })
+            .map(|(idx, t)| (t.last_played_at.unwrap_or(0), t.play_count, idx))
             .collect();
         scored.sort_by(|a, b| {
             b.0.cmp(&a.0)
@@ -1284,7 +1309,7 @@ impl SonydyApp {
         scored
             .into_iter()
             .take(limit)
-            .map(|(_, _, idx)| self.albums[idx].clone())
+            .map(|(_, _, idx)| self.tracks[idx].clone())
             .collect()
     }
 
@@ -1562,6 +1587,13 @@ impl SonydyApp {
 
         if self.settings.watch_folders && !self.is_scanning && self.watcher.take_dirty() {
             self.trigger_rescan(false);
+            needs_redraw = true;
+        }
+
+        if let Some(until) = self.home_scroll_active_until
+            && Instant::now() >= until
+        {
+            self.home_scroll_active_until = None;
             needs_redraw = true;
         }
 

@@ -76,10 +76,12 @@ pub fn render_shell(
 
         // Mode Desktop / Tablette : lecteur ouvert DANS le shell à côté du rail replié 68 px
         // → [Rail fermé 68px | Lecteur ouvert | Panneau File d'attente flottant]
+        // Rayon concentrique exact : fenêtre 20 px − gouttière 8 px = panneau incrusté 12 px.
         if app.now_playing_open {
             let np_stage_w = pane_width_px;
             let np_stage_h = (viewport_h - csd_inset - 40.0 - 10.0).max(360.0);
-            let pane_inner_r = (Radii::PANEL - 1.0).max(0.0);
+            let inset_pane_r = Radii::CARD;
+            let pane_inner_r = (inset_pane_r - 1.0).max(0.0);
 
             div()
                 .relative()
@@ -100,7 +102,7 @@ pub fn render_shell(
                         .min_w_0()
                         .h_full()
                         .overflow_hidden()
-                        .rounded(px(Radii::PANEL))
+                        .rounded(px(inset_pane_r))
                         .border_1()
                         .border_color(palette.border)
                         .flex()
@@ -326,7 +328,7 @@ pub fn render_shell(
                     .h_full()
                     .overflow_hidden()
                     .when(!is_mobile, |d| {
-                        d.rounded(px(Radii::PANEL))
+                        d.rounded(px(Radii::CARD))
                             .border_1()
                             .border_color(palette.border)
                     })

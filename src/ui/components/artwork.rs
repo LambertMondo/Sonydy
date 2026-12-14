@@ -153,8 +153,8 @@ pub fn artwork_box_pulsing(
 }
 
 /// Couche floutée identique à la vue *En cours de lecture* (`_blur2.jpg` + `now_playing_veil`),
-/// réutilisée sur le lecteur flottant et la barre basse afin d'offrir exactement la même
-/// répartition chromatique sans aucune texture supplémentaire en mémoire.
+/// réutilisée sur le lecteur flottant afin d'offrir exactement la même répartition chromatique
+/// sans aucune texture supplémentaire en mémoire.
 pub fn ambient_chrome_layer(
     blurred_path: Option<&PathBuf>,
     inner_radius: f32,
@@ -168,6 +168,31 @@ pub fn ambient_chrome_layer(
         blurred_path,
         palette,
         palette.now_playing_veil,
+        true,
+        inner_radius.max(0.0),
+    ))
+}
+
+/// Variante plus claire et aérienne pour la barre de navigation basse mobile (capsule + loupe) :
+/// conserve une légère nuance issue de la pochette sans absorber 100 % de sa saturation.
+pub fn ambient_nav_chrome_layer(
+    blurred_path: Option<&PathBuf>,
+    inner_radius: f32,
+    enabled: bool,
+    palette: &ThemePalette,
+) -> Option<Div> {
+    if !enabled {
+        return None;
+    }
+    let lighter_veil = if palette.is_dark {
+        palette.surface_elevated.opacity(0.76)
+    } else {
+        rgba_u8(254, 252, 248, 0.80)
+    };
+    Some(blurred_backdrop_layer(
+        blurred_path,
+        palette,
+        lighter_veil,
         true,
         inner_radius.max(0.0),
     ))

@@ -1253,22 +1253,20 @@ fn build_virtualized_queue(
 
                     let mut items = Vec::with_capacity(range.len());
                     let hover_bg = palette_copy.surface_hover;
-                    let cur_pos = this
-                        .current_track_id
-                        .and_then(|cid| queue_ids.iter().position(|&id| id == cid));
-                    let is_filtering = !this.queue_search_query.trim().is_empty();
                     for idx in range {
                         if let Some(&tid) = queue_ids.get(idx)
                             && let Some(t) = this.track_by_id(tid).cloned()
                         {
                             let is_cur = this.current_track_id == Some(tid);
-                            let is_up_next = !is_filtering && cur_pos.is_some_and(|p| idx == p + 1);
                             let duration_str = t.duration_formatted();
                             let rank_label = format!("{}", idx + 1);
                             let show_sep = idx + 1 < count;
                             let rank_cell = if is_cur {
-                                eq_bars(this.playback.is_playing, palette_copy.accent)
-                                    .into_any_element()
+                                eq_bars(
+                                    ("queue-eq", tid as usize),
+                                    this.playback.is_playing,
+                                    palette_copy.accent,
+                                )
                             } else {
                                 div()
                                     .text_size(px(11.6))
@@ -1325,57 +1323,19 @@ fn build_virtualized_queue(
                                                     .gap(px(1.5))
                                                     .child(
                                                         div()
-                                                            .w_full()
-                                                            .flex()
-                                                            .items_center()
-                                                            .gap(px(6.0))
-                                                            .child(
-                                                                div()
-                                                                    .flex_1()
-                                                                    .min_w_0()
-                                                                    .text_size(px(13.0))
-                                                                    .font_weight(if is_cur {
-                                                                        gpui::FontWeight::SEMIBOLD
-                                                                    } else {
-                                                                        gpui::FontWeight::MEDIUM
-                                                                    })
-                                                                    .text_color(if is_cur {
-                                                                        palette_copy.accent
-                                                                    } else {
-                                                                        palette_copy.text_primary
-                                                                    })
-                                                                    .truncate()
-                                                                    .child(t.title),
-                                                            )
-                                                            .when(is_cur || is_up_next, |d| {
-                                                                d.child(
-                                                                    div()
-                                                                        .flex_shrink_0()
-                                                                        .px(px(6.0))
-                                                                        .py(px(1.5))
-                                                                        .rounded(px(Radii::PILL))
-                                                                        .bg(if is_cur {
-                                                                            palette_copy.tinted_bg
-                                                                        } else {
-                                                                            palette_copy
-                                                                                .surface_subtle
-                                                                        })
-                                                                        .text_size(px(9.6))
-                                                                        .font_weight(
-                                                                            gpui::FontWeight::BOLD,
-                                                                        )
-                                                                        .text_color(if is_cur {
-                                                                            palette_copy.accent
-                                                                        } else {
-                                                                            palette_copy.text_muted
-                                                                        })
-                                                                        .child(if is_cur {
-                                                                            "EN LECTURE"
-                                                                        } else {
-                                                                            "À SUIVRE"
-                                                                        }),
-                                                                )
-                                                            }),
+                                                            .text_size(px(13.0))
+                                                            .font_weight(if is_cur {
+                                                                gpui::FontWeight::SEMIBOLD
+                                                            } else {
+                                                                gpui::FontWeight::MEDIUM
+                                                            })
+                                                            .text_color(if is_cur {
+                                                                palette_copy.accent
+                                                            } else {
+                                                                palette_copy.text_primary
+                                                            })
+                                                            .truncate()
+                                                            .child(t.title),
                                                     )
                                                     .child(
                                                         div()

@@ -226,9 +226,9 @@ pub fn render_single_track_row(
         palette.surface_hover
     };
 
-    // Colonne # : au repos égaliseur (si actif) ou numéro ; au survol de la ligne -> ▶ / ⏸
+    // Colonne # : au repos égaliseur animé (si actif) ou numéro ; au survol de la ligne -> ▶ / ⏸
     let idle_rank = if is_current {
-        eq_bars(is_playing_this, palette.accent).into_any_element()
+        eq_bars(("trk-eq", track_id as usize), is_playing_this, palette.accent)
     } else {
         let label = if opts.show_rank {
             format!("#{}", idx + 1)

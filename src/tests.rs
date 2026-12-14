@@ -583,4 +583,13 @@ fn test_playlist_edit_and_ux_defaults() {
     assert_eq!(SettingsTab::ALL[0], SettingsTab::Appearance);
     assert_eq!(AlbumSort::ALL.len(), 3);
     assert_eq!(SearchFilter::Tracks, SearchFilter::Tracks);
+
+    // Compartiments alphabétiques # A–Z (accents français et symboles)
+    use crate::app::alpha_bucket;
+    assert_eq!(alpha_bucket("Étoile de Verre"), 'E');
+    assert_eq!(alpha_bucket("à la lune"), 'A');
+    assert_eq!(alpha_bucket("Ça plane"), 'C');
+    assert_eq!(alpha_bucket("Keep You"), 'K');
+    assert_eq!(alpha_bucket("60%的日常悠闲"), '#');
+    assert_eq!(alpha_bucket("\"En-Nah\""), '#');
 }

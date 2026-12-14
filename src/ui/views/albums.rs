@@ -38,7 +38,7 @@ pub fn render_albums_view(
     let row_count = total_albums.div_ceil(cols);
     let total_secs: f64 = app.tracks.iter().map(|t| t.duration_secs).sum();
     let current_sort = app.album_sort;
-    let current_album_title = app.current_track().map(|t| t.album.clone());
+    let current_track_id = app.current_track_id;
     let is_playing = app.playback.is_playing;
     let palette_copy = *palette;
 
@@ -190,7 +190,8 @@ pub fn render_albums_view(
                             .gap(px(gap));
                         for idx in start..end {
                             let alb = &sorted_grid[idx];
-                            let is_cur = current_album_title.as_deref() == Some(alb.title.as_str());
+                            let is_cur = current_track_id
+                                .is_some_and(|cid| alb.track_ids.contains(&cid));
                             row = row.child(render_album_card(
                                 alb,
                                 idx,
