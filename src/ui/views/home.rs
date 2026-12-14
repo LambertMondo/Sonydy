@@ -1,20 +1,21 @@
-use crate::app::{ActiveView, SonydyApp};
+use crate::app::{HomeTab, SonydyApp};
 use crate::audio::SUPPORTED_FORMAT_BADGES;
 use crate::models::track::format_total_minutes;
 use crate::theme::{Radii, ThemePalette};
 use crate::ui::components::album_card::render_album_card;
-use crate::ui::components::artwork::artwork_box;
 use crate::ui::components::button::{
     glass_button, primary_button, sonydy_brand_mark, tinted_button,
 };
-use crate::ui::components::glass_panel::{accent_badge, format_badge, glass_card};
-use crate::ui::components::track_row::{
-    render_track_list, render_virtualized_track_list, TrackRowOptions,
-};
+use crate::ui::components::glass_panel::{format_badge, glass_card};
+use crate::ui::components::track_row::{render_virtualized_track_list, TrackRowOptions};
 use crate::ui::layout::LayoutMode;
 use gpui::{div, prelude::*, px, Context, IntoElement};
 use std::rc::Rc;
 
+/// Vue Accueil épurée :
+/// - En-tête compact sur une ligne (titre + bouton Aléatoire aligné à droite)
+/// - Switch à 2 onglets : « Tous les morceaux » | « Plus écoutés »
+/// - Liste complète virtualisée (`uniform_list`) sans carte Spotlight redondante.
 pub fn render_home_view(
     app: &SonydyApp,
     layout: LayoutMode,
@@ -28,271 +29,172 @@ pub fn render_home_view(
         return render_empty_onboarding(layout, palette, scale, cx).into_any_element();
     }
 
-    let Some(top_track) = app
-        .most_played_ids
-        .first()
-        .and_then(|&id| app.track_by_id(id))
-        .cloned()
-    else {
-        return render_empty_onboarding(layout, palette, scale, cx).into_any_element();
-    };
-    let top_20: Vec<_> = app
-        .most_played_ids
-        .iter()
-        .take(20)
-        .filter_map(|&id| app.track_by_id(id).cloned())
-        .collect();
-    let top_id = top_track.id;
-    let top_album_key = top_track.album_key();
     let total_plays: u64 = app.tracks.iter().map(|t| t.play_count).sum();
-    let top_queue_rc = Rc::new(app.most_played_ids.clone());
-    let top_queue_hero = Rc::clone(&top_queue_rc);
-    let top_queue_list = Rc::clone(&top_queue_rc);
+    let is_most_played = app.home_tab == HomeTab::MostPlayed;
 
-    let mut recent_albums_grid = div()
-        .flex()
-        .flex_wrap()
-        .gap(px(if is_mobile { 12.0 } else { 16.0 }));
-    for (idx, album) in app.albums.iter().take(if is_mobile { 4 } else { 5 }).enumerate() {
-        recent_albums_grid =
-            recent_albums_grid.child(render_album_card(album, idx, layout, palette, scale, cx));
-    }
+    let active_ids = Rc::new(if is_most_played {
+        app.most_played_ids.clone()
+    } else {
+        app.all_track_ids.clone()
+    });
+    let shuffle_ctx = Rc::clone(&active_ids);
 
-    let subtitle = if total_plays > 0 {
+    let title = if is_most_played {
+        "Plus écoutés"
+    } else {
+        "Tous les morceaux"
+    };
+    let subtitle = if is_most_played && total_plays > 0 {
         format!(
-            "{total_plays} écoutes enregistrées · {} titres dans votre bibliothèque",
+            "{total_plays} écoutes · {} titres classés",
             app.tracks.len()
         )
     } else {
-        format!(
-            "{} titres prêts à être écoutés · Tous formats audio lus nativement",
-            app.tracks.len()
-        )
+        format!("{} titres dans votre bibliothèque", app.tracks.len())
+    };
+
+    let tab_btn = |id: &'static str,
+                   label: String,
+                   active: bool,
+                   target: HomeTab,
+                   cx: &mut Context<SonydyApp>| {
+        let hover_bg = palette.surface_hover;
+        div()
+            .id(id)
+            .flex_1()
+            .h(px(34.0))
+            .px(px(12.0))
+            .rounded(px(Radii::CONTROL))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .when(active, |d| {
+                d.bg(palette.surface)
+                    .border_1()
+                    .border_color(palette.border_strong)
+            })
+            .when(!active, |d| d.hover(move |s| s.bg(hover_bg)))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.home_tab = target;
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .text_size(px(13.0 * scale))
+                    .font_weight(if active {
+                        gpui::FontWeight::SEMIBOLD
+                    } else {
+                        gpui::FontWeight::MEDIUM
+                    })
+                    .text_color(if active {
+                        palette.text_primary
+                    } else {
+                        palette.text_secondary
+                    })
+                    .truncate()
+                    .child(label),
+            )
     };
 
     div()
+        .flex_1()
+        .min_h_0()
+        .w_full()
         .flex()
         .flex_col()
-        .gap(px(if is_mobile { 18.0 } else { 24.0 }))
-        // En-tête
+        .gap(px(if is_mobile { 12.0 } else { 14.0 }))
+        // En-tête compact : titre + bouton Aléatoire sur la même ligne
         .child(
             div()
+                .w_full()
                 .flex()
-                .items_end()
+                .items_center()
                 .justify_between()
-                .flex_wrap()
-                .gap(px(12.0))
+                .gap(px(10.0))
                 .child(
                     div()
+                        .flex_1()
+                        .min_w_0()
                         .flex()
                         .flex_col()
-                        .gap(px(4.0))
+                        .gap(px(2.0))
                         .child(
                             div()
-                                .text_size(px((if is_mobile { 22.0 } else { 26.0 }) * scale))
+                                .text_size(px((if is_mobile { 21.0 } else { 25.0 }) * scale))
                                 .font_weight(gpui::FontWeight::EXTRA_BOLD)
                                 .text_color(palette.text_primary)
-                                .child("Plus écoutés"),
+                                .truncate()
+                                .child(title),
                         )
                         .child(
                             div()
-                                .text_size(px(13.2 * scale))
+                                .text_size(px(12.6 * scale))
                                 .text_color(palette.text_secondary)
+                                .truncate()
                                 .child(subtitle),
                         ),
                 )
                 .child(
-                    // Action secondaire teintée en en-tête (une seule action pleine sur la surface : Spotlight #1)
                     tinted_button(
                         "home-shuffle",
                         Some("icons/shuffle.svg"),
                         "Aléatoire",
                         palette,
                     )
-                    .on_click(cx.listener(|this, _, _, cx| {
+                    .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
-                        this.settings.shuffle = true;
-                        this.persist_settings();
-                        this.next_track();
+                        this.start_shuffled_playback((*shuffle_ctx).clone());
                         cx.notify();
                     })),
                 ),
         )
-        // Carte Spotlight #1 (adaptative : horizontale bureau / verticale mobile)
-        .child(
-            glass_card(palette)
-                .p(px(if is_mobile { 16.0 } else { 20.0 }))
-                .flex()
-                .when(is_mobile, |d| d.flex_col().items_center())
-                .when(!is_mobile, |d| d.flex_row().items_center())
-                .gap(px(if is_mobile { 14.0 } else { 22.0 }))
-                .child(artwork_box(
-                    top_track.artwork_path.as_ref(),
-                    &top_track.album,
-                    if is_mobile { 136.0 } else { 148.0 },
-                    Radii::CARD,
-                    palette,
-                ))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .w_full()
-                        .flex()
-                        .flex_col()
-                        .when(is_mobile, |d| d.items_center())
-                        .gap(px(6.0))
-                        .child(
-                            div().flex().child(accent_badge(
-                                format!("#1 le plus écouté · {} écoutes", top_track.play_count),
-                                palette,
-                            )),
-                        )
-                        .child(
-                            div()
-                                .max_w_full()
-                                .text_size(px((if is_mobile { 18.0 } else { 20.0 }) * scale))
-                                .font_weight(gpui::FontWeight::EXTRA_BOLD)
-                                .text_color(palette.text_primary)
-                                .truncate()
-                                .child(top_track.title.clone()),
-                        )
-                        .child(
-                            div()
-                                .max_w_full()
-                                .text_size(px(14.0 * scale))
-                                .text_color(palette.text_secondary)
-                                .truncate()
-                                .child(format!("{} · {}", top_track.artist, top_track.album)),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .flex_wrap()
-                                .gap(px(8.0))
-                                .child(format_badge(top_track.specs_label(), palette))
-                                .child(
-                                    div()
-                                        .text_size(px(12.2))
-                                        .text_color(palette.text_muted)
-                                        .child(format!("Durée {}", top_track.duration_formatted())),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .pt(px(6.0))
-                                .flex()
-                                .items_center()
-                                .flex_wrap()
-                                .gap(px(8.0))
-                                .child(
-                                    primary_button(
-                                        "hero-play-btn",
-                                        Some("icons/play.svg"),
-                                        "Écouter",
-                                        palette,
-                                    )
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.play_track(top_id, Some((*top_queue_hero).clone()));
-                                        cx.notify();
-                                    })),
-                                )
-                                .child(
-                                    tinted_button("hero-album-btn", None, "Voir l'album", palette)
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            cx.stop_propagation();
-                                            this.navigate(ActiveView::AlbumDetail(
-                                                top_album_key.clone(),
-                                            ));
-                                            cx.notify();
-                                        })),
-                                ),
-                        ),
-                ),
-        )
-        // Classement d'écoute
+        // Switch 2 onglets : Tous les morceaux | Plus écoutés
         .child(
             div()
+                .w_full()
+                .max_w(px(400.0))
+                .p(px(3.0))
+                .rounded(px(Radii::CARD))
+                .bg(palette.surface_subtle)
+                .border_1()
+                .border_color(palette.border)
                 .flex()
-                .flex_col()
-                .gap(px(10.0))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            div()
-                                .text_size(px(15.5 * scale))
-                                .font_weight(gpui::FontWeight::BOLD)
-                                .text_color(palette.text_primary)
-                                .child("Classement d'écoute"),
-                        )
-                        .when(!is_mobile, |d| {
-                            d.child(
-                                div()
-                                    .text_size(px(12.2))
-                                    .text_color(palette.text_muted)
-                                    .child("Trié par nombre d'écoutes"),
-                            )
-                        }),
-                )
-                .child(render_track_list(
-                    app,
-                    &top_20,
-                    TrackRowOptions {
-                        show_rank: true,
-                        playlist_id: None,
-                        context_queue: top_queue_list,
-                    },
-                    layout,
-                    palette,
+                .items_center()
+                .gap(px(3.0))
+                .child(tab_btn(
+                    "home-tab-all",
+                    format!("Tous les morceaux ({})", app.tracks.len()),
+                    !is_most_played,
+                    HomeTab::AllTracks,
+                    cx,
+                ))
+                .child(tab_btn(
+                    "home-tab-top",
+                    "Plus écoutés".to_string(),
+                    is_most_played,
+                    HomeTab::MostPlayed,
                     cx,
                 )),
         )
-        // Albums rapides
-        .when(!app.albums.is_empty(), |d| {
-            d.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(10.0))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .text_size(px(15.5 * scale))
-                                    .font_weight(gpui::FontWeight::BOLD)
-                                    .text_color(palette.text_primary)
-                                    .child("Vos albums"),
-                            )
-                            .child(
-                                div()
-                                    .id("home-see-all-albums")
-                                    .px(px(8.0))
-                                    .py(px(4.0))
-                                    .rounded(px(8.0))
-                                    .text_size(px(12.5))
-                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                    .text_color(palette.text_secondary)
-                                    .cursor_pointer()
-                                    .hover(|s| s.text_color(palette.accent))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.navigate(ActiveView::Albums);
-                                        cx.notify();
-                                    }))
-                                    .child("Tout voir"),
-                            ),
-                    )
-                    .child(recent_albums_grid),
-            )
-        })
+        // Liste complète virtualisée
+        .child(render_virtualized_track_list(
+            if is_most_played {
+                "home-most-played-list"
+            } else {
+                "home-all-tracks-list"
+            },
+            Rc::clone(&active_ids),
+            TrackRowOptions {
+                show_rank: is_most_played,
+                playlist_id: None,
+                context_queue: active_ids,
+            },
+            layout,
+            palette,
+            cx,
+        ))
         .into_any_element()
 }
 
@@ -318,7 +220,7 @@ fn render_empty_onboarding(
         .child(
             div()
                 .text_size(px((if is_mobile { 21.0 } else { 25.0 }) * scale))
-                .font_weight(gpui::FontWeight::BOLD)
+                .font_weight(gpui::FontWeight::EXTRA_BOLD)
                 .text_color(palette.text_primary)
                 .child("Bienvenue dans Sonydy"),
         )
@@ -424,7 +326,7 @@ pub fn render_search_view(
                 .child(
                     div()
                         .text_size(px((if is_mobile { 21.0 } else { 26.0 }) * scale))
-                        .font_weight(gpui::FontWeight::BOLD)
+                        .font_weight(gpui::FontWeight::EXTRA_BOLD)
                         .text_color(palette.text_primary)
                         .child(format!("« {} »", app.search_query)),
                 )
@@ -449,7 +351,7 @@ pub fn render_search_view(
                     .child(
                         div()
                             .text_size(px(15.5 * scale))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .font_weight(gpui::FontWeight::BOLD)
                             .text_color(palette.text_primary)
                             .child("Albums"),
                     )
@@ -467,7 +369,7 @@ pub fn render_search_view(
                 .child(
                     div()
                         .text_size(px(15.5 * scale))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .font_weight(gpui::FontWeight::BOLD)
                         .text_color(palette.text_primary)
                         .child("Morceaux"),
                 )

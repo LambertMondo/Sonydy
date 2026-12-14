@@ -49,6 +49,7 @@ pub fn render_shell(
         let content_width_px = (viewport_w - 28.0 - sidebar_w - pad_x * 2.0).max(320.0);
 
         let is_virtualized_view = !app.search_query.trim().is_empty()
+            || (app.active_view == ActiveView::Home && !app.tracks.is_empty())
             || matches!(app.active_view, ActiveView::Albums | ActiveView::Favorites);
 
         let active_content = if !app.search_query.trim().is_empty() {
@@ -192,7 +193,10 @@ pub fn render_shell(
         .on_key_down(cx.listener(SonydyApp::handle_key_down))
         .on_click(cx.listener(|this, _, window, cx| {
             this.focus_handle.focus(window);
-            if this.active_input == ActiveInput::Search {
+            if matches!(
+                this.active_input,
+                ActiveInput::Search | ActiveInput::QueueSearch
+            ) {
                 this.active_input = ActiveInput::None;
                 if this.search_query.is_empty() {
                     this.mobile_search_open = false;

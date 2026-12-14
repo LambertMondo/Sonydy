@@ -72,18 +72,6 @@ pub fn format_badge(label: impl Into<SharedString>, palette: &ThemePalette) -> D
         .child(label.into())
 }
 
-pub fn accent_badge(label: impl Into<SharedString>, palette: &ThemePalette) -> Div {
-    div()
-        .px(px(10.0))
-        .py(px(3.0))
-        .rounded(px(Radii::PILL))
-        .bg(palette.accent_soft)
-        .text_size(px(12.0))
-        .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(palette.accent)
-        .child(label.into())
-}
-
 pub fn family_badge(
     label: impl Into<SharedString>,
     family: PageFamily,

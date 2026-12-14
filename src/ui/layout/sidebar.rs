@@ -358,9 +358,9 @@ pub fn render_sidebar(
                         .gap(px(3.0))
                         .child(nav_item(
                             "nav-home",
-                            "icons/chart.svg",
-                            "Plus écoutés",
-                            None,
+                            "icons/music-note.svg",
+                            "Accueil",
+                            Some(app.tracks.len()),
                             PageFamily::Home,
                             app.search_query.is_empty() && app.active_view == ActiveView::Home,
                             ActiveView::Home,
@@ -594,8 +594,8 @@ pub fn render_mobile_bottom_nav(
                 .gap(px(2.0))
                 .child(tab(
                     "mob-home",
-                    "icons/chart.svg",
-                    "Écoutes",
+                    "icons/music-note.svg",
+                    "Accueil",
                     PageFamily::Home,
                     app.search_query.is_empty() && app.active_view == ActiveView::Home,
                     ActiveView::Home,
