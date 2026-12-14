@@ -1,5 +1,5 @@
 use crate::app::{ActiveInput, ActiveView, SonydyApp};
-use crate::theme::{rgba_u8, PageFamily, Radii, ThemePalette};
+use crate::theme::{PageFamily, Radii, ThemePalette};
 use crate::ui::components::button::{icon_button, icon_svg};
 use crate::ui::components::glass_panel::glass_elevated;
 use crate::ui::layout::LayoutMode;
@@ -244,13 +244,7 @@ pub fn render_sidebar(
         }
     }
 
-    let status_text = if app.is_scanning {
-        "Analyse…".to_string()
-    } else if app.tracks.is_empty() {
-        "Ajouter un dossier".to_string()
-    } else {
-        format!("{} titres", app.tracks.len())
-    };
+    let footer_summary = app.library_formats_summary();
     let on_settings = app.search_query.is_empty() && app.active_view == ActiveView::Settings;
     let can_toggle_rail = layout == LayoutMode::Desktop;
     let target_w = if is_rail { 68.0 } else { 240.0 };
@@ -261,10 +255,11 @@ pub fn render_sidebar(
     } else {
         68.0
     };
-    let rail_bg = if app.settings.ambient_glow {
-        palette.sidebar_bg
+    let hover_bg = palette.surface_hover;
+    let settings_fg = if on_settings {
+        palette.accent
     } else {
-        palette.sidebar_bg.opacity(1.0)
+        palette.text_secondary
     };
 
     div()
@@ -273,11 +268,9 @@ pub fn render_sidebar(
         .flex_shrink_0()
         .overflow_hidden()
         .rounded_bl(px(bottom_left_rounding))
-        .bg(rail_bg)
-        .border_r_1()
-        .border_color(palette.border)
         .px(px(if is_rail { 10.0 } else { 12.0 }))
-        .py(px(12.0))
+        .pt(px(8.0))
+        .pb(px(4.0))
         .flex()
         .flex_col()
         .gap(px(12.0))
@@ -406,16 +399,43 @@ pub fn render_sidebar(
                             ActiveView::Favorites,
                             cx,
                         ))
-                        .child(nav_item(
-                            "nav-playlists",
-                            "icons/playlist.svg",
-                            "Playlists",
-                            Some(app.playlists.len()),
-                            PageFamily::Playlists,
-                            app.search_query.is_empty() && app.active_view == ActiveView::Playlists,
-                            ActiveView::Playlists,
-                            cx,
-                        )),
+                        .child(
+                            div()
+                                .w_full()
+                                .flex()
+                                .items_center()
+                                .gap(px(2.0))
+                                .child(
+                                    div().flex_1().min_w_0().child(nav_item(
+                                        "nav-playlists",
+                                        "icons/playlist.svg",
+                                        "Playlists",
+                                        Some(app.playlists.len()),
+                                        PageFamily::Playlists,
+                                        app.search_query.is_empty()
+                                            && app.active_view == ActiveView::Playlists,
+                                        ActiveView::Playlists,
+                                        cx,
+                                    )),
+                                )
+                                .when(!is_rail, |d| {
+                                    d.child(
+                                        icon_button(
+                                            "sidebar-add-playlist",
+                                            "icons/plus.svg",
+                                            14.0,
+                                            28.0,
+                                            palette.text_muted,
+                                            palette,
+                                        )
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.open_create_playlist_modal();
+                                            cx.notify();
+                                        })),
+                                    )
+                                }),
+                        ),
                 )
                 .when(!is_rail && !app.playlists.is_empty(), |d| {
                     d.child(
@@ -427,29 +447,64 @@ pub fn render_sidebar(
                     )
                 }),
         )
-        // Pied épinglé compact (statut + bouton nouvelle playlist + engrenage Paramètres)
+        // Pied épuré façon Clean Aperture : entrée pleine largeur « Paramètres » + résumé titres & formats
         .child(
             div()
                 .pt(px(10.0))
                 .border_t_1()
                 .border_color(palette.border)
                 .flex()
-                .when(is_rail, |d| d.flex_col().items_center().gap(px(6.0)))
-                .when(!is_rail, |d| d.items_center().justify_between().gap(px(6.0)))
+                .flex_col()
+                .when(is_rail, |d| d.items_center().gap(px(4.0)))
+                .when(!is_rail, |d| d.gap(px(4.0)))
+                .child(
+                    div()
+                        .id("nav-settings")
+                        .w_full()
+                        .h(px(40.0))
+                        .px(px(if is_rail { 0.0 } else { 11.0 }))
+                        .rounded(px(Radii::CONTROL))
+                        .flex()
+                        .items_center()
+                        .when(is_rail, |d| d.justify_center())
+                        .gap(px(11.0))
+                        .cursor_pointer()
+                        .when(on_settings, |d| d.bg(palette.accent_soft))
+                        .when(!on_settings, |d| d.hover(move |s| s.bg(hover_bg)))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.navigate(ActiveView::Settings);
+                            cx.notify();
+                        }))
+                        .child(icon_svg("icons/settings.svg", 17.5, settings_fg))
+                        .when(!is_rail, |d| {
+                            d.child(
+                                div()
+                                    .flex_1()
+                                    .text_size(px(13.8 * scale))
+                                    .font_weight(if on_settings {
+                                        gpui::FontWeight::SEMIBOLD
+                                    } else {
+                                        gpui::FontWeight::MEDIUM
+                                    })
+                                    .text_color(settings_fg)
+                                    .child("Paramètres"),
+                            )
+                        }),
+                )
                 .when(!is_rail, |d| {
                     d.child(
                         div()
-                            .id("sidebar-status-pill")
-                            .flex_1()
-                            .min_w_0()
-                            .px(px(9.0))
-                            .py(px(6.0))
+                            .id("sidebar-status-meta")
+                            .w_full()
+                            .px(px(11.0))
+                            .py(px(4.0))
                             .rounded(px(Radii::CONTROL))
-                            .bg(palette.surface_subtle)
                             .flex()
                             .items_center()
-                            .gap(px(7.0))
+                            .gap(px(6.0))
                             .cursor_pointer()
+                            .hover(move |s| s.bg(hover_bg))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 cx.stop_propagation();
                                 if this.tracks.is_empty() {
@@ -459,72 +514,27 @@ pub fn render_sidebar(
                                 }
                                 cx.notify();
                             }))
-                            .child(
-                                div()
-                                    .size(px(7.0))
-                                    .rounded(px(Radii::PILL))
-                                    .bg(if app.is_scanning {
-                                        palette.accent
-                                    } else {
-                                        rgba_u8(18, 183, 106, 1.0)
-                                    }),
-                            )
+                            .when(app.is_scanning, |d| {
+                                d.child(
+                                    div()
+                                        .size(px(6.0))
+                                        .flex_shrink_0()
+                                        .rounded(px(Radii::PILL))
+                                        .bg(palette.accent),
+                                )
+                            })
                             .child(
                                 div()
                                     .flex_1()
                                     .min_w_0()
                                     .truncate()
-                                    .text_size(px(11.8))
-                                    .text_color(palette.text_secondary)
-                                    .child(status_text),
+                                    .text_size(px(11.2))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(palette.text_muted)
+                                    .child(footer_summary),
                             ),
                     )
-                })
-                .child(
-                    div()
-                        .flex()
-                        .when(is_rail, |d| d.flex_col().items_center().gap(px(4.0)))
-                        .when(!is_rail, |d| d.items_center().gap(px(2.0)))
-                        .child(
-                            icon_button(
-                                "sidebar-add-playlist",
-                                "icons/plus.svg",
-                                15.0,
-                                32.0,
-                                palette.text_secondary,
-                                palette,
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.open_create_playlist_modal();
-                                cx.notify();
-                            })),
-                        )
-                        .child(
-                            div()
-                                .rounded(px(Radii::PILL))
-                                .when(on_settings, |d| d.bg(palette.accent_soft))
-                                .child(
-                                    icon_button(
-                                        "nav-settings",
-                                        "icons/settings.svg",
-                                        16.5,
-                                        32.0,
-                                        if on_settings {
-                                            palette.accent
-                                        } else {
-                                            palette.text_secondary
-                                        },
-                                        palette,
-                                    )
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.navigate(ActiveView::Settings);
-                                        cx.notify();
-                                    })),
-                                ),
-                        ),
-                ),
+                }),
         )
         .with_animation(
             ("sidebar-shrink", app.sidebar_anim_epoch),

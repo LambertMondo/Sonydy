@@ -51,7 +51,33 @@ pub fn artwork_box_with_tier(
     use_large: bool,
     palette: &ThemePalette,
 ) -> Div {
+    artwork_box_pulsing(
+        artwork_path,
+        seed,
+        size_px,
+        radius_px,
+        use_large,
+        None,
+        0.0,
+        palette,
+    )
+}
+
+/// Variante dédiée au lecteur agrandi avec halo d'ombre ambiant coloré (issu de la pochette)
+/// pulsant au rythme temps réel de la musique (`pulse` dans `[0.0 ..= 1.0]`).
+#[allow(clippy::too_many_arguments)]
+pub fn artwork_box_pulsing(
+    artwork_path: Option<&PathBuf>,
+    seed: &str,
+    size_px: f32,
+    radius_px: f32,
+    use_large: bool,
+    ambient_rgb: Option<[u8; 3]>,
+    pulse: f32,
+    palette: &ThemePalette,
+) -> Div {
     let inner_r = (radius_px - 1.0).max(0.0);
+    let p = pulse.clamp(0.0, 1.0);
     let mut base = div()
         .size(px(size_px))
         .rounded(px(radius_px))
@@ -60,7 +86,31 @@ pub fn artwork_box_with_tier(
         .border_1()
         .border_color(palette.border);
 
-    if !palette.no_shadows {
+    if let Some([ar, ag, ab]) = ambient_rgb {
+        // Ombre colorée pulsante tirée de la teinte dominante de la pochette
+        let glow_alpha = if palette.is_dark {
+            0.30 + p * 0.44
+        } else {
+            0.24 + p * 0.36
+        };
+        let glow_blur = 20.0 + p * 30.0;
+        let glow_spread = 1.0 + p * 9.0;
+        let mut shadows = vec![BoxShadow {
+            color: rgba_u8(ar, ag, ab, glow_alpha),
+            offset: point(px(0.0), px(8.0 + p * 4.0)),
+            blur_radius: px(glow_blur),
+            spread_radius: px(glow_spread),
+        }];
+        if !palette.no_shadows {
+            shadows.push(BoxShadow {
+                color: rgba_u8(0, 0, 0, if palette.is_dark { 0.36 } else { 0.18 + p * 0.10 }),
+                offset: point(px(0.0), px(12.0)),
+                blur_radius: px(26.0 + p * 8.0),
+                spread_radius: px(0.0),
+            });
+        }
+        base = base.shadow(shadows);
+    } else if !palette.no_shadows {
         base = base.shadow(vec![BoxShadow {
             color: palette.shadow_color,
             offset: point(px(0.0), px(4.0)),

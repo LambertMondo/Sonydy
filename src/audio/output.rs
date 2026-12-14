@@ -12,6 +12,8 @@ pub struct OutputShared {
     pub volume_bits: AtomicU32,
     pub flush_requested: AtomicBool,
     pub frames_played: AtomicU64,
+    /// Énergie rythmique temps réel (basses ~150 Hz + RMS, [0.0 ..= 1.0]) pour le rebond pochette.
+    pub beat_energy_bits: AtomicU32,
 }
 
 impl OutputShared {
@@ -22,7 +24,12 @@ impl OutputShared {
             volume_bits: AtomicU32::new(volume.clamp(0.0, 1.0).to_bits()),
             flush_requested: AtomicBool::new(false),
             frames_played: AtomicU64::new(0),
+            beat_energy_bits: AtomicU32::new(0.0f32.to_bits()),
         }
+    }
+
+    pub fn beat_energy(&self) -> f32 {
+        f32::from_bits(self.beat_energy_bits.load(Ordering::Relaxed)).clamp(0.0, 1.0)
     }
 
     pub fn set_volume(&self, volume: f32) {
@@ -142,23 +149,41 @@ where
 {
     let err_fn = |err| log::error!("Erreur du flux audio CPAL : {err}");
     let ch = out_channels.max(1);
+    // Filtre passe-bas 1 pôle (~150 Hz) + enveloppe attaque/relâchement zéro-allocation
+    let lp_alpha = (950.0 / config.sample_rate.max(8000) as f32).clamp(0.005, 0.12);
+    let mut lp_state: f32 = 0.0;
+    let mut env_state: f32 = 0.0;
 
     let stream = device.build_output_stream(
         *config,
         move |data: &mut [T], _| {
             if shared.flush_requested.swap(false, Ordering::AcqRel) {
                 consumer.clear();
+                lp_state = 0.0;
+                env_state = 0.0;
+                shared
+                    .beat_energy_bits
+                    .store(0.0f32.to_bits(), Ordering::Relaxed);
             }
 
             if !shared.is_playing.load(Ordering::Acquire) {
                 for sample in data.iter_mut() {
                     *sample = T::EQUILIBRIUM;
                 }
+                if env_state > 0.001 {
+                    env_state *= 0.72;
+                    shared
+                        .beat_energy_bits
+                        .store(env_state.to_bits(), Ordering::Relaxed);
+                }
                 return;
             }
 
+            let muted = shared.muted.load(Ordering::Relaxed);
             let gain = shared.gain();
             let mut frames_consumed: u64 = 0;
+            let mut bass_sq: f32 = 0.0;
+            let mut full_sq: f32 = 0.0;
 
             for frame in data.chunks_mut(ch) {
                 let left = consumer.try_pop();
@@ -166,6 +191,11 @@ where
                 match (left, right) {
                     (Some(l), Some(r)) => {
                         frames_consumed += 1;
+                        let mono = (l + r) * 0.5;
+                        lp_state += lp_alpha * (mono - lp_state);
+                        bass_sq += lp_state * lp_state;
+                        full_sq += mono * mono;
+
                         let lg = (l * gain).clamp(-1.0, 1.0);
                         let rg = (r * gain).clamp(-1.0, 1.0);
                         if ch == 1 {
@@ -190,6 +220,20 @@ where
                 shared
                     .frames_played
                     .fetch_add(frames_consumed, Ordering::Relaxed);
+                let raw = if muted {
+                    0.0
+                } else {
+                    let inv = 1.0 / frames_consumed as f32;
+                    let bass_rms = (bass_sq * inv).sqrt();
+                    let full_rms = (full_sq * inv).sqrt();
+                    // Accentue les transitoires de basses/kicks pour un rebond organique
+                    ((bass_rms * 2.9 + full_rms * 0.85) - 0.04).clamp(0.0, 1.0)
+                };
+                let coeff = if raw > env_state { 0.58 } else { 0.16 };
+                env_state += (raw - env_state) * coeff;
+                shared
+                    .beat_energy_bits
+                    .store(env_state.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
             }
         },
         err_fn,

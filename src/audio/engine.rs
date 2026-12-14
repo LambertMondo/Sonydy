@@ -66,6 +66,7 @@ impl Default for PlaybackSnapshot {
 pub struct AudioEngine {
     tx: Sender<AudioCommand>,
     snapshot: Arc<Mutex<PlaybackSnapshot>>,
+    output_shared: Arc<OutputShared>,
 }
 
 impl AudioEngine {
@@ -79,16 +80,33 @@ impl AudioEngine {
             volume: initial_volume.clamp(0.0, 1.0),
             ..Default::default()
         }));
+        let output_shared = Arc::new(OutputShared::new(initial_volume));
         let snap_clone = Arc::clone(&snapshot);
+        let shared_clone = Arc::clone(&output_shared);
 
         thread::Builder::new()
             .name("sonydy-audio".to_string())
             .spawn(move || {
-                audio_thread_main(rx, snap_clone, initial_volume, output_device, high_precision);
+                audio_thread_main(
+                    rx,
+                    snap_clone,
+                    shared_clone,
+                    output_device,
+                    high_precision,
+                );
             })
             .expect("Impossible de lancer le thread audio");
 
-        Self { tx, snapshot }
+        Self {
+            tx,
+            snapshot,
+            output_shared,
+        }
+    }
+
+    /// Niveau rythmique instantané `[0.0 ..= 1.0]` (lecture atomique sans verrou).
+    pub fn beat_energy(&self) -> f32 {
+        self.output_shared.beat_energy()
     }
 
     pub fn send(&self, cmd: AudioCommand) {
@@ -152,11 +170,10 @@ fn open_output_with_ring(
 fn audio_thread_main(
     rx: Receiver<AudioCommand>,
     snapshot: Arc<Mutex<PlaybackSnapshot>>,
-    initial_volume: f32,
+    shared: Arc<OutputShared>,
     mut preferred_device: Option<String>,
     mut high_precision: bool,
 ) {
-    let shared = Arc::new(OutputShared::new(initial_volume));
     let (mut output, mut prod, mut out_rate, active_device) =
         open_output_with_ring(preferred_device.as_deref(), Arc::clone(&shared));
 

@@ -490,4 +490,13 @@ fn test_close_behavior_and_tray_icon_pixmap() {
     assert_eq!(pix.len(), 32 * 32 * 4);
     let opaque_pixels = pix.chunks_exact(4).filter(|px| px[0] > 200).count();
     assert!(opaque_pixels > 400, "L'icône tray doit contenir le disque visible");
+
+    // Les icônes PNG personnalisées du menu barre système doivent être des PNG valides
+    for kind in ["sonydy", "heart-filled", "heart", "play", "pause", "next", "prev", "hide", "quit"] {
+        let png = crate::integrations::tray::render_menu_icon_png(kind);
+        assert!(
+            png.starts_with(&[0x89, b'P', b'N', b'G']),
+            "Icône menu '{kind}' doit être un PNG valide"
+        );
+    }
 }

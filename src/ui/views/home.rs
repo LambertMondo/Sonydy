@@ -226,9 +226,9 @@ fn render_home_header(
         let hover_bg = palette.surface_hover;
         div()
             .id(id)
-            .flex_1()
-            .h(px(34.0))
-            .px(px(12.0))
+            .when(!is_mobile, |d| d.flex_1())
+            .h(px(32.0))
+            .px(px(if is_mobile { 10.0 } else { 12.0 }))
             .rounded(px(Radii::CONTROL))
             .flex()
             .items_center()
@@ -247,7 +247,7 @@ fn render_home_header(
             }))
             .child(
                 div()
-                    .text_size(px(13.0 * scale))
+                    .text_size(px((if is_mobile { 12.4 } else { 13.0 }) * scale))
                     .font_weight(if active {
                         gpui::FontWeight::SEMIBOLD
                     } else {
@@ -272,8 +272,8 @@ fn render_home_header(
         let hover_bg = palette.surface_hover;
         div()
             .id(id)
-            .h(px(34.0))
-            .px(px(11.0))
+            .h(px(32.0))
+            .px(px(if is_mobile { 9.0 } else { 11.0 }))
             .rounded(px(Radii::CONTROL))
             .flex()
             .items_center()
@@ -292,7 +292,7 @@ fn render_home_header(
             }))
             .child(
                 div()
-                    .text_size(px(12.4 * scale))
+                    .text_size(px((if is_mobile { 12.0 } else { 12.4 }) * scale))
                     .font_weight(if active {
                         gpui::FontWeight::SEMIBOLD
                     } else {
@@ -318,7 +318,14 @@ fn render_home_header(
         AllTracksSort::DurationDesc
     };
 
-    let most_played_label = if played_count > 0 {
+    let all_tab_label = if is_mobile {
+        "Tous".to_string()
+    } else {
+        format!("Tous les morceaux ({})", app.tracks.len())
+    };
+    let most_played_label = if is_mobile {
+        "Populaires".to_string()
+    } else if played_count > 0 {
         format!("Plus écoutés ({played_count})")
     } else {
         "Plus écoutés".to_string()
@@ -376,19 +383,19 @@ fn render_home_header(
                     })),
                 ),
         )
-        // Barre onglets (Tous les morceaux | Plus écoutés) + sélecteur de tri (A–Z / Durée)
+        // Barre onglets ([Tous | Populaires] sur Mini, [Tous les morceaux | Plus écoutés] sur Bureau)
+        // + sélecteur de tri [A–Z | Durée] sur la même ligne
         .child(
             div()
                 .w_full()
                 .flex()
-                .flex_wrap()
+                .when(!is_mobile, |d| d.flex_wrap())
                 .items_center()
                 .justify_between()
-                .gap(px(10.0))
+                .gap(px(if is_mobile { 6.0 } else { 10.0 }))
                 .child(
                     div()
-                        .w(px(if is_mobile { 320.0 } else { 370.0 }))
-                        .max_w_full()
+                        .when(!is_mobile, |d| d.w(px(370.0)).max_w_full())
                         .p(px(3.0))
                         .rounded(px(Radii::CARD))
                         .bg(palette.surface_subtle)
@@ -399,7 +406,7 @@ fn render_home_header(
                         .gap(px(3.0))
                         .child(tab_btn(
                             "home-tab-all",
-                            format!("Tous les morceaux ({})", app.tracks.len()),
+                            all_tab_label,
                             !is_most_played,
                             HomeTab::AllTracks,
                             cx,
@@ -415,6 +422,7 @@ fn render_home_header(
                 .when(!is_most_played, |d| {
                     d.child(
                         div()
+                            .flex_shrink_0()
                             .p(px(3.0))
                             .rounded(px(Radii::CARD))
                             .bg(palette.surface_subtle)

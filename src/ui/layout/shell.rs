@@ -60,7 +60,8 @@ pub fn render_shell(
         } else {
             240.0
         };
-        let pane_width_px = (viewport_w - csd_inset - sidebar_w).max(320.0);
+        let frame_right_inset = if is_mobile { 0.0 } else { 10.0 };
+        let pane_width_px = (viewport_w - csd_inset - sidebar_w - frame_right_inset).max(320.0);
         let content_width_px = (pane_width_px - pad_x * 2.0).max(280.0);
 
         // Masquer le lecteur flottant en recherche mobile (mode mini) ET sur la page Paramètres
@@ -220,11 +221,17 @@ pub fn render_shell(
         };
 
         // Fond de la zone de contenu : teinté WCAG AA en laissant filtrer légèrement
-        // le flou velouté de la pochette active, tandis que barre haute + rail restent unifiés.
+        // le flou velouté de la pochette active. Sur Bureau/Tablette, la zone de contenu
+        // s'incruste dans le cadre unifié barre haute + rail avec 4 coins circulaires nets (16 px).
         let content_pane_bg = if app.settings.ambient_glow {
             palette.window_bg.opacity(0.86)
         } else {
             palette.window_bg
+        };
+        let frame_chrome_bg = if app.settings.ambient_glow {
+            palette.sidebar_bg
+        } else {
+            palette.sidebar_bg.opacity(1.0)
         };
 
         div()
@@ -232,6 +239,12 @@ pub fn render_shell(
             .flex_1()
             .min_h_0()
             .w_full()
+            .when(!is_mobile, |d| {
+                d.rounded_b(px(inner_r))
+                    .bg(frame_chrome_bg)
+                    .pr(px(8.0))
+                    .pb(px(8.0))
+            })
             .flex()
             .flex_row()
             .when(!is_mobile, |d| {
@@ -242,8 +255,13 @@ pub fn render_shell(
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .rounded_br(px(inner_r))
-                    .when(is_mobile, |d| d.rounded_bl(px(inner_r)))
+                    .overflow_hidden()
+                    .when(!is_mobile, |d| {
+                        d.rounded(px(Radii::PANEL))
+                            .border_1()
+                            .border_color(palette.border)
+                    })
+                    .when(is_mobile, |d| d.rounded_b(px(inner_r)))
                     .bg(content_pane_bg)
                     .flex()
                     .flex_col()

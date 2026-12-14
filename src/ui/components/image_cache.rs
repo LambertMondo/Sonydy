@@ -11,10 +11,34 @@ use std::time::{Duration, Instant};
 const MAX_INFLIGHT_LOADS: usize = 2;
 /// Limite de la file d'attente de décodage : lors d'un scroll rapide sur 579 albums,
 /// on abandonne les anciennes requêtes déjà sorties de l'écran sans annuler celles visibles.
-const MAX_PENDING_LOADS: usize = 32;
-/// Fenêtre anti-thrash : aucune image affichée depuis moins de 2,5 s ne peut être évincée,
-/// ce qui garantit 0 clignotement et 0 boucle de rechargement sur Accueil / Albums / flou.
+const MAX_PENDING_LOADS: usize = 28;
+/// Fenêtre anti-thrash pour les miniatures de liste (`_th.jpg` ~82 Ko) : aucune miniature
+/// affichée depuis moins de 2,5 s n'est évincée → 0 clignotement au repos.
 const MIN_EVICT_AGE: Duration = Duration::from_millis(2500);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ImageTier {
+    /// Grande pochette active (`_sq.jpg`, ~640 Ko RGBA) : 1 seul slot actif, remplacé en place !
+    HeroSquare,
+    /// Fond flouté actif (`_blur2.jpg`, ~83 Ko RGBA) : 1 seul slot actif, remplacé en place !
+    BackdropBlur,
+    /// Miniature légère de liste (`_th.jpg`, ~82 Ko RGBA) : budget LRU borné (~2,6 Mo max).
+    Thumbnail,
+}
+
+fn classify_resource(resource: &Resource) -> ImageTier {
+    if let Resource::Path(path) = resource
+        && let Some(name) = path.file_name().and_then(|n| n.to_str())
+    {
+        if name.contains("_sq.") {
+            return ImageTier::HeroSquare;
+        }
+        if name.contains("_blur2.") || name.contains("_blur.") {
+            return ImageTier::BackdropBlur;
+        }
+    }
+    ImageTier::Thumbnail
+}
 
 enum EntryState {
     Queued,
@@ -23,21 +47,25 @@ enum EntryState {
 }
 
 struct LruEntry {
+    tier: ImageTier,
     state: EntryState,
     last_used: u64,
     last_used_at: Instant,
 }
 
-/// Cache d'images GPU/RAM borné (stratégie LRU + micro-batching 2-en-vol + libération différée) :
-/// - Limite les chargements simultanés à 2 afin que le `BufferBelt` Vulkan ne crée pas
-///   16+ tampons de staging permanents lors du rendu initial.
-/// - Borne le nombre de textures conservées (ex. 32) et diffère `cx.drop_image` de 250 ms
-///   afin qu'aucune texture d'atlas ne soit détruite pendant qu'une frame GPU en vol la lit.
+/// Cache d'images GPU/RAM à remplacement en place :
+/// - Les grandes pochettes (`_sq.jpg`, 640 Ko) et fonds floutés (`_blur2.jpg`) sont gérés
+///   en **remplacement strict 1-pour-1** : dès que la nouvelle piste est décodée, l'ancienne
+///   texture est libérée immédiatement (zéro accumulation ~1 Mo/piste lors des sauts de morceaux).
+/// - Les miniatures de liste (`_th.jpg`, 82 Ko) restent dans un cache LRU serré (`max_thumbs`),
+///   protégé 2,5 s contre le clignotement.
 pub struct LruImageCache {
     self_handle: WeakEntity<Self>,
-    max_entries: usize,
+    max_thumbs: usize,
     clock: u64,
     inflight: usize,
+    active_hero_key: Option<u64>,
+    active_blur_key: Option<u64>,
     pending: VecDeque<(u64, Resource, EntityId)>,
     entries: HashMap<u64, LruEntry>,
     deferred_drops: Vec<Arc<RenderImage>>,
@@ -45,12 +73,14 @@ pub struct LruImageCache {
 }
 
 impl LruImageCache {
-    pub fn new(max_entries: usize, cx: &mut App) -> Entity<Self> {
+    pub fn new(max_thumbs: usize, cx: &mut App) -> Entity<Self> {
         let entity = cx.new(|cx| Self {
             self_handle: cx.weak_entity(),
-            max_entries: max_entries.max(8),
+            max_thumbs: max_thumbs.max(16),
             clock: 0,
             inflight: 0,
+            active_hero_key: None,
+            active_blur_key: None,
             pending: VecDeque::new(),
             entries: HashMap::new(),
             deferred_drops: Vec::new(),
@@ -76,8 +106,8 @@ impl LruImageCache {
         self.clock
     }
 
-    /// Programme la libération GPU différée (250 ms après la frame courante) pour garantir
-    /// l'absence totale de use-after-free Vulkan sur l'atlas GPUI.
+    /// Programme la libération GPU différée (220 ms après la frame courante) pour garantir
+    /// l'absence totale de use-after-free Vulkan sur l'atlas GPUI, puis rend la RAM à l'OS.
     fn schedule_drop(&mut self, image: Arc<RenderImage>, window: &mut Window, cx: &mut App) {
         self.deferred_drops.push(image);
         if self.drop_scheduled {
@@ -88,7 +118,7 @@ impl LruImageCache {
         window
             .spawn(cx, async move |cx| {
                 cx.background_executor()
-                    .timer(Duration::from_millis(250))
+                    .timer(Duration::from_millis(220))
                     .await;
                 let _ = cx.update(|window, cx| {
                     let _ = cache_weak.update(cx, |cache, cx| {
@@ -105,6 +135,20 @@ impl LruImageCache {
                 });
             })
             .detach();
+    }
+
+    fn remove_and_drop(&mut self, key: u64, window: &mut Window, cx: &mut App) {
+        if let Some(entry) = self.entries.remove(&key)
+            && let EntryState::Loaded(Ok(image)) = entry.state
+        {
+            self.schedule_drop(image, window, cx);
+        }
+        if self.active_hero_key == Some(key) {
+            self.active_hero_key = None;
+        }
+        if self.active_blur_key == Some(key) {
+            self.active_blur_key = None;
+        }
     }
 
     fn start_load(
@@ -162,30 +206,80 @@ impl LruImageCache {
         self.inflight = self.inflight.saturating_sub(1);
         let tick = self.next_tick();
         let now = Instant::now();
-        if self.entries.contains_key(&key) {
+        if let Some(tier) = self.entries.get(&key).map(|e| e.tier) {
             self.entries.insert(
                 key,
                 LruEntry {
+                    tier,
                     state: EntryState::Loaded(result),
                     last_used: tick,
                     last_used_at: now,
                 },
             );
+
+            // Remplacement strict 1-pour-1 : dès que la nouvelle grande pochette ou le nouveau
+            // fond flouté est prêt, on libère immédiatement le précédent (0 clignotement, 0 hausse RAM).
+            match tier {
+                ImageTier::HeroSquare => {
+                    if let Some(prev) = self.active_hero_key.replace(key)
+                        && prev != key
+                    {
+                        self.remove_and_drop(prev, window, cx);
+                    }
+                    // Nettoie également tout ancien `_sq.` qui aurait pu rester en attente
+                    let stale_heroes: Vec<u64> = self
+                        .entries
+                        .iter()
+                        .filter(|(k, e)| **k != key && e.tier == ImageTier::HeroSquare)
+                        .map(|(k, _)| *k)
+                        .collect();
+                    for stale in stale_heroes {
+                        self.remove_and_drop(stale, window, cx);
+                    }
+                }
+                ImageTier::BackdropBlur => {
+                    if let Some(prev) = self.active_blur_key.replace(key)
+                        && prev != key
+                    {
+                        self.remove_and_drop(prev, window, cx);
+                    }
+                    let stale_blurs: Vec<u64> = self
+                        .entries
+                        .iter()
+                        .filter(|(k, e)| **k != key && e.tier == ImageTier::BackdropBlur)
+                        .map(|(k, _)| *k)
+                        .collect();
+                    for stale in stale_blurs {
+                        self.remove_and_drop(stale, window, cx);
+                    }
+                }
+                ImageTier::Thumbnail => {
+                    self.evict_thumb_overflow(Some(key), window, cx);
+                }
+            }
         } else if let Ok(image) = result {
             self.schedule_drop(image, window, cx);
         }
-        self.evict_overflow(Some(key), window, cx);
         self.pump_queue(window, cx);
     }
 
-    fn evict_overflow(&mut self, protect_key: Option<u64>, window: &mut Window, cx: &mut App) {
+    fn evict_thumb_overflow(&mut self, protect_key: Option<u64>, window: &mut Window, cx: &mut App) {
         let now = Instant::now();
-        while self.entries.len() > self.max_entries {
+        loop {
+            let thumb_count = self
+                .entries
+                .values()
+                .filter(|e| e.tier == ImageTier::Thumbnail)
+                .count();
+            if thumb_count <= self.max_thumbs {
+                break;
+            }
             let victim = self
                 .entries
                 .iter()
                 .filter(|(k, e)| {
-                    Some(**k) != protect_key
+                    e.tier == ImageTier::Thumbnail
+                        && Some(**k) != protect_key
                         && matches!(e.state, EntryState::Loaded(_))
                         && now.saturating_duration_since(e.last_used_at) >= MIN_EVICT_AGE
                 })
@@ -195,16 +289,21 @@ impl LruImageCache {
             let Some(victim_key) = victim else {
                 break;
             };
-            if let Some(entry) = self.entries.remove(&victim_key)
-                && let EntryState::Loaded(Ok(image)) = entry.state
-            {
-                self.schedule_drop(image, window, cx);
-            }
+            self.remove_and_drop(victim_key, window, cx);
         }
     }
 
-    /// Purge paresseusement les miniatures inutilisées (ex. en entrant dans *En cours de lecture*)
-    /// via la file différée 250 ms afin de ne jamais perturber une frame GPU active.
+    /// Libère explicitement les images devenues obsolètes (ex. changement de morceau actif).
+    pub fn evict_paths(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut App) {
+        for p in paths {
+            let key = hash(&Resource::Path(Arc::from(p.as_path())));
+            self.pending.retain(|(k, _, _)| *k != key);
+            self.remove_and_drop(key, window, cx);
+        }
+    }
+
+    /// Purge les miniatures inutilisées (ex. en entrant dans *En cours de lecture*)
+    /// via la file différée 220 ms afin de ne jamais perturber une frame GPU active.
     pub fn retain_only(&mut self, keep_paths: &[PathBuf], window: &mut Window, cx: &mut App) {
         let keep_keys: HashSet<u64> = keep_paths
             .iter()
@@ -221,11 +320,7 @@ impl LruImageCache {
             .collect();
 
         for k in drop_keys {
-            if let Some(entry) = self.entries.remove(&k)
-                && let EntryState::Loaded(Ok(image)) = entry.state
-            {
-                self.schedule_drop(image, window, cx);
-            }
+            self.remove_and_drop(k, window, cx);
         }
     }
 }
@@ -250,18 +345,27 @@ impl ImageCache for LruImageCache {
             };
         }
 
+        let tier = classify_resource(resource);
         self.entries.insert(
             key,
             LruEntry {
+                tier,
                 state: EntryState::Queued,
                 last_used: tick,
                 last_used_at: now,
             },
         );
         let view_entity = window.current_view();
-        self.pending.push_back((key, resource.clone(), view_entity));
+
+        // Priorité absolue à la pochette active et au fond flouté (en tête de file)
+        if tier != ImageTier::Thumbnail {
+            self.pending.push_front((key, resource.clone(), view_entity));
+        } else {
+            self.pending.push_back((key, resource.clone(), view_entity));
+        }
+
         while self.pending.len() > MAX_PENDING_LOADS {
-            if let Some((stale_key, _, _)) = self.pending.pop_front()
+            if let Some((stale_key, _, _)) = self.pending.pop_back()
                 && matches!(
                     self.entries.get(&stale_key).map(|e| &e.state),
                     Some(EntryState::Queued)

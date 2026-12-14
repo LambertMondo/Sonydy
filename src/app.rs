@@ -758,6 +758,13 @@ pub struct SonydyApp {
     pub home_list_state: ListState,
     /// Signature `(nb_items, onglet, tri, layout)` pour ne réinitialiser `home_list_state` qu'au besoin
     pub home_list_sig: Cell<(usize, u8, u8, u8)>,
+    /// Niveau visuel lissé `[0.0 ..= 1.0]` du rebond rythmique de la pochette en lecteur ouvert
+    pub visual_beat: f32,
+    /// Redimensionnement libre du panneau File d'attente en cours
+    pub queue_resizing: bool,
+    /// Piste précédente connue par l'UI (pour purger ses textures `_sq` / `_blur2` dès changement)
+    last_art_track_id: Option<i64>,
+    last_art_paths: Vec<PathBuf>,
 
     // Animation epochs (pilotent `gpui::AnimationExt` à 60 FPS uniquement pendant les transitions)
     pub page_anim_epoch: usize,
@@ -814,11 +821,13 @@ impl SonydyApp {
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window);
 
-        let image_cache = LruImageCache::new(56, cx);
+        let image_cache = LruImageCache::new(32, cx);
         let should_initial_scan =
             !session.did_initial_scan && !session.settings.library_folders.is_empty();
         session.did_initial_scan = true;
         session.push_tray_update(true);
+        let init_track_id = session.current_track_id;
+        let init_art_paths = collect_active_track_art_paths(&session);
 
         let app = Self {
             session: Some(session),
@@ -839,6 +848,10 @@ impl SonydyApp {
             queue_visible_range: Rc::new(Cell::new((0, 0))),
             home_list_state: ListState::new(0, ListAlignment::Top, px(220.0)),
             home_list_sig: Cell::new((0, 255, 255, 255)),
+            visual_beat: 0.0,
+            queue_resizing: false,
+            last_art_track_id: init_track_id,
+            last_art_paths: init_art_paths,
             page_anim_epoch: 0,
             sidebar_anim_epoch: 0,
             search_anim_epoch: 0,
@@ -900,6 +913,45 @@ impl SonydyApp {
                 if keep_going.is_err() {
                     break;
                 }
+            }
+        })
+        .detach();
+
+        // Boucle rythmique 30 Hz dédiée au rebond de la pochette :
+        // strictement dormante (220 ms, 0 redessin, 0 % CPU) hors lecteur ouvert ou en pause.
+        cx.spawn(async move |this, cx| {
+            loop {
+                let is_active = this
+                    .update(cx, |app, cx| {
+                        let pulse_on = app.now_playing_open
+                            && app.playback.is_playing
+                            && app.settings.beat_pulse;
+                        if pulse_on {
+                            let target = app.audio.beat_energy();
+                            let prev = app.visual_beat;
+                            let next = prev + (target - prev) * if target > prev { 0.62 } else { 0.28 };
+                            app.visual_beat = if next < 0.004 { 0.0 } else { next };
+                            if (app.visual_beat - prev).abs() >= 0.004 {
+                                cx.notify();
+                            }
+                            true
+                        } else {
+                            if app.visual_beat > 0.0 {
+                                app.visual_beat = 0.0;
+                                cx.notify();
+                            }
+                            false
+                        }
+                    })
+                    .ok();
+
+                let Some(active) = is_active else {
+                    break;
+                };
+                let sleep_ms = if active { 33 } else { 220 };
+                cx.background_executor()
+                    .timer(Duration::from_millis(sleep_ms))
+                    .await;
             }
         })
         .detach();
@@ -1175,6 +1227,26 @@ impl SonydyApp {
             needs_redraw = true;
         }
 
+        // Remplacement mémoire strict : dès que le morceau actif change, on évince les
+        // textures lourdes (`_sq.jpg`, `_blur2.jpg`) du morceau précédent qui ne correspondent plus.
+        if self.current_track_id != self.last_art_track_id {
+            let new_paths = collect_active_track_art_paths(self.session.as_ref().unwrap());
+            let stale: Vec<PathBuf> = self
+                .last_art_paths
+                .iter()
+                .filter(|p| !new_paths.contains(*p))
+                .cloned()
+                .collect();
+            if !stale.is_empty() {
+                self.image_cache.update(cx, |cache, cx| {
+                    cache.evict_paths(&stale, window, cx);
+                });
+                self.gc_pending = true;
+            }
+            self.last_art_track_id = self.current_track_id;
+            self.last_art_paths = new_paths;
+        }
+
         match win_signal {
             CoreWindowSignal::HideWindow => {
                 self.hide_to_background(window, cx);
@@ -1355,6 +1427,64 @@ impl SonydyApp {
     pub fn toggle_ambient_glow(&mut self) {
         self.settings.ambient_glow = !self.settings.ambient_glow;
         self.persist_settings();
+    }
+
+    pub fn toggle_beat_pulse(&mut self) {
+        self.settings.beat_pulse = !self.settings.beat_pulse;
+        if !self.settings.beat_pulse {
+            self.visual_beat = 0.0;
+        }
+        self.persist_settings();
+    }
+
+    /// Largeur effective du panneau File d'attente sur grand écran (adaptative ou redimensionnée).
+    pub fn effective_queue_panel_width(&self, stage_w: f32) -> f32 {
+        let max_w = (stage_w * 0.56).clamp(320.0, 680.0);
+        let min_w = 280.0f32.min(max_w);
+        let default_w = (stage_w * 0.30).clamp(360.0, 500.0);
+        self.settings
+            .queue_panel_width
+            .unwrap_or(default_w)
+            .clamp(min_w, max_w)
+    }
+
+    pub fn set_queue_panel_width(&mut self, width: f32, stage_w: f32) {
+        let max_w = (stage_w * 0.56).clamp(320.0, 680.0);
+        let clamped = width.clamp(280.0f32.min(max_w), max_w).round();
+        self.settings.queue_panel_width = Some(clamped);
+    }
+
+    pub fn persist_queue_panel_width(&self) {
+        self.persist_settings();
+    }
+
+    pub fn reset_queue_panel_width(&mut self) {
+        self.settings.queue_panel_width = None;
+        self.persist_settings();
+    }
+
+    /// Résumé élégant pour le pied du rail latéral (ex. `992 titres · FLAC · OPUS · MP3`).
+    pub fn library_formats_summary(&self) -> String {
+        if self.is_scanning {
+            return "Analyse de la bibliothèque…".to_string();
+        }
+        if self.tracks.is_empty() {
+            return "Ajouter un dossier musical".to_string();
+        }
+        let mut counts: HashMap<&str, usize> = HashMap::new();
+        for t in &self.tracks {
+            if !t.format.is_empty() {
+                *counts.entry(t.format.as_str()).or_insert(0) += 1;
+            }
+        }
+        let mut top: Vec<(&str, usize)> = counts.into_iter().collect();
+        top.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+        let formats: Vec<&str> = top.into_iter().take(3).map(|(f, _)| f).collect();
+        if formats.is_empty() {
+            format!("{} titres", self.tracks.len())
+        } else {
+            format!("{} titres · {}", self.tracks.len(), formats.join(" · "))
+        }
     }
 
     pub fn set_density(&mut self, density: ListDensity) {
@@ -1683,4 +1813,17 @@ impl Render for SonydyApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         render_shell(self, window, cx)
     }
+}
+
+fn collect_active_track_art_paths(session: &SonydySession) -> Vec<PathBuf> {
+    let mut paths = Vec::with_capacity(2);
+    if let Some(blur) = &session.blurred_backdrop {
+        paths.push(blur.clone());
+    }
+    if let Some(art) = session.current_track().and_then(|t| t.artwork_path.as_deref())
+        && let Some(sq) = resolve_display_artwork(art, true)
+    {
+        paths.push(sq);
+    }
+    paths
 }

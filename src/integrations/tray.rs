@@ -186,9 +186,167 @@ pub fn render_tray_icon_argb32(size: i32) -> Vec<u8> {
     data
 }
 
+/// Encode un tampon RGBA (`size × size × 4`) en octets PNG pour `com.canonical.dbusmenu` (`icon-data`).
+pub fn encode_rgba_png(size: u32, rgba: Vec<u8>) -> Vec<u8> {
+    let mut out = Vec::new();
+    if let Some(img) = image::RgbaImage::from_raw(size, size, rgba) {
+        let _ = image::DynamicImage::ImageRgba8(img).write_to(
+            &mut std::io::Cursor::new(&mut out),
+            image::ImageFormat::Png,
+        );
+    }
+    out
+}
+
+/// Génère une icône PNG 20×20 anti-aliasée dans l'esthétique Sonydy pour le menu barre système GNOME.
+pub fn render_menu_icon_png(kind: &str) -> Vec<u8> {
+    let s = 20u32;
+    let mut rgba = vec![0u8; (s * s * 4) as usize];
+    let put = |buf: &mut [u8], x: i32, y: i32, r: u8, g: u8, b: u8, a: f32| {
+        if x < 0 || y < 0 || x >= s as i32 || y >= s as i32 {
+            return;
+        }
+        let aa = a.clamp(0.0, 1.0);
+        if aa <= 0.002 {
+            return;
+        }
+        let i = ((y as u32 * s + x as u32) * 4) as usize;
+        let dst_a = buf[i + 3] as f32 / 255.0;
+        let out_a = aa + dst_a * (1.0 - aa);
+        if out_a > 0.0 {
+            let blend = |src: u8, dst: u8| -> u8 {
+                ((src as f32 * aa + dst as f32 * dst_a * (1.0 - aa)) / out_a)
+                    .clamp(0.0, 255.0)
+                    .round() as u8
+            };
+            buf[i] = blend(r, buf[i]);
+            buf[i + 1] = blend(g, buf[i + 1]);
+            buf[i + 2] = blend(b, buf[i + 2]);
+            buf[i + 3] = (out_a * 255.0).round() as u8;
+        }
+    };
+
+    // Palette Sonydy (parchemin chaud + corail cœur + ambre caramel)
+    let (ir, ig, ib) = (245u8, 237u8, 224u8);
+    let (hr, hg, hb) = (236u8, 122u8, 118u8);
+    let (ar, ag, ab) = (220u8, 158u8, 106u8);
+
+    match kind {
+        "sonydy" => {
+            let argb = render_tray_icon_argb32(s as i32);
+            for px in 0..(s * s) as usize {
+                rgba[px * 4] = argb[px * 4 + 1];
+                rgba[px * 4 + 1] = argb[px * 4 + 2];
+                rgba[px * 4 + 2] = argb[px * 4 + 3];
+                rgba[px * 4 + 3] = argb[px * 4];
+            }
+        }
+        "heart-filled" | "heart" => {
+            let filled = kind == "heart-filled";
+            let (cr, cg, cb) = if filled { (hr, hg, hb) } else { (ir, ig, ib) };
+            for y in 0..s as i32 {
+                for x in 0..s as i32 {
+                    // Courbe implicite de cœur centrée et équilibrée sur 20×20
+                    let u = (x as f32 + 0.5 - 10.0) / 6.2;
+                    let v = (10.5 - (y as f32 + 0.5)) / 6.2;
+                    let v2 = v - (u.abs()).sqrt() * 0.48 + 0.25;
+                    let d = (u * u + v2 * v2).sqrt() - 0.88;
+                    let cov = if filled {
+                        (0.14 - d) / 0.22
+                    } else {
+                        1.0 - ((d.abs() - 0.08).max(0.0) / 0.16)
+                    };
+                    put(&mut rgba, x, y, cr, cg, cb, cov);
+                }
+            }
+        }
+        "play" => {
+            for y in 0..s as i32 {
+                for x in 0..s as i32 {
+                    let fx = x as f32 + 0.5;
+                    let fy = y as f32 + 0.5;
+                    let dx = fx - 6.0;
+                    let dy = (fy - 10.0).abs();
+                    if dx >= 0.0 && dx <= 10.0 {
+                        let half_h = (1.0 - dx / 10.0) * 6.2;
+                        let cov = (half_h - dy + 0.6).clamp(0.0, 1.0);
+                        put(&mut rgba, x, y, ar, ag, ab, cov);
+                    }
+                }
+            }
+        }
+        "pause" => {
+            for y in 4..16 {
+                for x in [6, 7, 8, 11, 12, 13] {
+                    put(&mut rgba, x, y, ar, ag, ab, 1.0);
+                }
+            }
+        }
+        "next" => {
+            for y in 0..s as i32 {
+                for x in 0..s as i32 {
+                    let fx = x as f32 + 0.5;
+                    let fy = y as f32 + 0.5;
+                    let dx = fx - 4.5;
+                    let dy = (fy - 10.0).abs();
+                    if dx >= 0.0 && dx <= 7.8 {
+                        let half_h = (1.0 - dx / 7.8) * 5.2;
+                        put(&mut rgba, x, y, ir, ig, ib, half_h - dy + 0.5);
+                    }
+                    if (13..=15).contains(&x) && (5..=14).contains(&y) {
+                        put(&mut rgba, x, y, ir, ig, ib, 1.0);
+                    }
+                }
+            }
+        }
+        "prev" => {
+            for y in 0..s as i32 {
+                for x in 0..s as i32 {
+                    let fx = x as f32 + 0.5;
+                    let fy = y as f32 + 0.5;
+                    let dx = 15.5 - fx;
+                    let dy = (fy - 10.0).abs();
+                    if dx >= 0.0 && dx <= 7.8 {
+                        let half_h = (1.0 - dx / 7.8) * 5.2;
+                        put(&mut rgba, x, y, ir, ig, ib, half_h - dy + 0.5);
+                    }
+                    if (4..=6).contains(&x) && (5..=14).contains(&y) {
+                        put(&mut rgba, x, y, ir, ig, ib, 1.0);
+                    }
+                }
+            }
+        }
+        "hide" => {
+            for x in 5..15 {
+                put(&mut rgba, x, 13, ir, ig, ib, 1.0);
+                put(&mut rgba, x, 14, ir, ig, ib, 0.9);
+            }
+        }
+        "quit" => {
+            for y in 0..s as i32 {
+                for x in 0..s as i32 {
+                    let fx = x as f32 + 0.5 - 10.0;
+                    let fy = y as f32 + 0.5 - 10.0;
+                    if fx.abs() <= 5.2 && fy.abs() <= 5.2 {
+                        let d1 = (fx - fy).abs() * 0.707;
+                        let d2 = (fx + fy).abs() * 0.707;
+                        let d = d1.min(d2);
+                        put(&mut rgba, x, y, hr, hg, hb, 1.25 - d);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+
+    encode_rgba_png(s, rgba)
+}
+
 #[cfg(target_os = "linux")]
 mod linux_sni {
-    use super::{render_tray_icon_argb32, TrayCommand, TrayControl, TrayStateUpdate};
+    use super::{
+        render_menu_icon_png, render_tray_icon_argb32, TrayCommand, TrayControl, TrayStateUpdate,
+    };
     use crate::integrations::desktop;
     use std::collections::HashMap;
     use std::sync::mpsc::{Receiver, Sender};
@@ -222,11 +380,40 @@ mod linux_sni {
         inner: Arc<Mutex<TrayInner>>,
     }
 
+    struct MenuIcons {
+        sonydy: Vec<u8>,
+        hide: Vec<u8>,
+        play: Vec<u8>,
+        pause: Vec<u8>,
+        next: Vec<u8>,
+        prev: Vec<u8>,
+        heart_filled: Vec<u8>,
+        heart_outline: Vec<u8>,
+        quit: Vec<u8>,
+    }
+
+    impl MenuIcons {
+        fn build() -> Self {
+            Self {
+                sonydy: render_menu_icon_png("sonydy"),
+                hide: render_menu_icon_png("hide"),
+                play: render_menu_icon_png("play"),
+                pause: render_menu_icon_png("pause"),
+                next: render_menu_icon_png("next"),
+                prev: render_menu_icon_png("prev"),
+                heart_filled: render_menu_icon_png("heart-filled"),
+                heart_outline: render_menu_icon_png("heart"),
+                quit: render_menu_icon_png("quit"),
+            }
+        }
+    }
+
     struct TrayInner {
         state: TrayStateUpdate,
         revision: u32,
         icon_theme_path: String,
         pixmaps: Vec<PixmapEntry>,
+        menu_icons: Arc<MenuIcons>,
     }
 
     impl SharedTrayState {
@@ -236,12 +423,14 @@ mod linux_sni {
                 (22, 22, render_tray_icon_argb32(22)),
                 (32, 32, render_tray_icon_argb32(32)),
             ];
+            let menu_icons = Arc::new(MenuIcons::build());
             Self {
                 inner: Arc::new(Mutex::new(TrayInner {
                     state: initial,
                     revision: 1,
                     icon_theme_path,
                     pixmaps,
+                    menu_icons,
                 })),
             }
         }
@@ -256,10 +445,18 @@ mod linux_sni {
             Some(guard.revision)
         }
 
-        fn snapshot(&self) -> (TrayStateUpdate, u32) {
+        fn snapshot(&self) -> (TrayStateUpdate, u32, Arc<MenuIcons>) {
             let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            (guard.state.clone(), guard.revision)
+            (
+                guard.state.clone(),
+                guard.revision,
+                Arc::clone(&guard.menu_icons),
+            )
         }
+    }
+
+    fn owned_bytes(bytes: &[u8]) -> OwnedValue {
+        OwnedValue::try_from(Value::from(bytes.to_vec())).expect("bytes OwnedValue")
     }
 
     fn truncate_label(s: &str, max_chars: usize) -> String {
@@ -282,7 +479,7 @@ mod linux_sni {
         OwnedValue::from(b)
     }
 
-    fn item_props(id: i32, st: &TrayStateUpdate) -> HashMap<String, OwnedValue> {
+    fn item_props(id: i32, st: &TrayStateUpdate, icons: &MenuIcons) -> HashMap<String, OwnedValue> {
         let mut props = HashMap::new();
         match id {
             0 => {
@@ -301,6 +498,7 @@ mod linux_sni {
                     "Sonydy · Prêt à écouter".to_string()
                 };
                 props.insert("label".to_string(), owned_str(&label));
+                props.insert("icon-data".to_string(), owned_bytes(&icons.sonydy));
                 props.insert("enabled".to_string(), owned_bool(false));
                 props.insert("visible".to_string(), owned_bool(true));
             }
@@ -309,62 +507,53 @@ mod linux_sni {
                 props.insert("visible".to_string(), owned_bool(true));
             }
             ID_TOGGLE_WIN => {
-                let (label, icon) = if st.window_visible {
-                    ("Masquer en arrière-plan", "window-minimize-symbolic")
+                let (label, png) = if st.window_visible {
+                    ("Masquer en arrière-plan", &icons.hide)
                 } else {
-                    ("Ouvrir Sonydy", "window-restore-symbolic")
+                    ("Ouvrir Sonydy", &icons.sonydy)
                 };
                 props.insert("label".to_string(), owned_str(label));
-                props.insert("icon-name".to_string(), owned_str(icon));
+                props.insert("icon-data".to_string(), owned_bytes(png));
                 props.insert("enabled".to_string(), owned_bool(true));
                 props.insert("visible".to_string(), owned_bool(true));
             }
             ID_PLAY_PAUSE => {
-                let (label, icon) = if st.is_playing {
-                    ("Pause", "media-playback-pause-symbolic")
+                let (label, png) = if st.is_playing {
+                    ("Pause", &icons.pause)
                 } else {
-                    ("Lecture", "media-playback-start-symbolic")
+                    ("Lecture", &icons.play)
                 };
                 props.insert("label".to_string(), owned_str(label));
-                props.insert("icon-name".to_string(), owned_str(icon));
+                props.insert("icon-data".to_string(), owned_bytes(png));
                 props.insert("enabled".to_string(), owned_bool(true));
                 props.insert("visible".to_string(), owned_bool(true));
             }
             ID_NEXT => {
                 props.insert("label".to_string(), owned_str("Morceau suivant"));
-                props.insert(
-                    "icon-name".to_string(),
-                    owned_str("media-skip-forward-symbolic"),
-                );
+                props.insert("icon-data".to_string(), owned_bytes(&icons.next));
                 props.insert("enabled".to_string(), owned_bool(st.has_track));
                 props.insert("visible".to_string(), owned_bool(true));
             }
             ID_PREV => {
                 props.insert("label".to_string(), owned_str("Morceau précédent"));
-                props.insert(
-                    "icon-name".to_string(),
-                    owned_str("media-skip-backward-symbolic"),
-                );
+                props.insert("icon-data".to_string(), owned_bytes(&icons.prev));
                 props.insert("enabled".to_string(), owned_bool(st.has_track));
                 props.insert("visible".to_string(), owned_bool(true));
             }
             ID_FAVORITE => {
-                let (label, icon) = if st.is_favorite {
-                    ("Retirer des favoris", "starred-symbolic")
+                let (label, png) = if st.is_favorite {
+                    ("Retirer des favoris", &icons.heart_filled)
                 } else {
-                    ("Ajouter aux favoris", "non-starred-symbolic")
+                    ("Ajouter aux favoris", &icons.heart_outline)
                 };
                 props.insert("label".to_string(), owned_str(label));
-                props.insert("icon-name".to_string(), owned_str(icon));
+                props.insert("icon-data".to_string(), owned_bytes(png));
                 props.insert("enabled".to_string(), owned_bool(st.has_track));
                 props.insert("visible".to_string(), owned_bool(true));
             }
             ID_QUIT => {
                 props.insert("label".to_string(), owned_str("Quitter Sonydy"));
-                props.insert(
-                    "icon-name".to_string(),
-                    owned_str("application-exit-symbolic"),
-                );
+                props.insert("icon-data".to_string(), owned_bytes(&icons.quit));
                 props.insert("enabled".to_string(), owned_bool(true));
                 props.insert("visible".to_string(), owned_bool(true));
             }
@@ -415,7 +604,7 @@ mod linux_sni {
 
         #[zbus(property)]
         fn title(&self) -> String {
-            let (st, _) = self.shared.snapshot();
+            let (st, _, _) = self.shared.snapshot();
             if st.has_track && !st.title.is_empty() {
                 format!("Sonydy — {}", truncate_label(&st.title, 36))
             } else {
@@ -483,7 +672,7 @@ mod linux_sni {
 
         #[zbus(property)]
         fn tool_tip(&self) -> ToolTipTuple {
-            let (st, _) = self.shared.snapshot();
+            let (st, _, _) = self.shared.snapshot();
             let sub = if st.has_track {
                 let prefix = if st.is_playing {
                     "En lecture"
@@ -552,7 +741,7 @@ mod linux_sni {
 
     impl DbusMenu {
         fn dispatch_click(&self, id: i32) {
-            let (st, _) = self.shared.snapshot();
+            let (st, _, _) = self.shared.snapshot();
             let cmd = match id {
                 ID_TOGGLE_WIN => {
                     if st.window_visible {
@@ -602,12 +791,12 @@ mod linux_sni {
             recursion_depth: i32,
             property_names: Vec<String>,
         ) -> (u32, MenuItemNode) {
-            let (st, rev) = self.shared.snapshot();
-            let props = filter_props(item_props(parent_id, &st), &property_names);
+            let (st, rev, icons) = self.shared.snapshot();
+            let props = filter_props(item_props(parent_id, &st, &icons), &property_names);
             let mut children = Vec::new();
             if parent_id == 0 && recursion_depth != 0 {
                 for child_id in ALL_CHILD_IDS {
-                    let cprops = filter_props(item_props(child_id, &st), &property_names);
+                    let cprops = filter_props(item_props(child_id, &st, &icons), &property_names);
                     let child_node: MenuItemNode = (child_id, cprops, Vec::new());
                     if let Ok(val) = OwnedValue::try_from(Value::from(child_node)) {
                         children.push(val);
@@ -622,15 +811,15 @@ mod linux_sni {
             ids: Vec<i32>,
             property_names: Vec<String>,
         ) -> Vec<(i32, HashMap<String, OwnedValue>)> {
-            let (st, _) = self.shared.snapshot();
+            let (st, _, icons) = self.shared.snapshot();
             ids.into_iter()
-                .map(|id| (id, filter_props(item_props(id, &st), &property_names)))
+                .map(|id| (id, filter_props(item_props(id, &st, &icons), &property_names)))
                 .collect()
         }
 
         fn get_property(&self, id: i32, name: String) -> OwnedValue {
-            let (st, _) = self.shared.snapshot();
-            item_props(id, &st)
+            let (st, _, icons) = self.shared.snapshot();
+            item_props(id, &st, &icons)
                 .remove(&name)
                 .unwrap_or_else(|| owned_str(""))
         }

@@ -2,15 +2,16 @@ use crate::app::{ActiveInput, SonydyApp};
 use crate::models::track::format_seconds;
 use crate::models::RepeatMode;
 use crate::theme::{rgba_u8, Radii, ThemePalette};
-use crate::ui::components::artwork::{artwork_box, artwork_box_with_tier};
+use crate::ui::components::artwork::{artwork_box, artwork_box_pulsing};
 use crate::ui::components::button::{glass_button, icon_button, icon_svg, play_circle_button};
 use crate::ui::components::glass_panel::format_badge;
 use crate::ui::components::slider::interactive_slider;
+use crate::ui::layout::window_frame::effective_window_rounding;
 use crate::ui::layout::LayoutMode;
 use gpui::{
     canvas, div, ease_out_quint, fill, point, prelude::*, px, relative, size, uniform_list,
-    Animation, AnimationExt, Bounds, Context, IntoElement, MouseButton, MouseDownEvent,
-    MouseMoveEvent, ScrollStrategy, UniformListScrollHandle,
+    Animation, AnimationExt, Bounds, BoxShadow, Context, CursorStyle, IntoElement, MouseButton,
+    MouseDownEvent, MouseMoveEvent, ScrollStrategy, UniformListScrollHandle,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -111,26 +112,43 @@ pub fn render_now_playing_view(
 
     // Adaptation verticale et horizontale stricte : zéro chevauchement quelle que soit la hauteur
     let tight_v = stage_h < 630.0;
+    let queue_w = if show_side_queue {
+        app.effective_queue_panel_width(stage_w)
+    } else {
+        0.0
+    };
     let left_stage_w = if show_side_queue {
-        (stage_w - 340.0).max(280.0)
+        (stage_w - queue_w - 24.0).max(280.0)
     } else {
         stage_w
     };
-    let overhead_v = (if tight_v { 286.0 } else { 318.0 })
-        + (if show_specs { 30.0 } else { 0.0 })
-        + (if show_side_queue { 0.0 } else { 48.0 });
+    let overhead_v = if show_side_queue {
+        (if tight_v { 286.0 } else { 314.0 }) + (if show_specs { 30.0 } else { 0.0 })
+    } else {
+        // En mode Mini, [+], [∧ File] et [♥] sont regroupés en bas et Bibliothèque est centré
+        // en haut : moins de hauteur verticale consommée → pochette nettement plus grande !
+        (if tight_v { 244.0 } else { 268.0 }) + (if show_specs { 28.0 } else { 0.0 })
+    };
     let max_art = match layout {
-        LayoutMode::Desktop => 340.0,
-        LayoutMode::Tablet => 280.0,
-        LayoutMode::Mobile => 240.0,
+        LayoutMode::Desktop => 356.0,
+        LayoutMode::Tablet => 340.0,
+        LayoutMode::Mobile => 324.0,
     };
     let art_size = (stage_h - overhead_v)
-        .min(left_stage_w - if is_mobile { 44.0 } else { 88.0 })
-        .clamp(108.0, max_art)
+        .min(left_stage_w - if is_mobile { 32.0 } else { 80.0 })
+        .clamp(112.0, max_art)
         .floor();
-    let art_radius = if art_size < 160.0 { 16.0 } else { 22.0 };
+    let art_radius = if art_size < 160.0 { 18.0 } else { 24.0 };
     let art_use_large = art_size > 190.0;
     let play_btn_sz = if tight_v { 48.0 } else { 56.0 };
+
+    let beat = if app.settings.beat_pulse && app.playback.is_playing {
+        app.visual_beat.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let ambient_rgb = current.as_ref().and_then(|t| t.ambient_rgb);
+    let art_slot_size = art_size + 18.0;
 
     let sheet_open = !show_side_queue && app.now_playing_mobile_queue;
     let border_hover = palette.border_hover;
@@ -141,7 +159,7 @@ pub fn render_now_playing_view(
         format!("{filtered_len} / {total_queue_len}")
     };
 
-    // Clones légers pour l'animation pas-à-pas de croissance de la pochette
+    // Clones légers pour l'animation pas-à-pas de croissance + rebond rythmique de la pochette
     let art_path_anim = current.as_ref().and_then(|t| t.artwork_path.clone());
     let art_title_anim = title.clone();
     let art_palette_anim = *palette;
@@ -149,6 +167,10 @@ pub fn render_now_playing_view(
         .np_anim_epoch
         .wrapping_mul(100_003)
         .wrapping_add(current_id.unwrap_or(0) as usize);
+
+    let queue_resizing = app.queue_resizing;
+    let accent_color = palette.accent;
+    let border_strong = palette.border_strong;
 
     div()
         .id("now-playing-view")
@@ -158,27 +180,59 @@ pub fn render_now_playing_view(
         .w_full()
         .flex()
         .flex_row()
-        // Scène principale : en-tête fixe + pochette qui grandit pas-à-pas + contrôles + `∧ File`
+        .when(queue_resizing, |d| d.cursor(CursorStyle::ResizeLeftRight))
+        .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, window, cx| {
+            if this.queue_resizing {
+                if ev.pressed_button == Some(MouseButton::Left) {
+                    cx.stop_propagation();
+                    let csd_half = if effective_window_rounding(window) > 0.0 {
+                        14.0
+                    } else {
+                        0.0
+                    };
+                    let right_edge = f32::from(window.viewport_size().width) - csd_half - 10.0;
+                    let target_w = right_edge - f32::from(ev.position.x);
+                    this.set_queue_panel_width(target_w, stage_w);
+                    cx.notify();
+                } else {
+                    this.queue_resizing = false;
+                    this.persist_queue_panel_width();
+                    cx.notify();
+                }
+            }
+        }))
+        .on_mouse_up(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| {
+                if this.queue_resizing {
+                    this.queue_resizing = false;
+                    this.persist_queue_panel_width();
+                    cx.notify();
+                }
+            }),
+        )
+        // Scène principale : en-tête fixe + pochette rebondissante + contrôles + barre basse Mini
         .child(
             div()
                 .relative()
                 .flex_1()
                 .min_w_0()
                 .h_full()
-                .px(px(if is_mobile { 18.0 } else { 32.0 }))
-                .pt(px(if tight_v { 12.0 } else { 16.0 }))
-                .pb(px(if show_side_queue { 18.0 } else { 12.0 }))
+                .px(px(if is_mobile { 16.0 } else { 32.0 }))
+                .pt(px(if tight_v { 10.0 } else { 14.0 }))
+                .pb(px(if show_side_queue { 18.0 } else { 14.0 }))
                 .flex()
                 .flex_col()
-                .gap(px(if tight_v { 10.0 } else { 14.0 }))
-                // Barre d'action haute (flex_shrink_0 : jamais recouverte)
+                .gap(px(if tight_v { 8.0 } else { 12.0 }))
+                // Barre d'action haute : centrée sur Mini (Bibliothèque seul), gauche/droite sur Bureau
                 .child(
                     div()
                         .w_full()
                         .flex_shrink_0()
                         .flex()
                         .items_center()
-                        .justify_between()
+                        .when(!show_side_queue, |d| d.justify_center())
+                        .when(show_side_queue, |d| d.justify_between())
                         .child(
                             glass_button(
                                 "np-close-btn",
@@ -192,94 +246,95 @@ pub fn render_now_playing_view(
                                 cx.notify();
                             })),
                         )
-                        .when_some(current_id, |d, tid| {
-                            d.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(8.0))
-                                    // Bouton + : ajouter le morceau en cours à une playlist
-                                    .child(
-                                        div()
-                                            .id("np-add-playlist")
-                                            .size(px(36.0))
-                                            .rounded(px(Radii::PILL))
-                                            .bg(palette.surface_elevated)
-                                            .border_1()
-                                            .border_color(palette.border_strong)
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .cursor_pointer()
-                                            .hover(move |s| s.border_color(border_hover))
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                cx.stop_propagation();
-                                                this.open_add_to_playlist_modal(tid);
-                                                cx.notify();
-                                            }))
-                                            .child(icon_svg(
-                                                "icons/plus.svg",
-                                                16.5,
-                                                palette.text_primary,
-                                            )),
-                                    )
-                                    // Bouton Cœur : fond solide préservé (zéro flash transparent au survol)
-                                    .child(
-                                        div()
-                                            .id("np-fav")
-                                            .size(px(36.0))
-                                            .rounded(px(Radii::PILL))
-                                            .bg(palette.surface_elevated)
-                                            .border_1()
-                                            .border_color(palette.border_strong)
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .cursor_pointer()
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                cx.stop_propagation();
-                                                this.toggle_favorite(tid);
-                                                cx.notify();
-                                            }))
-                                            .child(icon_svg(
-                                                if is_fav {
-                                                    "icons/heart-filled.svg"
-                                                } else {
-                                                    "icons/heart.svg"
-                                                },
-                                                17.5,
-                                                if is_fav {
-                                                    palette.heart
-                                                } else {
-                                                    palette.text_primary
-                                                },
-                                            )),
-                                    ),
-                            )
+                        .when(show_side_queue, |d| {
+                            d.when_some(current_id, |d, tid| {
+                                d.child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(8.0))
+                                        // Bouton + : ajouter le morceau en cours à une playlist
+                                        .child(
+                                            div()
+                                                .id("np-add-playlist")
+                                                .size(px(36.0))
+                                                .rounded(px(Radii::PILL))
+                                                .bg(palette.surface_elevated)
+                                                .border_1()
+                                                .border_color(palette.border_strong)
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .cursor_pointer()
+                                                .hover(move |s| s.border_color(border_hover))
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    cx.stop_propagation();
+                                                    this.open_add_to_playlist_modal(tid);
+                                                    cx.notify();
+                                                }))
+                                                .child(icon_svg(
+                                                    "icons/plus.svg",
+                                                    16.5,
+                                                    palette.text_primary,
+                                                )),
+                                        )
+                                        // Bouton Cœur : fond solide préservé (zéro flash transparent au survol)
+                                        .child(
+                                            div()
+                                                .id("np-fav")
+                                                .size(px(36.0))
+                                                .rounded(px(Radii::PILL))
+                                                .bg(palette.surface_elevated)
+                                                .border_1()
+                                                .border_color(palette.border_strong)
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .cursor_pointer()
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    cx.stop_propagation();
+                                                    this.toggle_favorite(tid);
+                                                    cx.notify();
+                                                }))
+                                                .child(icon_svg(
+                                                    if is_fav {
+                                                        "icons/heart-filled.svg"
+                                                    } else {
+                                                        "icons/heart.svg"
+                                                    },
+                                                    17.5,
+                                                    if is_fav {
+                                                        palette.heart
+                                                    } else {
+                                                        palette.text_primary
+                                                    },
+                                                )),
+                                        ),
+                                )
+                            })
                         }),
                 )
-                // Centre : pochette qui grandit fluidement (68 % → 100 %) + métadonnées + contrôles
+                // Centre : pochette qui grandit (68 % → 100 %) + rebond rythmique & ombre colorée pulsante
                 .child(
                     div()
                         .flex_1()
                         .min_h_0()
                         .w_full()
-                        .overflow_hidden()
                         .flex()
                         .flex_col()
                         .items_center()
                         .justify_center()
                         .gap(px(if tight_v {
-                            10.0
+                            8.0
                         } else if is_mobile {
-                            15.0
+                            12.0
                         } else {
-                            20.0
+                            18.0
                         }))
                         .child(
                             div()
-                                .w(px(art_size))
-                                .h(px(art_size))
+                                .w(px(art_slot_size))
+                                .h(px(art_slot_size))
                                 .flex_shrink_0()
                                 .flex()
                                 .items_center()
@@ -289,14 +344,18 @@ pub fn render_now_playing_view(
                                     Animation::new(Duration::from_millis(340))
                                         .with_easing(ease_out_quint()),
                                     move |el, t| {
-                                        let cur_sz = (art_size * (0.68 + 0.32 * t)).round();
+                                        let beat_scale = 1.0 + beat * 0.042 * t;
+                                        let cur_sz =
+                                            (art_size * (0.68 + 0.32 * t) * beat_scale).round();
                                         let cur_r = art_radius * (0.72 + 0.28 * t);
-                                        el.opacity(0.20 + 0.80 * t).child(artwork_box_with_tier(
+                                        el.opacity(0.20 + 0.80 * t).child(artwork_box_pulsing(
                                             art_path_anim.as_ref(),
                                             &art_title_anim,
                                             cur_sz,
                                             cur_r,
                                             art_use_large,
+                                            ambient_rgb,
+                                            beat * t,
                                             &art_palette_anim,
                                         ))
                                     },
@@ -477,19 +536,47 @@ pub fn render_now_playing_view(
                                 ),
                         ),
                 )
-                // Pied mobile / rétracté (flex_shrink_0 : jamais chevauché par le bouton Play)
+                // Pied mobile / rétracté : [+ playlist] — [∧ File] — [♥ favori] sur la même ligne
                 .when(!show_side_queue, |d| {
                     d.child(
                         div()
                             .w_full()
                             .flex_shrink_0()
                             .flex()
+                            .items_center()
                             .justify_center()
+                            .gap(px(12.0))
+                            .when_some(current_id, |d, tid| {
+                                d.child(
+                                    div()
+                                        .id("np-mob-add-playlist")
+                                        .size(px(38.0))
+                                        .rounded(px(Radii::PILL))
+                                        .bg(palette.surface_elevated)
+                                        .border_1()
+                                        .border_color(palette.border_strong)
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .cursor_pointer()
+                                        .hover(move |s| s.border_color(border_hover))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.open_add_to_playlist_modal(tid);
+                                            cx.notify();
+                                        }))
+                                        .child(icon_svg(
+                                            "icons/plus.svg",
+                                            16.5,
+                                            palette.text_primary,
+                                        )),
+                                )
+                            })
                             .child(
                                 div()
                                     .id("np-open-queue-sheet")
-                                    .h(px(36.0))
-                                    .px(px(16.0))
+                                    .h(px(38.0))
+                                    .px(px(18.0))
                                     .rounded(px(Radii::PILL))
                                     .bg(palette.surface_elevated)
                                     .border_1()
@@ -522,55 +609,140 @@ pub fn render_now_playing_view(
                                             .text_color(palette.text_muted)
                                             .child(format!("· {total_queue_len}")),
                                     ),
-                            ),
+                            )
+                            .when_some(current_id, |d, tid| {
+                                d.child(
+                                    div()
+                                        .id("np-mob-fav")
+                                        .size(px(38.0))
+                                        .rounded(px(Radii::PILL))
+                                        .bg(palette.surface_elevated)
+                                        .border_1()
+                                        .border_color(palette.border_strong)
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.toggle_favorite(tid);
+                                            cx.notify();
+                                        }))
+                                        .child(icon_svg(
+                                            if is_fav {
+                                                "icons/heart-filled.svg"
+                                            } else {
+                                                "icons/heart.svg"
+                                            },
+                                            17.5,
+                                            if is_fav {
+                                                palette.heart
+                                            } else {
+                                                palette.text_primary
+                                            },
+                                        )),
+                                )
+                            }),
                     )
                 }),
         )
-        // Panneau droit File d'attente virtualisé + recherche fond blanc + indicateur roulant (Desktop)
+        // Poignée de redimensionnement libre + Panneau flottant circulaire File d'attente (Desktop)
         .when(show_side_queue, |d| {
             d.child(
                 div()
-                    .relative()
-                    .w(px(340.0))
+                    .id("np-queue-resize-handle")
+                    .w(px(14.0))
                     .h_full()
                     .flex_shrink_0()
-                    .rounded_br(px(bottom_rounding))
-                    .bg(palette.sidebar_bg)
-                    .border_l_1()
-                    .border_color(palette.border)
-                    .p(px(18.0))
+                    .cursor(CursorStyle::ResizeLeftRight)
                     .flex()
-                    .flex_col()
-                    .gap(px(12.0))
+                    .items_center()
+                    .justify_center()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.queue_resizing = true;
+                            cx.notify();
+                        }),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.reset_queue_panel_width();
+                            cx.notify();
+                        }),
+                    )
                     .child(
                         div()
+                            .w(px(if queue_resizing { 4.0 } else { 3.0 }))
+                            .h(px(48.0))
+                            .rounded(px(Radii::PILL))
+                            .bg(if queue_resizing {
+                                accent_color
+                            } else {
+                                border_strong
+                            }),
+                    ),
+            )
+            .child(
+                div()
+                    .relative()
+                    .w(px(queue_w))
+                    .h_full()
+                    .flex_shrink_0()
+                    .py(px(10.0))
+                    .pr(px(10.0))
+                    .child(
+                        div()
+                            .size_full()
+                            .rounded(px(18.0))
+                            .bg(palette.surface_elevated)
+                            .border_1()
+                            .border_color(palette.border_strong)
+                            .when(!palette.no_shadows, |card| {
+                                card.shadow(vec![BoxShadow {
+                                    color: palette.shadow_color,
+                                    offset: point(px(0.0), px(8.0)),
+                                    blur_radius: px(24.0),
+                                    spread_radius: px(0.0),
+                                }])
+                            })
+                            .p(px(18.0))
                             .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(8.0))
+                            .flex_col()
+                            .gap(px(12.0))
                             .child(
                                 div()
-                                    .text_size(px(16.0))
-                                    .font_weight(gpui::FontWeight::BOLD)
-                                    .text_color(palette.text_primary)
-                                    .child("File d'attente"),
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap(px(8.0))
+                                    .child(
+                                        div()
+                                            .text_size(px(16.0))
+                                            .font_weight(gpui::FontWeight::BOLD)
+                                            .text_color(palette.text_primary)
+                                            .child("File d'attente"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(12.0))
+                                            .text_color(palette.text_muted)
+                                            .child(queue_count_label.clone()),
+                                    ),
                             )
-                            .child(
-                                div()
-                                    .text_size(px(12.0))
-                                    .text_color(palette.text_muted)
-                                    .child(queue_count_label.clone()),
-                            ),
-                    )
-                    .child(render_queue_search_field(app, palette, cx))
-                    .child(build_virtualized_queue(
-                        "np-desk-queue-list",
-                        Rc::clone(&filtered_queue),
-                        &app.queue_scroll_handle,
-                        Rc::clone(&app.queue_visible_range),
-                        palette,
-                        cx,
-                    )),
+                            .child(render_queue_search_field(app, palette, cx))
+                            .child(build_virtualized_queue(
+                                "np-desk-queue-list",
+                                Rc::clone(&filtered_queue),
+                                &app.queue_scroll_handle,
+                                Rc::clone(&app.queue_visible_range),
+                                palette,
+                                cx,
+                            )),
+                    ),
             )
         })
         // Bottom Sheet étanche animée de la file d'attente (Mobile / Rétracté)

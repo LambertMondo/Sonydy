@@ -514,6 +514,18 @@ pub fn render_settings_view(
                         ))
                         .child(setting_row(
                             false,
+                            "Rebond rythmique de la pochette",
+                            "Fait pulser la pochette et son halo ambiant au rythme de la musique",
+                            toggle_switch("opt-beat-pulse", s.beat_pulse, palette)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.toggle_beat_pulse();
+                                    cx.notify();
+                                }))
+                                .into_any_element(),
+                        ))
+                        .child(setting_row(
+                            false,
                             "Densité des listes",
                             "Choisissez entre une lecture aérée ou compacte",
                             div()

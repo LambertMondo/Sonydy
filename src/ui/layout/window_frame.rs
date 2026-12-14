@@ -222,7 +222,7 @@ pub fn render_titlebar(
         .px(px(12.0))
         .rounded_t(px(top_rounding))
         .bg(titlebar_bg)
-        .when(!app.now_playing_open, |d| {
+        .when(!app.now_playing_open && layout == LayoutMode::Mobile, |d| {
             d.border_b_1().border_color(palette.border)
         })
         .flex()
