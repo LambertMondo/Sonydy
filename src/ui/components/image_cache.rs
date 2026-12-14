@@ -6,12 +6,15 @@ use gpui::{
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const MAX_INFLIGHT_LOADS: usize = 2;
 /// Limite de la file d'attente de décodage : lors d'un scroll rapide sur 579 albums,
-/// on abandonne les anciennes requêtes déjà sorties de l'écran au lieu de les décoder inutilement.
-const MAX_PENDING_LOADS: usize = 14;
+/// on abandonne les anciennes requêtes déjà sorties de l'écran sans annuler celles visibles.
+const MAX_PENDING_LOADS: usize = 32;
+/// Fenêtre anti-thrash : aucune image affichée depuis moins de 2,5 s ne peut être évincée,
+/// ce qui garantit 0 clignotement et 0 boucle de rechargement sur Accueil / Albums / flou.
+const MIN_EVICT_AGE: Duration = Duration::from_millis(2500);
 
 enum EntryState {
     Queued,
@@ -22,6 +25,7 @@ enum EntryState {
 struct LruEntry {
     state: EntryState,
     last_used: u64,
+    last_used_at: Instant,
 }
 
 /// Cache d'images GPU/RAM borné (stratégie LRU + micro-batching 2-en-vol + libération différée) :
@@ -157,12 +161,14 @@ impl LruImageCache {
     ) {
         self.inflight = self.inflight.saturating_sub(1);
         let tick = self.next_tick();
+        let now = Instant::now();
         if self.entries.contains_key(&key) {
             self.entries.insert(
                 key,
                 LruEntry {
                     state: EntryState::Loaded(result),
                     last_used: tick,
+                    last_used_at: now,
                 },
             );
         } else if let Ok(image) = result {
@@ -173,12 +179,15 @@ impl LruImageCache {
     }
 
     fn evict_overflow(&mut self, protect_key: Option<u64>, window: &mut Window, cx: &mut App) {
+        let now = Instant::now();
         while self.entries.len() > self.max_entries {
             let victim = self
                 .entries
                 .iter()
                 .filter(|(k, e)| {
-                    Some(**k) != protect_key && matches!(e.state, EntryState::Loaded(_))
+                    Some(**k) != protect_key
+                        && matches!(e.state, EntryState::Loaded(_))
+                        && now.saturating_duration_since(e.last_used_at) >= MIN_EVICT_AGE
                 })
                 .min_by_key(|(_, e)| e.last_used)
                 .map(|(k, _)| *k);
@@ -230,9 +239,11 @@ impl ImageCache for LruImageCache {
     ) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
         let key = hash(resource);
         let tick = self.next_tick();
+        let now = Instant::now();
 
         if let Some(entry) = self.entries.get_mut(&key) {
             entry.last_used = tick;
+            entry.last_used_at = now;
             return match &entry.state {
                 EntryState::Queued | EntryState::Loading => None,
                 EntryState::Loaded(res) => Some(res.clone()),
@@ -244,6 +255,7 @@ impl ImageCache for LruImageCache {
             LruEntry {
                 state: EntryState::Queued,
                 last_used: tick,
+                last_used_at: now,
             },
         );
         let view_entity = window.current_view();

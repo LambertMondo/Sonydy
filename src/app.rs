@@ -12,8 +12,8 @@ use crate::theme::ThemePalette;
 use crate::ui::components::image_cache::LruImageCache;
 use crate::ui::layout::render_shell;
 use gpui::{
-    prelude::*, px, size, Context, Entity, FocusHandle, Focusable, KeyDownEvent, Render,
-    UniformListScrollHandle, Window,
+    prelude::*, px, size, Context, Entity, FocusHandle, Focusable, KeyDownEvent, ListAlignment,
+    ListState, Render, UniformListScrollHandle, Window,
 };
 use rand::Rng;
 use std::cell::Cell;
@@ -138,6 +138,10 @@ pub struct SonydyApp {
     pub queue_scroll_handle: UniformListScrollHandle,
     /// Tranche réellement visible `(start, end)` dans la file virtualisée (mise à jour au rendu)
     pub queue_visible_range: Rc<Cell<(usize, usize)>>,
+    /// Liste virtualisée à hauteur variable de l'Accueil (en-tête scrollable + pistes)
+    pub home_list_state: ListState,
+    /// Signature `(nb_items, onglet, tri, layout)` pour ne réinitialiser `home_list_state` qu'au besoin
+    pub home_list_sig: Cell<(usize, u8, u8, u8)>,
 
     // Animation epochs (pilotent `gpui::AnimationExt` à 60 FPS uniquement pendant les transitions)
     pub page_anim_epoch: usize,
@@ -188,7 +192,7 @@ impl SonydyApp {
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window);
 
-        let image_cache = LruImageCache::new(22, cx);
+        let image_cache = LruImageCache::new(56, cx);
         db.shrink_memory();
 
         let mut app = Self {
@@ -226,6 +230,8 @@ impl SonydyApp {
             mobile_search_open: false,
             queue_scroll_handle: UniformListScrollHandle::new(),
             queue_visible_range: Rc::new(Cell::new((0, 0))),
+            home_list_state: ListState::new(0, ListAlignment::Top, px(220.0)),
+            home_list_sig: Cell::new((0, 255, 255, 255)),
             page_anim_epoch: 0,
             sidebar_anim_epoch: 0,
             np_anim_epoch: 0,
