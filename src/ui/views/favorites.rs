@@ -3,8 +3,11 @@ use crate::models::track::format_total_minutes;
 use crate::theme::{PageFamily, ThemePalette};
 use crate::ui::components::button::{icon_svg, primary_button, tinted_button};
 use crate::ui::components::glass_panel::{family_badge, glass_card};
-use crate::ui::components::track_row::{render_virtualized_track_list, TrackRowOptions};
+use crate::ui::components::track_row::{
+    render_track_list, render_virtualized_track_list, TrackRowOptions,
+};
 use crate::ui::layout::LayoutMode;
+use crate::ui::views::home::VIRTUALIZE_THRESHOLD;
 use gpui::{div, prelude::*, px, Context, IntoElement};
 use std::rc::Rc;
 
@@ -17,6 +20,7 @@ pub fn render_favorites_view(
     let scale = app.font_scale();
     let is_mobile = layout == LayoutMode::Mobile;
     let fav_ids = Rc::new(app.favorite_track_ids());
+    let is_virtualized = fav_ids.len() > VIRTUALIZE_THRESHOLD;
     let total_secs: f64 = fav_ids
         .iter()
         .filter_map(|&id| app.track_by_id(id))
@@ -27,8 +31,7 @@ pub fn render_favorites_view(
     let queue_shuffle = Rc::clone(&fav_ids);
 
     div()
-        .flex_1()
-        .min_h_0()
+        .when(is_virtualized, |d| d.flex_1().min_h_0())
         .w_full()
         .flex()
         .flex_col()
@@ -133,10 +136,28 @@ pub fn render_favorites_view(
                         ),
                 )
                 .into_any_element()
-        } else {
+        } else if is_virtualized {
             render_virtualized_track_list(
                 "favorites-virtual-list",
                 Rc::clone(&fav_ids),
+                TrackRowOptions {
+                    show_rank: false,
+                    playlist_id: None,
+                    context_queue: fav_ids,
+                },
+                layout,
+                palette,
+                cx,
+            )
+            .into_any_element()
+        } else {
+            let fav_tracks: Vec<_> = fav_ids
+                .iter()
+                .filter_map(|&id| app.track_by_id(id).cloned())
+                .collect();
+            render_track_list(
+                app,
+                &fav_tracks,
                 TrackRowOptions {
                     show_rank: false,
                     playlist_id: None,

@@ -12,16 +12,22 @@ use std::rc::Rc;
 pub fn render_playlists_view(
     app: &SonydyApp,
     layout: LayoutMode,
+    content_width_px: f32,
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
     let scale = app.font_scale();
     let is_mobile = layout == LayoutMode::Mobile;
+    let avail_w = content_width_px.min(1020.0).max(280.0);
+    let gap = if is_mobile { 12.0 } else { 16.0 };
+    let min_card_w = if is_mobile { 154.0 } else { 205.0 };
+    let cols = (((avail_w + gap) / (min_card_w + gap)).floor() as usize).clamp(2, 4);
+    let card_w = ((avail_w - gap * (cols as f32 - 1.0)) / cols as f32)
+        .floor()
+        .max(140.0);
+    let tile = ((card_w - 26.0 - 4.0) / 2.0).floor().max(52.0);
 
-    let mut grid = div()
-        .flex()
-        .flex_wrap()
-        .gap(px(if is_mobile { 12.0 } else { 16.0 }));
+    let mut grid = div().flex().flex_wrap().gap(px(gap));
 
     for pl in &app.playlists {
         let pl_id = pl.id;
@@ -45,7 +51,6 @@ pub fn render_playlists_view(
             covers.push((None, format!("{}-{}", pl.name, idx)));
         }
 
-        let tile = if is_mobile { 64.0 } else { 104.0 };
         let collage = div()
             .w(px(tile * 2.0 + 4.0))
             .h(px(tile * 2.0 + 4.0))
@@ -71,7 +76,8 @@ pub fn render_playlists_view(
 
         let mut card = div()
             .id(("pl-card", pl_id as usize))
-            .w(px(if is_mobile { 158.0 } else { 240.0 }))
+            .w(px(card_w))
+            .flex_shrink_0()
             .p(px(12.0))
             .rounded(px(Radii::CARD))
             .bg(palette.surface)
@@ -255,7 +261,7 @@ pub fn render_playlist_detail_view(
     let scale = app.font_scale();
     let is_mobile = layout == LayoutMode::Mobile;
     let Some(pl) = app.playlists.iter().find(|p| p.id == playlist_id).cloned() else {
-        return render_playlists_view(app, layout, palette, cx).into_any_element();
+        return render_playlists_view(app, layout, 960.0, palette, cx).into_any_element();
     };
 
     let tracks: Vec<_> = pl

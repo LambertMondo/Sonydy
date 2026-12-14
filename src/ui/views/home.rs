@@ -1,21 +1,28 @@
 use crate::app::{HomeTab, SonydyApp};
 use crate::audio::SUPPORTED_FORMAT_BADGES;
 use crate::models::track::format_total_minutes;
+use crate::models::AllTracksSort;
 use crate::theme::{Radii, ThemePalette};
 use crate::ui::components::album_card::render_album_card;
 use crate::ui::components::button::{
-    glass_button, primary_button, sonydy_brand_mark, tinted_button,
+    glass_button, icon_svg, primary_button, sonydy_brand_mark, tinted_button,
 };
 use crate::ui::components::glass_panel::{format_badge, glass_card};
-use crate::ui::components::track_row::{render_virtualized_track_list, TrackRowOptions};
+use crate::ui::components::track_row::{
+    render_track_list, render_virtualized_track_list, TrackRowOptions,
+};
 use crate::ui::layout::LayoutMode;
 use gpui::{div, prelude::*, px, Context, IntoElement};
 use std::rc::Rc;
 
+/// Seuil au-delà duquel une liste de pistes bascule en `uniform_list` virtualisée pleine hauteur.
+/// En dessous, la carte enveloppe exactement la hauteur des morceaux sans vide inutile.
+pub const VIRTUALIZE_THRESHOLD: usize = 100;
+
 /// Vue Accueil épurée :
 /// - En-tête compact sur une ligne (titre + bouton Aléatoire aligné à droite)
-/// - Switch à 2 onglets : « Tous les morceaux » | « Plus écoutés »
-/// - Liste complète virtualisée (`uniform_list`) sans carte Spotlight redondante.
+/// - Switch à 2 onglets : « Tous les morceaux » (tri A–Z ou Durée) | « Plus écoutés » (play_count > 0)
+/// - Liste virtualisée au-delà de 100 pistes, carte ajustée au contenu exact sinon.
 pub fn render_home_view(
     app: &SonydyApp,
     layout: LayoutMode,
@@ -31,6 +38,7 @@ pub fn render_home_view(
 
     let total_plays: u64 = app.tracks.iter().map(|t| t.play_count).sum();
     let is_most_played = app.home_tab == HomeTab::MostPlayed;
+    let played_count = app.most_played_ids.len();
 
     let active_ids = Rc::new(if is_most_played {
         app.most_played_ids.clone()
@@ -38,17 +46,19 @@ pub fn render_home_view(
         app.all_track_ids.clone()
     });
     let shuffle_ctx = Rc::clone(&active_ids);
+    let is_virtualized = active_ids.len() > VIRTUALIZE_THRESHOLD;
 
     let title = if is_most_played {
         "Plus écoutés"
     } else {
         "Tous les morceaux"
     };
-    let subtitle = if is_most_played && total_plays > 0 {
-        format!(
-            "{total_plays} écoutes · {} titres classés",
-            app.tracks.len()
-        )
+    let subtitle = if is_most_played {
+        if played_count == 0 {
+            "Aucune écoute enregistrée pour l'instant".to_string()
+        } else {
+            format!("{total_plays} écoutes · {played_count} titres écoutés")
+        }
     } else {
         format!("{} titres dans votre bibliothèque", app.tracks.len())
     };
@@ -98,9 +108,130 @@ pub fn render_home_view(
             )
     };
 
+    let current_sort = app.settings.all_tracks_sort;
+    let sort_chip = |id: &'static str,
+                     label: &'static str,
+                     active: bool,
+                     next_sort: AllTracksSort,
+                     cx: &mut Context<SonydyApp>| {
+        let hover_bg = palette.surface_hover;
+        div()
+            .id(id)
+            .h(px(34.0))
+            .px(px(11.0))
+            .rounded(px(Radii::CONTROL))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .when(active, |d| {
+                d.bg(palette.surface)
+                    .border_1()
+                    .border_color(palette.border_strong)
+            })
+            .when(!active, |d| d.hover(move |s| s.bg(hover_bg)))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.set_all_tracks_sort(next_sort);
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .text_size(px(12.4 * scale))
+                    .font_weight(if active {
+                        gpui::FontWeight::SEMIBOLD
+                    } else {
+                        gpui::FontWeight::MEDIUM
+                    })
+                    .text_color(if active {
+                        palette.accent
+                    } else {
+                        palette.text_secondary
+                    })
+                    .child(label),
+            )
+    };
+
+    let next_alpha_sort = if current_sort == AllTracksSort::AlphaAsc {
+        AllTracksSort::AlphaDesc
+    } else {
+        AllTracksSort::AlphaAsc
+    };
+    let next_duration_sort = if current_sort == AllTracksSort::DurationDesc {
+        AllTracksSort::DurationAsc
+    } else {
+        AllTracksSort::DurationDesc
+    };
+
+    let list_body = if is_most_played && active_ids.is_empty() {
+        glass_card(palette)
+            .p(px(36.0))
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(10.0))
+            .child(icon_svg("icons/headphones.svg", 32.0, palette.text_muted))
+            .child(
+                div()
+                    .text_size(px(15.0 * scale))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(palette.text_primary)
+                    .child("Aucun morceau écouté pour l'instant"),
+            )
+            .child(
+                div()
+                    .text_size(px(13.0))
+                    .text_color(palette.text_secondary)
+                    .child("Lancez un morceau : vos titres les plus écoutés apparaîtront ici."),
+            )
+            .into_any_element()
+    } else if is_virtualized {
+        render_virtualized_track_list(
+            if is_most_played {
+                "home-most-played-list"
+            } else {
+                "home-all-tracks-list"
+            },
+            Rc::clone(&active_ids),
+            TrackRowOptions {
+                show_rank: is_most_played,
+                playlist_id: None,
+                context_queue: active_ids,
+            },
+            layout,
+            palette,
+            cx,
+        )
+        .into_any_element()
+    } else {
+        let tracks: Vec<_> = active_ids
+            .iter()
+            .filter_map(|&id| app.track_by_id(id).cloned())
+            .collect();
+        render_track_list(
+            app,
+            &tracks,
+            TrackRowOptions {
+                show_rank: is_most_played,
+                playlist_id: None,
+                context_queue: active_ids,
+            },
+            layout,
+            palette,
+            cx,
+        )
+        .into_any_element()
+    };
+
+    let most_played_label = if played_count > 0 {
+        format!("Plus écoutés ({played_count})")
+    } else {
+        "Plus écoutés".to_string()
+    };
+
     div()
-        .flex_1()
-        .min_h_0()
+        .when(is_virtualized, |d| d.flex_1().min_h_0())
         .w_full()
         .flex()
         .flex_col()
@@ -150,51 +281,71 @@ pub fn render_home_view(
                     })),
                 ),
         )
-        // Switch 2 onglets : Tous les morceaux | Plus écoutés
+        // Barre onglets (Tous les morceaux | Plus écoutés) + sélecteur de tri (A–Z / Durée)
         .child(
             div()
                 .w_full()
-                .max_w(px(400.0))
-                .p(px(3.0))
-                .rounded(px(Radii::CARD))
-                .bg(palette.surface_subtle)
-                .border_1()
-                .border_color(palette.border)
                 .flex()
+                .flex_wrap()
                 .items_center()
-                .gap(px(3.0))
-                .child(tab_btn(
-                    "home-tab-all",
-                    format!("Tous les morceaux ({})", app.tracks.len()),
-                    !is_most_played,
-                    HomeTab::AllTracks,
-                    cx,
-                ))
-                .child(tab_btn(
-                    "home-tab-top",
-                    "Plus écoutés".to_string(),
-                    is_most_played,
-                    HomeTab::MostPlayed,
-                    cx,
-                )),
+                .justify_between()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .w(px(if is_mobile { 320.0 } else { 370.0 }))
+                        .max_w_full()
+                        .p(px(3.0))
+                        .rounded(px(Radii::CARD))
+                        .bg(palette.surface_subtle)
+                        .border_1()
+                        .border_color(palette.border)
+                        .flex()
+                        .items_center()
+                        .gap(px(3.0))
+                        .child(tab_btn(
+                            "home-tab-all",
+                            format!("Tous les morceaux ({})", app.tracks.len()),
+                            !is_most_played,
+                            HomeTab::AllTracks,
+                            cx,
+                        ))
+                        .child(tab_btn(
+                            "home-tab-top",
+                            most_played_label,
+                            is_most_played,
+                            HomeTab::MostPlayed,
+                            cx,
+                        )),
+                )
+                .when(!is_most_played, |d| {
+                    d.child(
+                        div()
+                            .p(px(3.0))
+                            .rounded(px(Radii::CARD))
+                            .bg(palette.surface_subtle)
+                            .border_1()
+                            .border_color(palette.border)
+                            .flex()
+                            .items_center()
+                            .gap(px(3.0))
+                            .child(sort_chip(
+                                "home-sort-alpha",
+                                current_sort.alpha_label(),
+                                current_sort.is_alpha(),
+                                next_alpha_sort,
+                                cx,
+                            ))
+                            .child(sort_chip(
+                                "home-sort-duration",
+                                current_sort.duration_label(),
+                                current_sort.is_duration(),
+                                next_duration_sort,
+                                cx,
+                            )),
+                    )
+                }),
         )
-        // Liste complète virtualisée
-        .child(render_virtualized_track_list(
-            if is_most_played {
-                "home-most-played-list"
-            } else {
-                "home-all-tracks-list"
-            },
-            Rc::clone(&active_ids),
-            TrackRowOptions {
-                show_rank: is_most_played,
-                playlist_id: None,
-                context_queue: active_ids,
-            },
-            layout,
-            palette,
-            cx,
-        ))
+        .child(list_body)
         .into_any_element()
 }
 
@@ -273,6 +424,7 @@ fn render_empty_onboarding(
 pub fn render_search_view(
     app: &SonydyApp,
     layout: LayoutMode,
+    content_width_px: f32,
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
@@ -293,27 +445,66 @@ pub fn render_search_view(
         }
     }
 
+    let avail_w = content_width_px.min(1020.0).max(280.0);
+    let gap = if is_mobile { 12.0 } else { 16.0 };
+    let min_card_w = if is_mobile { 148.0 } else { 168.0 };
+    let cols = (((avail_w + gap) / (min_card_w + gap)).floor() as usize).clamp(2, 5);
+    let card_w = ((avail_w - gap * (cols as f32 - 1.0)) / cols as f32)
+        .floor()
+        .max(120.0);
+
     let matched_albums: Vec<_> = app
         .albums
         .iter()
         .filter(|a| a.title.to_lowercase().contains(&q) || a.artist.to_lowercase().contains(&q))
-        .take(if is_mobile { 2 } else { 5 })
+        .take(cols)
         .cloned()
         .collect();
 
+    let is_virtualized = matched_ids.len() > VIRTUALIZE_THRESHOLD;
     let queue = Rc::new(matched_ids);
 
-    let mut albums_grid = div()
-        .flex()
-        .flex_wrap()
-        .gap(px(if is_mobile { 12.0 } else { 16.0 }));
+    let mut albums_grid = div().flex().flex_wrap().gap(px(gap));
     for (idx, alb) in matched_albums.iter().enumerate() {
-        albums_grid = albums_grid.child(render_album_card(alb, idx, layout, palette, scale, cx));
+        albums_grid = albums_grid.child(render_album_card(alb, idx, card_w, palette, scale, cx));
     }
 
+    let tracks_body = if is_virtualized {
+        render_virtualized_track_list(
+            "search-virtual-list",
+            Rc::clone(&queue),
+            TrackRowOptions {
+                show_rank: false,
+                playlist_id: None,
+                context_queue: queue,
+            },
+            layout,
+            palette,
+            cx,
+        )
+        .into_any_element()
+    } else {
+        let matched_tracks: Vec<_> = queue
+            .iter()
+            .filter_map(|&id| app.track_by_id(id).cloned())
+            .collect();
+        render_track_list(
+            app,
+            &matched_tracks,
+            TrackRowOptions {
+                show_rank: false,
+                playlist_id: None,
+                context_queue: queue,
+            },
+            layout,
+            palette,
+            cx,
+        )
+        .into_any_element()
+    };
+
     div()
-        .flex_1()
-        .min_h_0()
+        .when(is_virtualized, |d| d.flex_1().min_h_0())
         .w_full()
         .flex()
         .flex_col()
@@ -336,7 +527,15 @@ pub fn render_search_view(
                         .text_color(palette.text_secondary)
                         .child(format!(
                             "{} morceaux ({}) · {} albums",
-                            queue.len(),
+                            app.tracks
+                                .iter()
+                                .filter(|t| {
+                                    t.title.to_lowercase().contains(&q)
+                                        || t.artist.to_lowercase().contains(&q)
+                                        || t.album.to_lowercase().contains(&q)
+                                        || t.format.to_lowercase().contains(&q)
+                                })
+                                .count(),
                             format_total_minutes(total_secs),
                             matched_albums.len()
                         )),
@@ -360,8 +559,7 @@ pub fn render_search_view(
         })
         .child(
             div()
-                .flex_1()
-                .min_h_0()
+                .when(is_virtualized, |d| d.flex_1().min_h_0())
                 .w_full()
                 .flex()
                 .flex_col()
@@ -373,17 +571,6 @@ pub fn render_search_view(
                         .text_color(palette.text_primary)
                         .child("Morceaux"),
                 )
-                .child(render_virtualized_track_list(
-                    "search-virtual-list",
-                    Rc::clone(&queue),
-                    TrackRowOptions {
-                        show_rank: false,
-                        playlist_id: None,
-                        context_queue: queue,
-                    },
-                    layout,
-                    palette,
-                    cx,
-                )),
+                .child(tracks_body),
         )
 }

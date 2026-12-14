@@ -3,13 +3,12 @@ use crate::models::Album;
 use crate::theme::{Radii, ThemePalette};
 use crate::ui::components::artwork::artwork_box;
 use crate::ui::components::button::icon_svg;
-use crate::ui::layout::LayoutMode;
 use gpui::{div, point, prelude::*, px, BoxShadow, Context, IntoElement};
 
 pub fn render_album_card(
     album: &Album,
     index: usize,
-    layout: LayoutMode,
+    card_w: f32,
     palette: &ThemePalette,
     scale: f32,
     cx: &mut Context<SonydyApp>,
@@ -25,22 +24,21 @@ pub fn render_album_card(
     let accent = palette.accent;
     let accent_contrast = palette.accent_contrast;
 
-    let (card_w, art_sz) = match layout {
-        LayoutMode::Mobile => (156.0, 134.0),
-        _ => (184.0, 160.0),
-    };
+    let card_pad = if card_w < 170.0 { 9.0 } else { 11.0 };
+    let art_sz = (card_w - card_pad * 2.0 - 2.0).max(96.0);
 
     let mut card = div()
         .id(("album-card", index))
         .w(px(card_w))
-        .p(px(11.0))
+        .flex_shrink_0()
+        .p(px(card_pad))
         .rounded(px(Radii::CARD))
         .bg(palette.surface)
         .border_1()
         .border_color(palette.border)
         .flex()
         .flex_col()
-        .gap(px(10.0))
+        .gap(px(9.0))
         .cursor_pointer()
         .hover(move |s| s.border_color(hover_border))
         .on_click(cx.listener(move |this, _, _, cx| {

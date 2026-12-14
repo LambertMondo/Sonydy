@@ -1,4 +1,4 @@
-use crate::app::{ActiveInput, ActiveView, SonydyApp};
+use crate::app::{ActiveInput, ActiveView, HomeTab, SonydyApp};
 use crate::assets::BRAND_FONT_FAMILY;
 use crate::theme::Radii;
 use crate::ui::components::artwork::blurred_backdrop_layer;
@@ -9,9 +9,11 @@ use crate::ui::layout::sidebar::{
     render_mobile_bottom_nav, render_search_field, render_sidebar,
 };
 use crate::ui::layout::window_frame::{
-    inner_window_rounding, render_titlebar, wrap_in_window_frame, LayoutMode,
+    effective_window_rounding, inner_window_rounding, render_titlebar, wrap_in_window_frame,
+    LayoutMode,
 };
 use crate::ui::views;
+use crate::ui::views::home::VIRTUALIZE_THRESHOLD;
 use gpui::{div, prelude::*, px, Context, IntoElement, Window};
 
 pub fn render_shell(
@@ -20,16 +22,24 @@ pub fn render_shell(
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
     let palette = app.palette();
-    let viewport_w = f32::from(window.viewport_size().width);
-    let layout = LayoutMode::from_width(window.viewport_size().width);
+    let vp = window.viewport_size();
+    let viewport_w = f32::from(vp.width);
+    let viewport_h = f32::from(vp.height);
+    let layout = LayoutMode::from_width(vp.width);
+    let eff_rounding = effective_window_rounding(window);
     let inner_r = inner_window_rounding(window);
+    let csd_inset = if eff_rounding > 0.0 { 28.0 } else { 0.0 };
     let modal_layer = render_modals(app, layout, inner_r, &palette, cx);
     let toast_msg = app.toast.as_ref().map(|(m, _)| m.clone());
 
     let content_body = if app.now_playing_open {
         // Vue En cours de lecture EXCLUSIVE : fond 100 % opaque flouté sur la pochette active
-        views::now_playing::render_now_playing_view(app, layout, inner_r, &palette, cx)
-            .into_any_element()
+        let stage_w = (viewport_w - csd_inset).max(320.0);
+        let stage_h = (viewport_h - csd_inset - 40.0).max(360.0);
+        views::now_playing::render_now_playing_view(
+            app, layout, stage_w, stage_h, inner_r, &palette, cx,
+        )
+        .into_any_element()
     } else {
         let is_mobile = layout == LayoutMode::Mobile;
         let is_collapsed_rail =
@@ -46,14 +56,42 @@ pub fn render_shell(
         } else {
             240.0
         };
-        let content_width_px = (viewport_w - 28.0 - sidebar_w - pad_x * 2.0).max(320.0);
+        let pane_width_px = (viewport_w - csd_inset - sidebar_w).max(320.0);
+        let content_width_px = (pane_width_px - pad_x * 2.0).max(280.0);
 
-        let is_virtualized_view = !app.search_query.trim().is_empty()
-            || (app.active_view == ActiveView::Home && !app.tracks.is_empty())
-            || matches!(app.active_view, ActiveView::Albums | ActiveView::Favorites);
+        let is_virtualized_view = if !app.search_query.trim().is_empty() {
+            let q = app.search_query.trim().to_lowercase();
+            let count = app
+                .tracks
+                .iter()
+                .filter(|t| {
+                    t.title.to_lowercase().contains(&q)
+                        || t.artist.to_lowercase().contains(&q)
+                        || t.album.to_lowercase().contains(&q)
+                        || t.format.to_lowercase().contains(&q)
+                })
+                .count();
+            count > VIRTUALIZE_THRESHOLD
+        } else {
+            match app.active_view {
+                ActiveView::Home => {
+                    let active_len = match app.home_tab {
+                        HomeTab::AllTracks => app.all_track_ids.len(),
+                        HomeTab::MostPlayed => app.most_played_ids.len(),
+                    };
+                    active_len > VIRTUALIZE_THRESHOLD
+                }
+                ActiveView::Albums => !app.albums.is_empty(),
+                ActiveView::Favorites => {
+                    app.tracks.iter().filter(|t| t.is_favorite).count() > VIRTUALIZE_THRESHOLD
+                }
+                _ => false,
+            }
+        };
 
         let active_content = if !app.search_query.trim().is_empty() {
-            views::home::render_search_view(app, layout, &palette, cx).into_any_element()
+            views::home::render_search_view(app, layout, content_width_px, &palette, cx)
+                .into_any_element()
         } else {
             match &app.active_view {
                 ActiveView::Home => {
@@ -76,8 +114,14 @@ pub fn render_shell(
                         .into_any_element()
                 }
                 ActiveView::Playlists => {
-                    views::playlists::render_playlists_view(app, layout, &palette, cx)
-                        .into_any_element()
+                    views::playlists::render_playlists_view(
+                        app,
+                        layout,
+                        content_width_px,
+                        &palette,
+                        cx,
+                    )
+                    .into_any_element()
                 }
                 ActiveView::PlaylistDetail(id) => {
                     views::playlists::render_playlist_detail_view(app, *id, layout, &palette, cx)
@@ -184,7 +228,13 @@ pub fn render_shell(
                                     .right_0()
                                     .flex()
                                     .flex_col()
-                                    .child(render_player_bar(app, layout, &palette, cx))
+                                    .child(render_player_bar(
+                                        app,
+                                        layout,
+                                        pane_width_px,
+                                        &palette,
+                                        cx,
+                                    ))
                                     .when(is_mobile, |d| {
                                         d.child(render_mobile_bottom_nav(app, &palette, cx))
                                     }),

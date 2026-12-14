@@ -7,25 +7,96 @@ use crate::ui::components::button::{glass_button, icon_button, icon_svg, play_ci
 use crate::ui::components::glass_panel::format_badge;
 use crate::ui::components::slider::interactive_slider;
 use crate::ui::layout::LayoutMode;
-use gpui::{div, prelude::*, px, relative, uniform_list, Context, IntoElement};
+use gpui::{
+    canvas, div, fill, point, prelude::*, px, relative, size, uniform_list, Bounds, Context,
+    IntoElement, MouseButton, UniformListScrollHandle,
+};
+use std::cell::Cell;
 use std::rc::Rc;
 
+/// Métriques instantanées de positionnement dans la file virtualisée.
+struct QueueScrollInfo {
+    first_1based: usize,
+    last_1based: usize,
+    scroll_ratio: f32,
+    thumb_frac: f32,
+    scrollable: bool,
+    max_scroll: f32,
+}
+
+fn read_queue_scroll_info(handle: &UniformListScrollHandle, total: usize) -> QueueScrollInfo {
+    if total == 0 {
+        return QueueScrollInfo {
+            first_1based: 0,
+            last_1based: 0,
+            scroll_ratio: 0.0,
+            thumb_frac: 1.0,
+            scrollable: false,
+            max_scroll: 0.0,
+        };
+    }
+
+    let state = handle.0.borrow();
+    let scrolled = (-f32::from(state.base_handle.offset().y)).max(0.0);
+    let max_scroll = f32::from(state.base_handle.max_offset().height).max(0.0);
+    let viewport_h = f32::from(state.base_handle.bounds().size.height);
+    let item_h = state
+        .last_item_size
+        .map(|s| f32::from(s.item.height))
+        .unwrap_or(60.0)
+        .max(1.0);
+
+    let visible_slots = if viewport_h > 10.0 {
+        (viewport_h / item_h).ceil() as usize
+    } else {
+        10
+    }
+    .max(1);
+
+    let first_idx = ((scrolled / item_h).floor() as usize).min(total.saturating_sub(1));
+    let last_1based = (first_idx + visible_slots).min(total).max(first_idx + 1);
+    let scrollable = max_scroll > 2.0 || total > visible_slots;
+    let scroll_ratio = if max_scroll > 1.0 {
+        (scrolled / max_scroll).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let thumb_frac = if viewport_h > 10.0 && max_scroll > 1.0 {
+        (viewport_h / (viewport_h + max_scroll)).clamp(0.08, 1.0)
+    } else if total > visible_slots {
+        (visible_slots as f32 / total as f32).clamp(0.08, 1.0)
+    } else {
+        1.0
+    };
+
+    QueueScrollInfo {
+        first_1based: first_idx + 1,
+        last_1based,
+        scroll_ratio,
+        thumb_frac,
+        scrollable,
+        max_scroll,
+    }
+}
+
 /// Vue immersive En cours de lecture (exclusive, fond 100 % opaque flouté sur la pochette) :
-/// - En-tête : `Bibliothèque` à gauche, `+` (ajouter à une playlist) et `♥` (favori à fond
-///   stable sans flash transparent au survol) à droite sur la même ligne.
-/// - Pochette pure 1:1 aux coins arrondis (`24 px`), sans bouton superposé.
+/// - En-tête : `Bibliothèque` à gauche, `+` (ajouter à une playlist) et `♥` (fond stable) à droite.
+/// - Pochette pure 1:1 redimensionnée dynamiquement selon largeur ET hauteur (zéro chevauchement).
 /// - Contrôles transport centrés symétriquement (`[Aléatoire] [Préc.] [Play] [Suiv.] [Répéter]`).
-/// - En mode rétracté / mobile : bouton discret `∧ File` en bas ouvrant une **bottom sheet**
-///   étanche avec poignée, barre de recherche interne et liste virtualisée de la file active.
+/// - File d'attente numérotée (`1..N`) avec recherche à fond blanc, position en direct (`#12–24 / 992`)
+///   et barre de défilement verticale interactive (panneau droit sur Bureau, bottom sheet sur Mobile/Tablette).
 pub fn render_now_playing_view(
     app: &SonydyApp,
     layout: LayoutMode,
+    stage_w: f32,
+    stage_h: f32,
     bottom_rounding: f32,
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
     let is_mobile = layout == LayoutMode::Mobile;
     let show_side_queue = layout == LayoutMode::Desktop;
+    let show_specs = app.settings.show_format_badges;
 
     let current = app.current_track().cloned();
     let title = current
@@ -34,9 +105,12 @@ pub fn render_now_playing_view(
         .unwrap_or_else(|| "Aucun morceau en lecture".to_string());
     let subtitle = current
         .as_ref()
-        .map(|t| match t.year {
-            Some(y) => format!("{} — {} ({y})", t.artist, t.album),
-            None => format!("{} — {}", t.artist, t.album),
+        .map(|t| {
+            let base = t.display_subtitle(true, " — ");
+            match t.year {
+                Some(y) => format!("{base} ({y})"),
+                None => base,
+            }
         })
         .unwrap_or_else(|| "Choisissez une piste dans votre bibliothèque".to_string());
     let specs = current
@@ -98,15 +172,46 @@ pub fn render_now_playing_view(
         )
     };
     let filtered_len = filtered_queue.len();
+    let scroll_info = read_queue_scroll_info(&app.queue_scroll_handle, filtered_len);
 
-    let art_size = match layout {
+    // Adaptation verticale et horizontale stricte : la pochette rétrécit si la fenêtre est basse
+    // pour empêcher tout chevauchement avec l'en-tête (`Bibliothèque` / `+`) ou le pied (`∧ File`).
+    let tight_v = stage_h < 630.0;
+    let left_stage_w = if show_side_queue {
+        (stage_w - 340.0).max(280.0)
+    } else {
+        stage_w
+    };
+    let overhead_v = (if tight_v { 286.0 } else { 318.0 })
+        + (if show_specs { 30.0 } else { 0.0 })
+        + (if show_side_queue { 0.0 } else { 48.0 });
+    let max_art = match layout {
         LayoutMode::Desktop => 340.0,
-        LayoutMode::Tablet => 290.0,
+        LayoutMode::Tablet => 280.0,
         LayoutMode::Mobile => 240.0,
     };
+    let art_size = (stage_h - overhead_v)
+        .min(left_stage_w - if is_mobile { 44.0 } else { 88.0 })
+        .clamp(108.0, max_art)
+        .floor();
+    let art_radius = if art_size < 160.0 { 16.0 } else { 22.0 };
+    let play_btn_sz = if tight_v { 48.0 } else { 56.0 };
 
     let sheet_open = !show_side_queue && app.now_playing_mobile_queue;
     let border_hover = palette.border_hover;
+
+    let queue_position_badge = if filtered_len == 0 {
+        "0 titre".to_string()
+    } else if scroll_info.scrollable {
+        format!(
+            "#{}-{} / {}",
+            scroll_info.first_1based, scroll_info.last_1based, filtered_len
+        )
+    } else if q_filter.is_empty() {
+        format!("{total_queue_len} titres")
+    } else {
+        format!("{filtered_len} / {total_queue_len}")
+    };
 
     div()
         .id("now-playing-view")
@@ -116,7 +221,7 @@ pub fn render_now_playing_view(
         .w_full()
         .flex()
         .flex_row()
-        // Scène principale : en-tête (Bibliothèque | + & ♥) + pochette pure + contrôles centrés + ∧ File en bas
+        // Scène principale : en-tête fixe + pochette/contrôles ajustés + pied `∧ File` fixe
         .child(
             div()
                 .relative()
@@ -124,15 +229,16 @@ pub fn render_now_playing_view(
                 .min_w_0()
                 .h_full()
                 .px(px(if is_mobile { 18.0 } else { 32.0 }))
-                .pt(px(16.0))
+                .pt(px(if tight_v { 12.0 } else { 16.0 }))
                 .pb(px(if show_side_queue { 18.0 } else { 12.0 }))
                 .flex()
                 .flex_col()
-                .gap(px(14.0))
-                // Barre d'action haute : Bibliothèque à gauche, [+] et [♥] à droite
+                .gap(px(if tight_v { 10.0 } else { 14.0 }))
+                // Barre d'action haute (flex_shrink_0 : jamais recouverte)
                 .child(
                     div()
                         .w_full()
+                        .flex_shrink_0()
                         .flex()
                         .items_center()
                         .justify_between()
@@ -225,16 +331,24 @@ pub fn render_now_playing_view(
                     div()
                         .flex_1()
                         .min_h_0()
+                        .w_full()
+                        .overflow_hidden()
                         .flex()
                         .flex_col()
                         .items_center()
                         .justify_center()
-                        .gap(px(if is_mobile { 15.0 } else { 22.0 }))
+                        .gap(px(if tight_v {
+                            10.0
+                        } else if is_mobile {
+                            15.0
+                        } else {
+                            20.0
+                        }))
                         .child(artwork_box(
                             current.as_ref().and_then(|t| t.artwork_path.as_ref()),
                             &title,
                             art_size,
-                            24.0,
+                            art_radius,
                             palette,
                         ))
                         .child(
@@ -244,12 +358,18 @@ pub fn render_now_playing_view(
                                 .flex()
                                 .flex_col()
                                 .items_center()
-                                .gap(px(5.0))
-                                .child(format_badge(specs, palette))
+                                .gap(px(4.0))
+                                .when(show_specs, |d| d.child(format_badge(specs, palette)))
                                 .child(
                                     div()
                                         .max_w_full()
-                                        .text_size(px(if is_mobile { 20.0 } else { 24.0 }))
+                                        .text_size(px(if tight_v {
+                                            18.5
+                                        } else if is_mobile {
+                                            20.0
+                                        } else {
+                                            24.0
+                                        }))
                                         .font_weight(gpui::FontWeight::EXTRA_BOLD)
                                         .text_color(palette.text_primary)
                                         .truncate()
@@ -258,7 +378,7 @@ pub fn render_now_playing_view(
                                 .child(
                                     div()
                                         .max_w_full()
-                                        .text_size(px(if is_mobile { 13.5 } else { 15.0 }))
+                                        .text_size(px(if is_mobile { 13.2 } else { 15.0 }))
                                         .text_color(palette.text_secondary)
                                         .truncate()
                                         .child(subtitle),
@@ -271,7 +391,7 @@ pub fn render_now_playing_view(
                                 .flex()
                                 .flex_col()
                                 .items_center()
-                                .gap(px(12.0))
+                                .gap(px(if tight_v { 8.0 } else { 12.0 }))
                                 .child(
                                     div()
                                         .w_full()
@@ -323,7 +443,7 @@ pub fn render_now_playing_view(
                                                 "np-shuffle",
                                                 "icons/shuffle.svg",
                                                 17.0,
-                                                38.0,
+                                                36.0,
                                                 shuffle_color,
                                                 palette,
                                             )
@@ -337,8 +457,8 @@ pub fn render_now_playing_view(
                                             icon_button(
                                                 "np-prev",
                                                 "icons/prev.svg",
-                                                20.0,
-                                                42.0,
+                                                19.0,
+                                                40.0,
                                                 palette.text_primary,
                                                 palette,
                                             )
@@ -352,7 +472,7 @@ pub fn render_now_playing_view(
                                             play_circle_button(
                                                 "np-play",
                                                 app.playback.is_playing,
-                                                56.0,
+                                                play_btn_sz,
                                                 palette,
                                             )
                                             .on_click(cx.listener(|this, _, _, cx| {
@@ -365,8 +485,8 @@ pub fn render_now_playing_view(
                                             icon_button(
                                                 "np-next",
                                                 "icons/next.svg",
-                                                20.0,
-                                                42.0,
+                                                19.0,
+                                                40.0,
                                                 palette.text_primary,
                                                 palette,
                                             )
@@ -381,7 +501,7 @@ pub fn render_now_playing_view(
                                                 "np-repeat",
                                                 repeat_icon,
                                                 17.0,
-                                                38.0,
+                                                36.0,
                                                 repeat_color,
                                                 palette,
                                             )
@@ -394,11 +514,12 @@ pub fn render_now_playing_view(
                                 ),
                         ),
                 )
-                // Pied mobile / rétracté : bouton `∧ File` ouvrant la bottom sheet de la file
+                // Pied mobile / rétracté (flex_shrink_0 : jamais chevauché par le bouton Play)
                 .when(!show_side_queue, |d| {
                     d.child(
                         div()
                             .w_full()
+                            .flex_shrink_0()
                             .flex()
                             .justify_center()
                             .child(
@@ -442,12 +563,12 @@ pub fn render_now_playing_view(
                     )
                 }),
         )
-        // Panneau droit File d'attente virtualisé + barre de recherche (Desktop)
+        // Panneau droit File d'attente virtualisé + recherche fond blanc + indicateur de scroll (Desktop)
         .when(show_side_queue, |d| {
             d.child(
                 div()
                     .relative()
-                    .w(px(330.0))
+                    .w(px(340.0))
                     .h_full()
                     .flex_shrink_0()
                     .rounded_br(px(bottom_rounding))
@@ -463,6 +584,7 @@ pub fn render_now_playing_view(
                             .flex()
                             .items_center()
                             .justify_between()
+                            .gap(px(8.0))
                             .child(
                                 div()
                                     .text_size(px(16.0))
@@ -472,25 +594,29 @@ pub fn render_now_playing_view(
                             )
                             .child(
                                 div()
-                                    .text_size(px(12.0))
-                                    .text_color(palette.text_muted)
-                                    .child(if q_filter.is_empty() {
-                                        format!("{total_queue_len} titres")
-                                    } else {
-                                        format!("{filtered_len} / {total_queue_len}")
-                                    }),
+                                    .px(px(8.0))
+                                    .py(px(2.5))
+                                    .rounded(px(Radii::PILL))
+                                    .bg(palette.surface_subtle)
+                                    .border_1()
+                                    .border_color(palette.border)
+                                    .text_size(px(11.5))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(palette.text_secondary)
+                                    .child(queue_position_badge.clone()),
                             ),
                     )
                     .child(render_queue_search_field(app, palette, cx))
                     .child(build_virtualized_queue(
                         "np-desk-queue-list",
                         Rc::clone(&filtered_queue),
+                        &app.queue_scroll_handle,
                         palette,
                         cx,
                     )),
             )
         })
-        // Bottom Sheet étanche de la file d'attente (Mobile / Rétracté) avec recherche intégrée
+        // Bottom Sheet étanche de la file d'attente (Mobile / Rétracté)
         .when(sheet_open, |d| {
             d.child(
                 div()
@@ -516,7 +642,7 @@ pub fn render_now_playing_view(
                             .id("np-queue-sheet-card")
                             .occlude()
                             .w_full()
-                            .h(relative(0.80))
+                            .h(relative(0.82))
                             .rounded_t(px(Radii::MODAL))
                             .rounded_b(px(bottom_rounding))
                             .bg(palette.surface)
@@ -556,13 +682,14 @@ pub fn render_now_playing_view(
                                             .bg(palette.border_strong),
                                     ),
                             )
-                            // En-tête de la bottom sheet
+                            // En-tête de la bottom sheet avec indicateur de niveau de scroll
                             .child(
                                 div()
                                     .w_full()
                                     .flex()
                                     .items_center()
                                     .justify_between()
+                                    .gap(px(8.0))
                                     .child(
                                         div()
                                             .flex()
@@ -577,13 +704,16 @@ pub fn render_now_playing_view(
                                             )
                                             .child(
                                                 div()
-                                                    .text_size(px(12.2))
-                                                    .text_color(palette.text_muted)
-                                                    .child(if q_filter.is_empty() {
-                                                        format!("{total_queue_len} titres")
-                                                    } else {
-                                                        format!("{filtered_len} / {total_queue_len}")
-                                                    }),
+                                                    .px(px(8.0))
+                                                    .py(px(2.5))
+                                                    .rounded(px(Radii::PILL))
+                                                    .bg(palette.surface_subtle)
+                                                    .border_1()
+                                                    .border_color(palette.border)
+                                                    .text_size(px(11.5))
+                                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                    .text_color(palette.text_secondary)
+                                                    .child(queue_position_badge),
                                             ),
                                     )
                                     .child(
@@ -605,12 +735,13 @@ pub fn render_now_playing_view(
                                         })),
                                     ),
                             )
-                            // Barre de recherche intégrée dans la bottom sheet
+                            // Barre de recherche fond blanc
                             .child(render_queue_search_field(app, palette, cx))
-                            // Liste virtualisée de la file active
+                            // Liste virtualisée numérotée + barre de scroll verticale
                             .child(build_virtualized_queue(
                                 "np-mob-queue-list",
                                 filtered_queue,
+                                &app.queue_scroll_handle,
                                 palette,
                                 cx,
                             )),
@@ -619,7 +750,7 @@ pub fn render_now_playing_view(
         })
 }
 
-/// Champ de recherche dédié à la file d'attente (bottom sheet mobile & panneau droit desktop).
+/// Champ de recherche dédié à la file d'attente : fond blanc pur `#FFFFFF` haute lisibilité.
 fn render_queue_search_field(
     app: &SonydyApp,
     palette: &ThemePalette,
@@ -635,19 +766,23 @@ fn render_queue_search_field(
         app.queue_search_query.clone()
     };
 
+    let ink_dark = rgba_u8(28, 25, 23, 1.0);
+    let ink_muted = rgba_u8(108, 101, 94, 1.0);
+    let field_border = if focused {
+        palette.accent
+    } else {
+        rgba_u8(28, 25, 23, 0.16)
+    };
+
     div()
         .id("np-queue-search-field")
         .w_full()
         .h(px(38.0))
         .px(px(12.0))
         .rounded(px(Radii::CARD))
-        .bg(palette.surface_subtle)
+        .bg(rgba_u8(255, 255, 255, 1.0))
         .border_1()
-        .border_color(if focused {
-            palette.accent
-        } else {
-            palette.border
-        })
+        .border_color(field_border)
         .flex()
         .items_center()
         .gap(px(8.0))
@@ -661,11 +796,7 @@ fn render_queue_search_field(
         .child(icon_svg(
             "icons/search.svg",
             14.5,
-            if focused {
-                palette.accent
-            } else {
-                palette.text_muted
-            },
+            if focused { palette.accent } else { ink_muted },
         ))
         .child(
             div()
@@ -673,36 +804,36 @@ fn render_queue_search_field(
                 .min_w_0()
                 .truncate()
                 .text_size(px(13.0))
-                .text_color(if is_placeholder {
-                    palette.text_muted
-                } else {
-                    palette.text_primary
-                })
+                .text_color(if is_placeholder { ink_muted } else { ink_dark })
                 .child(display),
         )
         .when(!app.queue_search_query.is_empty(), |d| {
             d.child(
-                icon_button(
-                    "np-queue-search-clear",
-                    "icons/close.svg",
-                    12.0,
-                    24.0,
-                    palette.text_muted,
-                    palette,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.queue_search_query.clear();
-                    cx.notify();
-                })),
+                div()
+                    .id("np-queue-search-clear")
+                    .size(px(24.0))
+                    .rounded(px(Radii::PILL))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(rgba_u8(28, 25, 23, 0.08)))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.queue_search_query.clear();
+                        cx.notify();
+                    }))
+                    .child(icon_svg("icons/close.svg", 12.0, ink_muted)),
             )
         })
 }
 
-/// File d'attente virtualisée (`uniform_list`) : ne monte que les ~14 éléments visibles.
+/// File d'attente virtualisée numérotée (`1..N`) + barre de défilement verticale interactive
+/// indiquant en direct le niveau dans la liste.
 fn build_virtualized_queue(
     id: &'static str,
     queue_ids: Rc<Vec<i64>>,
+    scroll_handle: &UniformListScrollHandle,
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
@@ -723,98 +854,209 @@ fn build_virtualized_queue(
             .into_any_element();
     }
 
-    uniform_list(
-        id,
-        count,
-        cx.processor(move |this, range: std::ops::Range<usize>, _window, cx| {
-            let mut items = Vec::with_capacity(range.len());
-            let hover_bg = palette_copy.surface_hover;
-            for idx in range {
-                if let Some(&tid) = queue_ids.get(idx)
-                    && let Some(t) = this.track_by_id(tid).cloned()
-                {
-                    let is_cur = this.current_track_id == Some(tid);
-                    let duration_str = t.duration_formatted();
-                    items.push(
-                        div()
-                            .w_full()
-                            .pb(px(4.0))
-                            .child(
+    let track_bounds_cell: Rc<Cell<Bounds<gpui::Pixels>>> = Rc::new(Cell::new(Bounds::default()));
+    let bounds_for_canvas = Rc::clone(&track_bounds_cell);
+    let bounds_for_click = Rc::clone(&track_bounds_cell);
+    let handle_for_canvas = scroll_handle.clone();
+    let handle_for_click = scroll_handle.clone();
+    let track_bg = palette.slider_track;
+    let thumb_bg = palette.accent.opacity(0.75);
+
+    div()
+        .id((id, 900_001usize))
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .flex()
+        .flex_row()
+        .gap(px(6.0))
+        .on_scroll_wheel(cx.listener(|_, _, _, cx| {
+            cx.notify();
+        }))
+        .child(
+            uniform_list(
+                id,
+                count,
+                cx.processor(move |this, range: std::ops::Range<usize>, _window, cx| {
+                    let mut items = Vec::with_capacity(range.len());
+                    let hover_bg = palette_copy.surface_hover;
+                    for idx in range {
+                        if let Some(&tid) = queue_ids.get(idx)
+                            && let Some(t) = this.track_by_id(tid).cloned()
+                        {
+                            let is_cur = this.current_track_id == Some(tid);
+                            let duration_str = t.duration_formatted();
+                            let rank_label = format!("{}", idx + 1);
+                            items.push(
                                 div()
-                                    .id((id, tid as usize + idx * 1009))
                                     .w_full()
-                                    .px(px(10.0))
-                                    .py(px(8.0))
-                                    .rounded(px(Radii::CONTROL))
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(10.0))
-                                    .cursor_pointer()
-                                    .when(is_cur, |d| d.bg(palette_copy.accent_soft))
-                                    .when(!is_cur, |d| d.hover(move |s| s.bg(hover_bg)))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.play_track(tid, None);
-                                        cx.notify();
-                                    }))
-                                    .child(artwork_box(
-                                        t.artwork_path.as_ref(),
-                                        &t.album,
-                                        40.0,
-                                        Radii::CONTROL,
-                                        &palette_copy,
-                                    ))
+                                    .pb(px(4.0))
                                     .child(
                                         div()
-                                            .flex_1()
-                                            .min_w_0()
+                                            .id((id, tid as usize + idx * 1009))
+                                            .w_full()
+                                            .px(px(8.0))
+                                            .py(px(7.0))
+                                            .rounded(px(Radii::CONTROL))
                                             .flex()
-                                            .flex_col()
-                                            .gap(px(1.5))
+                                            .items_center()
+                                            .gap(px(9.0))
+                                            .cursor_pointer()
+                                            .when(is_cur, |d| d.bg(palette_copy.accent_soft))
+                                            .when(!is_cur, |d| d.hover(move |s| s.bg(hover_bg)))
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.play_track(tid, None);
+                                                cx.notify();
+                                            }))
+                                            // Numérotation explicite de la piste dans la file (`1..N`)
                                             .child(
                                                 div()
-                                                    .text_size(px(13.2))
+                                                    .w(px(30.0))
+                                                    .flex_shrink_0()
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_end()
+                                                    .text_size(px(11.6))
                                                     .font_weight(if is_cur {
-                                                        gpui::FontWeight::SEMIBOLD
+                                                        gpui::FontWeight::BOLD
                                                     } else {
                                                         gpui::FontWeight::MEDIUM
                                                     })
                                                     .text_color(if is_cur {
                                                         palette_copy.accent
                                                     } else {
-                                                        palette_copy.text_primary
+                                                        palette_copy.text_muted
                                                     })
-                                                    .truncate()
-                                                    .child(t.title),
+                                                    .child(rank_label),
+                                            )
+                                            .child(artwork_box(
+                                                t.artwork_path.as_ref(),
+                                                &t.album,
+                                                38.0,
+                                                Radii::CONTROL,
+                                                &palette_copy,
+                                            ))
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .flex()
+                                                    .flex_col()
+                                                    .gap(px(1.5))
+                                                    .child(
+                                                        div()
+                                                            .text_size(px(13.0))
+                                                            .font_weight(if is_cur {
+                                                                gpui::FontWeight::SEMIBOLD
+                                                            } else {
+                                                                gpui::FontWeight::MEDIUM
+                                                            })
+                                                            .text_color(if is_cur {
+                                                                palette_copy.accent
+                                                            } else {
+                                                                palette_copy.text_primary
+                                                            })
+                                                            .truncate()
+                                                            .child(t.title),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .text_size(px(11.6))
+                                                            .text_color(palette_copy.text_secondary)
+                                                            .truncate()
+                                                            .child(t.artist),
+                                                    ),
                                             )
                                             .child(
                                                 div()
-                                                    .text_size(px(11.8))
-                                                    .text_color(palette_copy.text_secondary)
-                                                    .truncate()
-                                                    .child(t.artist),
+                                                    .w(px(40.0))
+                                                    .flex_shrink_0()
+                                                    .flex()
+                                                    .justify_end()
+                                                    .text_size(px(11.5))
+                                                    .text_color(palette_copy.text_muted)
+                                                    .child(duration_str),
                                             ),
                                     )
-                                    .child(
-                                        div()
-                                            .w(px(42.0))
-                                            .flex_shrink_0()
-                                            .flex()
-                                            .justify_end()
-                                            .text_size(px(11.8))
-                                            .text_color(palette_copy.text_muted)
-                                            .child(duration_str),
-                                    ),
-                            )
-                            .into_any_element(),
-                    );
-                }
-            }
-            items
-        }),
-    )
-    .flex_1()
-    .min_h_0()
-    .w_full()
-    .into_any_element()
+                                    .into_any_element(),
+                            );
+                        }
+                    }
+                    items
+                }),
+            )
+            .track_scroll(scroll_handle.clone())
+            .flex_1()
+            .min_h_0()
+            .w_full(),
+        )
+        // Indicateur de défilement vertical proportionnel et cliquable
+        .child(
+            div()
+                .id((id, 900_002usize))
+                .w(px(8.0))
+                .h_full()
+                .flex_shrink_0()
+                .py(px(2.0))
+                .cursor_pointer()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |_, ev: &gpui::MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        let b = bounds_for_click.get();
+                        let h = f32::from(b.size.height);
+                        if h > 1.0 {
+                            let y_ratio =
+                                ((f32::from(ev.position.y) - f32::from(b.origin.y)) / h)
+                                    .clamp(0.0, 1.0);
+                            let info = read_queue_scroll_info(&handle_for_click, count);
+                            if info.max_scroll > 1.0 {
+                                handle_for_click
+                                    .0
+                                    .borrow()
+                                    .base_handle
+                                    .set_offset(point(px(0.0), px(-(y_ratio * info.max_scroll))));
+                                cx.notify();
+                            }
+                        }
+                    }),
+                )
+                .child(
+                    canvas(
+                        move |bounds, _, _| {
+                            bounds_for_canvas.set(bounds);
+                            bounds
+                        },
+                        move |bounds, _, window, _| {
+                            let info = read_queue_scroll_info(&handle_for_canvas, count);
+                            if !info.scrollable {
+                                return;
+                            }
+                            let h = f32::from(bounds.size.height);
+                            if h < 12.0 {
+                                return;
+                            }
+                            let rail_w = px(4.0);
+                            let rail_x = bounds.origin.x + px((f32::from(bounds.size.width) - 4.0) * 0.5);
+                            let rail_bounds = Bounds::new(
+                                point(rail_x, bounds.origin.y),
+                                size(rail_w, bounds.size.height),
+                            );
+                            window.paint_quad(fill(rail_bounds, track_bg).corner_radii(px(99.0)));
+
+                            let thumb_h = (h * info.thumb_frac).clamp(26.0, h);
+                            let travel = (h - thumb_h).max(0.0);
+                            let thumb_y = f32::from(bounds.origin.y) + travel * info.scroll_ratio;
+                            let thumb_bounds = Bounds::new(
+                                point(rail_x, px(thumb_y)),
+                                size(rail_w, px(thumb_h)),
+                            );
+                            window.paint_quad(fill(thumb_bounds, thumb_bg).corner_radii(px(99.0)));
+                        },
+                    )
+                    .size_full(),
+                ),
+        )
+        .into_any_element()
 }

@@ -20,9 +20,14 @@ pub fn render_albums_view(
 ) -> impl IntoElement {
     let scale = app.font_scale();
     let is_mobile = layout == LayoutMode::Mobile;
+    let avail_w = content_width_px.min(1020.0).max(280.0);
     let gap = if is_mobile { 12.0 } else { 16.0 };
-    let card_w = if is_mobile { 156.0 } else { 184.0 };
-    let cols = (((content_width_px.min(1020.0) + gap) / (card_w + gap)).floor() as usize).clamp(2, 5);
+    let min_card_w = if is_mobile { 148.0 } else { 168.0 };
+    let cols = (((avail_w + gap) / (min_card_w + gap)).floor() as usize).clamp(2, 5);
+    // Largeur fluide exacte : les `cols` cartes remplissent 100 % de la ligne sans bande vide à droite.
+    let card_w = ((avail_w - gap * (cols as f32 - 1.0)) / cols as f32)
+        .floor()
+        .max(120.0);
     let total_albums = app.albums.len();
     let row_count = total_albums.div_ceil(cols);
     let palette_copy = palette.clone();
@@ -105,7 +110,7 @@ pub fn render_albums_view(
                             row = row.child(render_album_card(
                                 &alb,
                                 idx,
-                                layout,
+                                card_w,
                                 &palette_copy,
                                 scale,
                                 cx,
@@ -229,7 +234,9 @@ pub fn render_album_detail_view(
                                 .child(format!("{} morceaux", album.track_count))
                                 .child("·")
                                 .child(album.duration_label())
-                                .child(format_badge(album.format_summary.clone(), palette)),
+                                .when(app.settings.show_format_badges, |d| {
+                                    d.child(format_badge(album.format_summary.clone(), palette))
+                                }),
                         )
                         .when_some(first_id, |d, tid| {
                             d.child(
