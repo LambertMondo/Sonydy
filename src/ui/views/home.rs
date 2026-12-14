@@ -87,7 +87,7 @@ pub fn render_home_view(
             .when(!active, |d| d.hover(move |s| s.bg(hover_bg)))
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
-                this.home_tab = target;
+                this.set_home_tab(target);
                 cx.notify();
             }))
             .child(

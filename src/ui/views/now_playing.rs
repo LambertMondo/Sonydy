@@ -8,83 +8,20 @@ use crate::ui::components::glass_panel::format_badge;
 use crate::ui::components::slider::interactive_slider;
 use crate::ui::layout::LayoutMode;
 use gpui::{
-    canvas, div, fill, point, prelude::*, px, relative, size, uniform_list, Bounds, Context,
-    IntoElement, MouseButton, UniformListScrollHandle,
+    canvas, div, ease_out_quint, fill, point, prelude::*, px, relative, size, uniform_list,
+    Animation, AnimationExt, Bounds, Context, IntoElement, MouseButton, MouseDownEvent,
+    MouseMoveEvent, ScrollStrategy, UniformListScrollHandle,
 };
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Duration;
 
-/// Métriques instantanées de positionnement dans la file virtualisée.
-struct QueueScrollInfo {
-    first_1based: usize,
-    last_1based: usize,
-    scroll_ratio: f32,
-    thumb_frac: f32,
-    scrollable: bool,
-    max_scroll: f32,
-}
-
-fn read_queue_scroll_info(handle: &UniformListScrollHandle, total: usize) -> QueueScrollInfo {
-    if total == 0 {
-        return QueueScrollInfo {
-            first_1based: 0,
-            last_1based: 0,
-            scroll_ratio: 0.0,
-            thumb_frac: 1.0,
-            scrollable: false,
-            max_scroll: 0.0,
-        };
-    }
-
-    let state = handle.0.borrow();
-    let scrolled = (-f32::from(state.base_handle.offset().y)).max(0.0);
-    let max_scroll = f32::from(state.base_handle.max_offset().height).max(0.0);
-    let viewport_h = f32::from(state.base_handle.bounds().size.height);
-    let item_h = state
-        .last_item_size
-        .map(|s| f32::from(s.item.height))
-        .unwrap_or(60.0)
-        .max(1.0);
-
-    let visible_slots = if viewport_h > 10.0 {
-        (viewport_h / item_h).ceil() as usize
-    } else {
-        10
-    }
-    .max(1);
-
-    let first_idx = ((scrolled / item_h).floor() as usize).min(total.saturating_sub(1));
-    let last_1based = (first_idx + visible_slots).min(total).max(first_idx + 1);
-    let scrollable = max_scroll > 2.0 || total > visible_slots;
-    let scroll_ratio = if max_scroll > 1.0 {
-        (scrolled / max_scroll).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    let thumb_frac = if viewport_h > 10.0 && max_scroll > 1.0 {
-        (viewport_h / (viewport_h + max_scroll)).clamp(0.08, 1.0)
-    } else if total > visible_slots {
-        (visible_slots as f32 / total as f32).clamp(0.08, 1.0)
-    } else {
-        1.0
-    };
-
-    QueueScrollInfo {
-        first_1based: first_idx + 1,
-        last_1based,
-        scroll_ratio,
-        thumb_frac,
-        scrollable,
-        max_scroll,
-    }
-}
-
-/// Vue immersive En cours de lecture (exclusive, fond 100 % opaque flouté sur la pochette) :
+/// Vue immersive En cours de lecture (fond flouté velouté plein cadre façon Gapless) :
 /// - En-tête : `Bibliothèque` à gauche, `+` (ajouter à une playlist) et `♥` (fond stable) à droite.
 /// - Pochette pure 1:1 redimensionnée dynamiquement selon largeur ET hauteur (zéro chevauchement).
 /// - Contrôles transport centrés symétriquement (`[Aléatoire] [Préc.] [Play] [Suiv.] [Répéter]`).
-/// - File d'attente numérotée (`1..N`) avec recherche à fond blanc, position en direct (`#12–24 / 992`)
-///   et barre de défilement verticale interactive (panneau droit sur Bureau, bottom sheet sur Mobile/Tablette).
+/// - File d'attente numérotée (`1..N`) avec séparateurs fins, barre de recherche fond blanc et
+///   ascenseur vertical court, fluide et interactif (clic + glisser) synchronisé sur la tranche visible.
 pub fn render_now_playing_view(
     app: &SonydyApp,
     layout: LayoutMode,
@@ -172,10 +109,8 @@ pub fn render_now_playing_view(
         )
     };
     let filtered_len = filtered_queue.len();
-    let scroll_info = read_queue_scroll_info(&app.queue_scroll_handle, filtered_len);
 
-    // Adaptation verticale et horizontale stricte : la pochette rétrécit si la fenêtre est basse
-    // pour empêcher tout chevauchement avec l'en-tête (`Bibliothèque` / `+`) ou le pied (`∧ File`).
+    // Adaptation verticale et horizontale stricte : zéro chevauchement quelle que soit la hauteur
     let tight_v = stage_h < 630.0;
     let left_stage_w = if show_side_queue {
         (stage_w - 340.0).max(280.0)
@@ -200,14 +135,7 @@ pub fn render_now_playing_view(
     let sheet_open = !show_side_queue && app.now_playing_mobile_queue;
     let border_hover = palette.border_hover;
 
-    let queue_position_badge = if filtered_len == 0 {
-        "0 titre".to_string()
-    } else if scroll_info.scrollable {
-        format!(
-            "#{}-{} / {}",
-            scroll_info.first_1based, scroll_info.last_1based, filtered_len
-        )
-    } else if q_filter.is_empty() {
+    let queue_count_label = if q_filter.is_empty() {
         format!("{total_queue_len} titres")
     } else {
         format!("{filtered_len} / {total_queue_len}")
@@ -251,12 +179,7 @@ pub fn render_now_playing_view(
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
                                 cx.stop_propagation();
-                                this.now_playing_open = false;
-                                this.now_playing_mobile_queue = false;
-                                this.queue_search_query.clear();
-                                if this.active_input == ActiveInput::QueueSearch {
-                                    this.active_input = ActiveInput::None;
-                                }
+                                this.close_now_playing();
                                 cx.notify();
                             })),
                         )
@@ -326,7 +249,7 @@ pub fn render_now_playing_view(
                             )
                         }),
                 )
-                // Centre : pochette pure arrondie + métadonnées + barre de progression + transport centré
+                // Centre : pochette animée au changement de titre + métadonnées + seek + transport
                 .child(
                     div()
                         .flex_1()
@@ -344,13 +267,22 @@ pub fn render_now_playing_view(
                         } else {
                             20.0
                         }))
-                        .child(artwork_box(
-                            current.as_ref().and_then(|t| t.artwork_path.as_ref()),
-                            &title,
-                            art_size,
-                            art_radius,
-                            palette,
-                        ))
+                        .child(
+                            div()
+                                .child(artwork_box(
+                                    current.as_ref().and_then(|t| t.artwork_path.as_ref()),
+                                    &title,
+                                    art_size,
+                                    art_radius,
+                                    palette,
+                                ))
+                                .with_animation(
+                                    ("np-cover-appear", current_id.unwrap_or(0) as usize),
+                                    Animation::new(Duration::from_millis(240))
+                                        .with_easing(ease_out_quint()),
+                                    |el, t| el.opacity(0.35 + 0.65 * t).mt(px((1.0 - t) * 8.0)),
+                                ),
+                        )
                         .child(
                             div()
                                 .w_full()
@@ -538,7 +470,7 @@ pub fn render_now_playing_view(
                                     .hover(move |s| s.border_color(border_hover))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         cx.stop_propagation();
-                                        this.now_playing_mobile_queue = true;
+                                        this.open_mobile_queue_sheet();
                                         cx.notify();
                                     }))
                                     .child(icon_svg(
@@ -563,7 +495,7 @@ pub fn render_now_playing_view(
                     )
                 }),
         )
-        // Panneau droit File d'attente virtualisé + recherche fond blanc + indicateur de scroll (Desktop)
+        // Panneau droit File d'attente virtualisé + recherche fond blanc + ascenseur réel (Desktop)
         .when(show_side_queue, |d| {
             d.child(
                 div()
@@ -594,16 +526,9 @@ pub fn render_now_playing_view(
                             )
                             .child(
                                 div()
-                                    .px(px(8.0))
-                                    .py(px(2.5))
-                                    .rounded(px(Radii::PILL))
-                                    .bg(palette.surface_subtle)
-                                    .border_1()
-                                    .border_color(palette.border)
-                                    .text_size(px(11.5))
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .text_color(palette.text_secondary)
-                                    .child(queue_position_badge.clone()),
+                                    .text_size(px(12.0))
+                                    .text_color(palette.text_muted)
+                                    .child(queue_count_label.clone()),
                             ),
                     )
                     .child(render_queue_search_field(app, palette, cx))
@@ -611,12 +536,13 @@ pub fn render_now_playing_view(
                         "np-desk-queue-list",
                         Rc::clone(&filtered_queue),
                         &app.queue_scroll_handle,
+                        Rc::clone(&app.queue_visible_range),
                         palette,
                         cx,
                     )),
             )
         })
-        // Bottom Sheet étanche de la file d'attente (Mobile / Rétracté)
+        // Bottom Sheet étanche animée de la file d'attente (Mobile / Rétracté)
         .when(sheet_open, |d| {
             d.child(
                 div()
@@ -625,7 +551,7 @@ pub fn render_now_playing_view(
                     .absolute()
                     .inset_0()
                     .rounded_b(px(bottom_rounding))
-                    .bg(rgba_u8(0, 0, 0, 0.52))
+                    .bg(rgba_u8(0, 0, 0, 0.50))
                     .flex()
                     .flex_col()
                     .justify_end()
@@ -642,7 +568,6 @@ pub fn render_now_playing_view(
                             .id("np-queue-sheet-card")
                             .occlude()
                             .w_full()
-                            .h(relative(0.82))
                             .rounded_t(px(Radii::MODAL))
                             .rounded_b(px(bottom_rounding))
                             .bg(palette.surface)
@@ -682,7 +607,7 @@ pub fn render_now_playing_view(
                                             .bg(palette.border_strong),
                                     ),
                             )
-                            // En-tête de la bottom sheet avec indicateur de niveau de scroll
+                            // En-tête de la bottom sheet
                             .child(
                                 div()
                                     .w_full()
@@ -704,16 +629,9 @@ pub fn render_now_playing_view(
                                             )
                                             .child(
                                                 div()
-                                                    .px(px(8.0))
-                                                    .py(px(2.5))
-                                                    .rounded(px(Radii::PILL))
-                                                    .bg(palette.surface_subtle)
-                                                    .border_1()
-                                                    .border_color(palette.border)
-                                                    .text_size(px(11.5))
-                                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                                    .text_color(palette.text_secondary)
-                                                    .child(queue_position_badge),
+                                                    .text_size(px(12.2))
+                                                    .text_color(palette.text_muted)
+                                                    .child(queue_count_label),
                                             ),
                                     )
                                     .child(
@@ -737,17 +655,29 @@ pub fn render_now_playing_view(
                             )
                             // Barre de recherche fond blanc
                             .child(render_queue_search_field(app, palette, cx))
-                            // Liste virtualisée numérotée + barre de scroll verticale
+                            // Liste virtualisée numérotée + séparateurs + ascenseur réel
                             .child(build_virtualized_queue(
                                 "np-mob-queue-list",
                                 filtered_queue,
                                 &app.queue_scroll_handle,
+                                Rc::clone(&app.queue_visible_range),
                                 palette,
                                 cx,
-                            )),
+                            ))
+                            .with_animation(
+                                ("np-queue-sheet-enter", app.sheet_anim_epoch),
+                                Animation::new(Duration::from_millis(230))
+                                    .with_easing(ease_out_quint()),
+                                |el, t| el.h(relative(0.58 + 0.24 * t)).opacity(0.25 + 0.75 * t),
+                            ),
                     ),
             )
         })
+        .with_animation(
+            ("np-view-enter", app.np_anim_epoch),
+            Animation::new(Duration::from_millis(240)).with_easing(ease_out_quint()),
+            |el, t| el.opacity(0.2 + 0.8 * t).pt(px((1.0 - t) * 12.0)),
+        )
 }
 
 /// Champ de recherche dédié à la file d'attente : fond blanc pur `#FFFFFF` haute lisibilité.
@@ -828,17 +758,19 @@ fn render_queue_search_field(
         })
 }
 
-/// File d'attente virtualisée numérotée (`1..N`) + barre de défilement verticale interactive
-/// indiquant en direct le niveau dans la liste.
+/// File d'attente virtualisée numérotée (`1..N`) avec séparateurs fins entre chaque morceau
+/// et ascenseur vertical compact synchronisé en direct sur la tranche visible `range`.
 fn build_virtualized_queue(
     id: &'static str,
     queue_ids: Rc<Vec<i64>>,
     scroll_handle: &UniformListScrollHandle,
+    visible_range: Rc<Cell<(usize, usize)>>,
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
     let count = queue_ids.len();
     let palette_copy = palette.clone();
+    let sep_color = palette.border.opacity(0.60);
 
     if count == 0 {
         return div()
@@ -854,13 +786,21 @@ fn build_virtualized_queue(
             .into_any_element();
     }
 
+    let range_for_list = Rc::clone(&visible_range);
+    let range_for_canvas = Rc::clone(&visible_range);
+    let range_for_click = Rc::clone(&visible_range);
+    let range_for_drag = Rc::clone(&visible_range);
+
     let track_bounds_cell: Rc<Cell<Bounds<gpui::Pixels>>> = Rc::new(Cell::new(Bounds::default()));
     let bounds_for_canvas = Rc::clone(&track_bounds_cell);
     let bounds_for_click = Rc::clone(&track_bounds_cell);
-    let handle_for_canvas = scroll_handle.clone();
+    let bounds_for_drag = Rc::clone(&track_bounds_cell);
+
     let handle_for_click = scroll_handle.clone();
-    let track_bg = palette.slider_track;
-    let thumb_bg = palette.accent.opacity(0.75);
+    let handle_for_drag = scroll_handle.clone();
+
+    let track_bg = palette.slider_track.opacity(0.50);
+    let thumb_bg = palette.accent.opacity(0.82);
 
     div()
         .id((id, 900_001usize))
@@ -870,14 +810,14 @@ fn build_virtualized_queue(
         .flex()
         .flex_row()
         .gap(px(6.0))
-        .on_scroll_wheel(cx.listener(|_, _, _, cx| {
-            cx.notify();
-        }))
         .child(
             uniform_list(
                 id,
                 count,
                 cx.processor(move |this, range: std::ops::Range<usize>, _window, cx| {
+                    // Capture exacte de la tranche rendue à chaque frame de scroll
+                    range_for_list.set((range.start, range.end));
+
                     let mut items = Vec::with_capacity(range.len());
                     let hover_bg = palette_copy.surface_hover;
                     for idx in range {
@@ -887,10 +827,12 @@ fn build_virtualized_queue(
                             let is_cur = this.current_track_id == Some(tid);
                             let duration_str = t.duration_formatted();
                             let rank_label = format!("{}", idx + 1);
+                            let show_sep = idx + 1 < count;
                             items.push(
                                 div()
                                     .w_full()
-                                    .pb(px(4.0))
+                                    .flex()
+                                    .flex_col()
                                     .child(
                                         div()
                                             .id((id, tid as usize + idx * 1009))
@@ -979,6 +921,15 @@ fn build_virtualized_queue(
                                                     .child(duration_str),
                                             ),
                                     )
+                                    // Séparateur uniforme 1 px entre chaque piste de la file
+                                    .child(
+                                        div().w_full().px(px(10.0)).py(px(1.0)).child(
+                                            div()
+                                                .w_full()
+                                                .h(px(1.0))
+                                                .when(show_sep, |d| d.bg(sep_color)),
+                                        ),
+                                    )
                                     .into_any_element(),
                             );
                         }
@@ -991,37 +942,42 @@ fn build_virtualized_queue(
             .min_h_0()
             .w_full(),
         )
-        // Indicateur de défilement vertical proportionnel et cliquable
+        // Ascenseur vertical compact, fidèle au défilement réel et cliquable/glissable
         .child(
             div()
                 .id((id, 900_002usize))
-                .w(px(8.0))
+                .w(px(10.0))
                 .h_full()
                 .flex_shrink_0()
-                .py(px(2.0))
+                .py(px(4.0))
                 .cursor_pointer()
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(move |_, ev: &gpui::MouseDownEvent, _, cx| {
+                    cx.listener(move |_, ev: &MouseDownEvent, _, cx| {
                         cx.stop_propagation();
-                        let b = bounds_for_click.get();
-                        let h = f32::from(b.size.height);
-                        if h > 1.0 {
-                            let y_ratio =
-                                ((f32::from(ev.position.y) - f32::from(b.origin.y)) / h)
-                                    .clamp(0.0, 1.0);
-                            let info = read_queue_scroll_info(&handle_for_click, count);
-                            if info.max_scroll > 1.0 {
-                                handle_for_click
-                                    .0
-                                    .borrow()
-                                    .base_handle
-                                    .set_offset(point(px(0.0), px(-(y_ratio * info.max_scroll))));
-                                cx.notify();
-                            }
-                        }
+                        scrub_queue_to_y(
+                            f32::from(ev.position.y),
+                            bounds_for_click.get(),
+                            &range_for_click,
+                            &handle_for_click,
+                            count,
+                        );
+                        cx.notify();
                     }),
                 )
+                .on_mouse_move(cx.listener(move |_, ev: &MouseMoveEvent, _, cx| {
+                    if ev.pressed_button == Some(MouseButton::Left) {
+                        cx.stop_propagation();
+                        scrub_queue_to_y(
+                            f32::from(ev.position.y),
+                            bounds_for_drag.get(),
+                            &range_for_drag,
+                            &handle_for_drag,
+                            count,
+                        );
+                        cx.notify();
+                    }
+                }))
                 .child(
                     canvas(
                         move |bounds, _, _| {
@@ -1029,25 +985,34 @@ fn build_virtualized_queue(
                             bounds
                         },
                         move |bounds, _, window, _| {
-                            let info = read_queue_scroll_info(&handle_for_canvas, count);
-                            if !info.scrollable {
-                                return;
-                            }
                             let h = f32::from(bounds.size.height);
-                            if h < 12.0 {
+                            if h < 20.0 {
                                 return;
                             }
+                            let (vis_start, vis_end) = range_for_canvas.get();
+                            let vis_len = vis_end.saturating_sub(vis_start).max(1);
+                            if count <= vis_len {
+                                return;
+                            }
+
+                            let max_start = count.saturating_sub(vis_len).max(1);
+                            let ratio = (vis_start as f32 / max_start as f32).clamp(0.0, 1.0);
+
+                            // Curseur proportionnel court et élégant (32 px à 28 % max du rail)
+                            let thumb_h =
+                                ((vis_len as f32 / count as f32) * h).clamp(32.0, (h * 0.28).max(32.0));
+                            let travel = (h - thumb_h).max(0.0);
+                            let thumb_y = f32::from(bounds.origin.y) + travel * ratio;
+
                             let rail_w = px(4.0);
-                            let rail_x = bounds.origin.x + px((f32::from(bounds.size.width) - 4.0) * 0.5);
+                            let rail_x =
+                                bounds.origin.x + px((f32::from(bounds.size.width) - 4.0) * 0.5);
                             let rail_bounds = Bounds::new(
                                 point(rail_x, bounds.origin.y),
                                 size(rail_w, bounds.size.height),
                             );
                             window.paint_quad(fill(rail_bounds, track_bg).corner_radii(px(99.0)));
 
-                            let thumb_h = (h * info.thumb_frac).clamp(26.0, h);
-                            let travel = (h - thumb_h).max(0.0);
-                            let thumb_y = f32::from(bounds.origin.y) + travel * info.scroll_ratio;
                             let thumb_bounds = Bounds::new(
                                 point(rail_x, px(thumb_y)),
                                 size(rail_w, px(thumb_h)),
@@ -1059,4 +1024,23 @@ fn build_virtualized_queue(
                 ),
         )
         .into_any_element()
+}
+
+fn scrub_queue_to_y(
+    mouse_y: f32,
+    bounds: Bounds<gpui::Pixels>,
+    visible_range: &Cell<(usize, usize)>,
+    scroll_handle: &UniformListScrollHandle,
+    count: usize,
+) {
+    let h = f32::from(bounds.size.height);
+    if h <= 1.0 || count <= 1 {
+        return;
+    }
+    let y_ratio = ((mouse_y - f32::from(bounds.origin.y)) / h).clamp(0.0, 1.0);
+    let (vis_start, vis_end) = visible_range.get();
+    let vis_len = vis_end.saturating_sub(vis_start).max(1);
+    let max_start = count.saturating_sub(vis_len);
+    let target = (y_ratio * max_start as f32).round() as usize;
+    scroll_handle.scroll_to_item(target.min(count.saturating_sub(1)), ScrollStrategy::Top);
 }

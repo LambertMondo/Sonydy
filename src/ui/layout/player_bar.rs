@@ -35,8 +35,6 @@ pub fn render_player_bar(
         .as_ref()
         .map(|t| t.format.clone())
         .unwrap_or_else(|| "AUDIO".to_string());
-    let is_fav = current.as_ref().is_some_and(|t| t.is_favorite);
-    let current_id = current.as_ref().map(|t| t.id);
 
     let duration = app
         .playback
@@ -265,7 +263,7 @@ pub fn render_player_bar(
                 .flex()
                 .items_center()
                 .gap(px(col_gap))
-                // Gauche : Pochette cliquable + Titre + Cœur (largeur symétrique et bornée)
+                // Gauche : Pochette cliquable + Titre / Artiste (sans bouton cœur qui coupait le titre)
                 .child(
                     div()
                         .w(px(side_w))
@@ -322,32 +320,7 @@ pub fn render_player_bar(
                                         .truncate()
                                         .child(dock_subtitle),
                                 ),
-                        )
-                        .when_some(current_id, |d, tid| {
-                            d.child(
-                                icon_button(
-                                    "dock-fav",
-                                    if is_fav {
-                                        "icons/heart-filled.svg"
-                                    } else {
-                                        "icons/heart.svg"
-                                    },
-                                    15.0,
-                                    if compact_dock { 26.0 } else { 32.0 },
-                                    if is_fav {
-                                        palette.heart
-                                    } else {
-                                        palette.text_secondary
-                                    },
-                                    palette,
-                                )
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.toggle_favorite(tid);
-                                    cx.notify();
-                                })),
-                            )
-                        }),
+                        ),
                 )
                 // Centre : Contrôles transport + barre de progression
                 .child(

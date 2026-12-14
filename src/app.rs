@@ -16,8 +16,10 @@ use gpui::{
     UniformListScrollHandle, Window,
 };
 use rand::Rng;
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
@@ -134,6 +136,20 @@ pub struct SonydyApp {
     pub sidebar_collapsed: bool,
     pub mobile_search_open: bool,
     pub queue_scroll_handle: UniformListScrollHandle,
+    /// Tranche réellement visible `(start, end)` dans la file virtualisée (mise à jour au rendu)
+    pub queue_visible_range: Rc<Cell<(usize, usize)>>,
+
+    // Animation epochs (pilotent `gpui::AnimationExt` à 60 FPS uniquement pendant les transitions)
+    pub page_anim_epoch: usize,
+    pub sidebar_anim_epoch: usize,
+    pub np_anim_epoch: usize,
+    pub sheet_anim_epoch: usize,
+    pub modal_anim_epoch: usize,
+    pub toast_anim_epoch: usize,
+
+    // Collecteur mémoire périodique (glibc `malloc_trim(0)` + SQLite `shrink_memory`)
+    last_gc_at: Instant,
+    gc_pending: bool,
 
     // Background scan completion channel
     scan_tx: Sender<ScanReport>,
@@ -172,7 +188,7 @@ impl SonydyApp {
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window);
 
-        let image_cache = LruImageCache::new(32, cx);
+        let image_cache = LruImageCache::new(22, cx);
         db.shrink_memory();
 
         let mut app = Self {
@@ -209,6 +225,15 @@ impl SonydyApp {
             sidebar_collapsed: false,
             mobile_search_open: false,
             queue_scroll_handle: UniformListScrollHandle::new(),
+            queue_visible_range: Rc::new(Cell::new((0, 0))),
+            page_anim_epoch: 0,
+            sidebar_anim_epoch: 0,
+            np_anim_epoch: 0,
+            sheet_anim_epoch: 0,
+            modal_anim_epoch: 0,
+            toast_anim_epoch: 0,
+            last_gc_at: Instant::now(),
+            gc_pending: false,
             scan_tx,
             scan_rx,
             last_mpris_key: (None, false, 0),
@@ -271,7 +296,11 @@ impl SonydyApp {
     }
 
     pub fn open_now_playing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.now_playing_open {
+            self.np_anim_epoch = self.np_anim_epoch.wrapping_add(1);
+        }
         self.now_playing_open = true;
+        self.gc_pending = true;
         let mut keep = Vec::with_capacity(3);
         if let Some(blur) = &self.blurred_backdrop {
             keep.push(blur.clone());
@@ -287,6 +316,39 @@ impl SonydyApp {
         self.image_cache.update(cx, |cache, cx| {
             cache.retain_only(&keep, window, cx);
         });
+    }
+
+    pub fn close_now_playing(&mut self) {
+        if self.now_playing_open {
+            self.now_playing_open = false;
+            self.now_playing_mobile_queue = false;
+            self.queue_search_query.clear();
+            if self.active_input == ActiveInput::QueueSearch {
+                self.active_input = ActiveInput::None;
+            }
+            self.page_anim_epoch = self.page_anim_epoch.wrapping_add(1);
+            self.gc_pending = true;
+        }
+    }
+
+    pub fn toggle_sidebar_collapsed(&mut self) {
+        self.sidebar_collapsed = !self.sidebar_collapsed;
+        self.sidebar_anim_epoch = self.sidebar_anim_epoch.wrapping_add(1);
+    }
+
+    pub fn open_mobile_queue_sheet(&mut self) {
+        if !self.now_playing_mobile_queue {
+            self.now_playing_mobile_queue = true;
+            self.sheet_anim_epoch = self.sheet_anim_epoch.wrapping_add(1);
+        }
+    }
+
+    pub fn set_home_tab(&mut self, tab: HomeTab) {
+        if self.home_tab != tab {
+            self.home_tab = tab;
+            self.page_anim_epoch = self.page_anim_epoch.wrapping_add(1);
+            self.gc_pending = true;
+        }
     }
 
     pub fn refresh_blurred_backdrop(&mut self) {
@@ -413,6 +475,7 @@ impl SonydyApp {
 
     pub fn show_toast(&mut self, message: impl Into<String>) {
         self.toast = Some((message.into(), Instant::now()));
+        self.toast_anim_epoch = self.toast_anim_epoch.wrapping_add(1);
     }
 
     pub fn persist_settings(&self) {
@@ -534,6 +597,16 @@ impl SonydyApp {
             needs_redraw = true;
         }
 
+        // Collecte mémoire automatique (restitution des pages libres au noyau + purge cache SQLite)
+        let gc_due = (self.gc_pending && self.last_gc_at.elapsed() >= Duration::from_secs(3))
+            || self.last_gc_at.elapsed() >= Duration::from_secs(12);
+        if gc_due && !self.is_scanning {
+            self.gc_pending = false;
+            self.last_gc_at = Instant::now();
+            self.db.shrink_memory();
+            reclaim_unused_heap();
+        }
+
         if needs_redraw {
             cx.notify();
         }
@@ -594,6 +667,7 @@ impl SonydyApp {
         self.playback.position_secs = 0.0;
         self.playback.is_playing = true;
         self.refresh_blurred_backdrop();
+        self.gc_pending = true;
 
         self.audio.send(AudioCommand::LoadAndPlay {
             track_id: track.id,
@@ -771,13 +845,7 @@ impl SonydyApp {
         if let Some(track) = self.tracks.iter_mut().find(|t| t.id == track_id) {
             let next = !track.is_favorite;
             track.is_favorite = next;
-            let title = track.title.clone();
             let _ = self.db.set_favorite(track_id, next);
-            self.show_toast(if next {
-                format!("« {title} » ajouté aux favoris")
-            } else {
-                format!("« {title} » retiré des favoris")
-            });
         }
     }
 
@@ -787,6 +855,7 @@ impl SonydyApp {
             description: String::new(),
         };
         self.active_input = ActiveInput::NewPlaylistName;
+        self.modal_anim_epoch = self.modal_anim_epoch.wrapping_add(1);
     }
 
     pub fn submit_create_playlist(&mut self) {
@@ -835,6 +904,7 @@ impl SonydyApp {
     pub fn open_add_to_playlist_modal(&mut self, track_id: i64) {
         self.modal = ModalState::AddToPlaylist { track_id };
         self.active_input = ActiveInput::None;
+        self.modal_anim_epoch = self.modal_anim_epoch.wrapping_add(1);
     }
 
     pub fn add_track_to_playlist(&mut self, playlist_id: i64, track_id: i64) {
@@ -1028,10 +1098,16 @@ impl SonydyApp {
     }
 
     pub fn navigate(&mut self, view: ActiveView) {
+        let changed = self.active_view != view || !self.search_query.is_empty() || self.now_playing_open;
         self.search_query.clear();
+        self.mobile_search_open = false;
         self.active_input = ActiveInput::None;
         self.now_playing_open = false;
         self.active_view = view;
+        if changed {
+            self.page_anim_epoch = self.page_anim_epoch.wrapping_add(1);
+            self.gc_pending = true;
+        }
     }
 
     // =========================================================================
@@ -1069,9 +1145,7 @@ impl SonydyApp {
                 self.now_playing_mobile_queue = false;
                 self.queue_search_query.clear();
             } else if self.now_playing_open {
-                self.now_playing_open = false;
-                self.now_playing_mobile_queue = false;
-                self.queue_search_query.clear();
+                self.close_now_playing();
             } else if self.active_input != ActiveInput::None {
                 self.active_input = ActiveInput::None;
                 if self.search_query.is_empty() {

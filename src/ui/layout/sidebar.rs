@@ -3,7 +3,10 @@ use crate::theme::{rgba_u8, PageFamily, Radii, ThemePalette};
 use crate::ui::components::button::{icon_button, icon_svg};
 use crate::ui::components::glass_panel::glass_elevated;
 use crate::ui::layout::LayoutMode;
-use gpui::{div, prelude::*, px, Context, IntoElement};
+use gpui::{
+    div, ease_out_quint, prelude::*, px, Animation, AnimationExt, Context, IntoElement,
+};
+use std::time::Duration;
 
 /// Barre de recherche interactive réutilisable (rail bureau & barre flottante mobile).
 pub fn render_search_field(
@@ -250,13 +253,27 @@ pub fn render_sidebar(
     };
     let on_settings = app.search_query.is_empty() && app.active_view == ActiveView::Settings;
     let can_toggle_rail = layout == LayoutMode::Desktop;
+    let target_w = if is_rail { 68.0 } else { 240.0 };
+    let from_w = if app.sidebar_anim_epoch == 0 || layout == LayoutMode::Tablet {
+        target_w
+    } else if is_rail {
+        240.0
+    } else {
+        68.0
+    };
+    let rail_bg = if app.settings.ambient_glow {
+        palette.sidebar_bg
+    } else {
+        palette.sidebar_bg.opacity(1.0)
+    };
 
     div()
-        .w(px(if is_rail { 68.0 } else { 240.0 }))
+        .w(px(target_w))
         .h_full()
         .flex_shrink_0()
+        .overflow_hidden()
         .rounded_bl(px(bottom_left_rounding))
-        .bg(palette.sidebar_bg)
+        .bg(rail_bg)
         .border_r_1()
         .border_color(palette.border)
         .px(px(if is_rail { 10.0 } else { 12.0 }))
@@ -287,7 +304,7 @@ pub fn render_sidebar(
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
                                 cx.stop_propagation();
-                                this.sidebar_collapsed = true;
+                                this.toggle_sidebar_collapsed();
                                 cx.notify();
                             })),
                         )
@@ -314,7 +331,7 @@ pub fn render_sidebar(
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
                                 cx.stop_propagation();
-                                this.sidebar_collapsed = false;
+                                this.toggle_sidebar_collapsed();
                                 cx.notify();
                             })),
                         )
@@ -510,6 +527,11 @@ pub fn render_sidebar(
                         ),
                 ),
         )
+        .with_animation(
+            ("sidebar-shrink", app.sidebar_anim_epoch),
+            Animation::new(Duration::from_millis(220)).with_easing(ease_out_quint()),
+            move |el, t| el.w(px(from_w + (target_w - from_w) * t)),
+        )
 }
 
 /// Barre basse mobile flottante en capsule + rond loupe séparé (« AppGlass » CamerInd / Apple Music) :
@@ -531,7 +553,12 @@ pub fn render_mobile_bottom_nav(
                     .block_mouse_except_scroll()
                     .rounded(px(Radii::PILL))
                     .p(px(5.0))
-                    .child(render_search_field(app, palette, true, cx)),
+                    .child(render_search_field(app, palette, true, cx))
+                    .with_animation(
+                        "mob-search-pill-open",
+                        Animation::new(Duration::from_millis(190)).with_easing(ease_out_quint()),
+                        |el, t| el.opacity(0.25 + 0.75 * t).mt(px((1.0 - t) * 8.0)),
+                    ),
             )
             .into_any_element();
     }

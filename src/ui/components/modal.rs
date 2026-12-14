@@ -3,7 +3,8 @@ use crate::theme::{rgba_u8, Radii, ThemePalette};
 use crate::ui::components::button::{icon_button, primary_button, text_button, tinted_button};
 use crate::ui::components::glass_panel::glass_elevated;
 use crate::ui::layout::LayoutMode;
-use gpui::{div, prelude::*, px, AnyElement, Context};
+use gpui::{div, ease_out_quint, prelude::*, px, Animation, AnimationExt, AnyElement, Context};
+use std::time::Duration;
 
 pub fn render_modals(
     app: &SonydyApp,
@@ -213,6 +214,12 @@ pub fn render_modals(
                                                 cx.notify();
                                             })),
                                     ),
+                            )
+                            .with_animation(
+                                ("modal-create-enter", app.modal_anim_epoch),
+                                Animation::new(Duration::from_millis(190))
+                                    .with_easing(ease_out_quint()),
+                                |el, t| el.opacity(0.2 + 0.8 * t).mt(px((1.0 - t) * 14.0)),
                             ),
                     )
                     .into_any_element(),
@@ -375,6 +382,12 @@ pub fn render_modals(
                                                 cx.notify();
                                             })),
                                     ),
+                            )
+                            .with_animation(
+                                ("modal-add-enter", app.modal_anim_epoch),
+                                Animation::new(Duration::from_millis(190))
+                                    .with_easing(ease_out_quint()),
+                                |el, t| el.opacity(0.2 + 0.8 * t).mt(px((1.0 - t) * 14.0)),
                             ),
                     )
                     .into_any_element(),

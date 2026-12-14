@@ -14,7 +14,11 @@ use crate::ui::layout::window_frame::{
 };
 use crate::ui::views;
 use crate::ui::views::home::VIRTUALIZE_THRESHOLD;
-use gpui::{div, prelude::*, px, Context, IntoElement, Window};
+use gpui::{
+    div, ease_out_quint, prelude::*, px, transparent_black, Animation, AnimationExt, Context,
+    IntoElement, Window,
+};
+use std::time::Duration;
 
 pub fn render_shell(
     app: &SonydyApp,
@@ -134,15 +138,35 @@ pub fn render_shell(
             }
         };
 
-        // Dégagement bas (`shellBottomInset` façon CamerInd) pour permettre aux derniers éléments
-        // de défiler complètement au-dessus du dock lecteur et de la barre flottante mobile.
-        let bottom_scroll_clearance = if is_mobile { 164.0 } else { 104.0 };
+        // Masquer le lecteur flottant en recherche mobile (mode mini) ET sur la page Paramètres
+        let mobile_search_active =
+            is_mobile && (app.mobile_search_open || !app.search_query.trim().is_empty());
+        let on_settings_page =
+            app.active_view == ActiveView::Settings && app.search_query.trim().is_empty();
+        let show_player_bar = !mobile_search_active && !on_settings_page;
 
+        // Dégagement bas adapté selon les barres réellement visibles
+        let bottom_scroll_clearance = if is_mobile {
+            if show_player_bar {
+                164.0
+            } else {
+                88.0
+            }
+        } else if show_player_bar {
+            104.0
+        } else {
+            28.0
+        };
+
+        // Clé d'animation combinant page/onglet et mode responsive (resize fluide)
+        let page_anim_key = app.page_anim_epoch.wrapping_mul(8) + (layout as usize);
+
+        let base_pt = if is_mobile { 14.0 } else { 22.0 };
         let body_slot = if is_virtualized_view {
             div()
                 .size_full()
                 .px(px(pad_x))
-                .pt(px(if is_mobile { 14.0 } else { 22.0 }))
+                .pt(px(base_pt))
                 .pb_0()
                 .flex()
                 .flex_col()
@@ -157,6 +181,11 @@ pub fn render_shell(
                         .flex_col()
                         .child(active_content),
                 )
+                .with_animation(
+                    ("page-enter-v", page_anim_key),
+                    Animation::new(Duration::from_millis(210)).with_easing(ease_out_quint()),
+                    move |el, t| el.opacity(0.22 + 0.78 * t).pt(px(base_pt + (1.0 - t) * 10.0)),
+                )
                 .into_any_element()
         } else {
             div()
@@ -164,7 +193,7 @@ pub fn render_shell(
                 .size_full()
                 .overflow_y_scroll()
                 .px(px(pad_x))
-                .pt(px(if is_mobile { 14.0 } else { 22.0 }))
+                .pt(px(base_pt))
                 .pb_0()
                 .child(
                     div()
@@ -172,9 +201,23 @@ pub fn render_shell(
                         .max_w(px(1020.0))
                         .mx_auto()
                         .pb(px(bottom_scroll_clearance))
-                        .child(active_content),
+                        .child(active_content)
+                        .with_animation(
+                            ("page-enter-s", page_anim_key),
+                            Animation::new(Duration::from_millis(210))
+                                .with_easing(ease_out_quint()),
+                            |el, t| el.opacity(0.22 + 0.78 * t).pt(px((1.0 - t) * 10.0)),
+                        ),
                 )
                 .into_any_element()
+        };
+
+        // Fond de la zone de contenu : teinté WCAG AA en laissant filtrer légèrement
+        // le flou velouté de la pochette active, tandis que barre haute + rail restent unifiés.
+        let content_pane_bg = if app.settings.ambient_glow {
+            palette.window_bg.opacity(0.86)
+        } else {
+            palette.window_bg
         };
 
         div()
@@ -192,6 +235,9 @@ pub fn render_shell(
                     .flex_1()
                     .min_w_0()
                     .h_full()
+                    .rounded_br(px(inner_r))
+                    .when(is_mobile, |d| d.rounded_bl(px(inner_r)))
+                    .bg(content_pane_bg)
                     .flex()
                     .flex_col()
                     // En mode rail replié (Tablette ou Desktop replié), afficher le champ de recherche
@@ -207,7 +253,13 @@ pub fn render_shell(
                                     .px(px(pad_x))
                                     .pt(px(12.0))
                                     .pb(px(4.0))
-                                    .child(render_search_field(app, &palette, true, cx)),
+                                    .child(render_search_field(app, &palette, true, cx))
+                                    .with_animation(
+                                        "rail-search-appear",
+                                        Animation::new(Duration::from_millis(180))
+                                            .with_easing(ease_out_quint()),
+                                        |el, t| el.opacity(0.2 + 0.8 * t).mt(px((1.0 - t) * -6.0)),
+                                    ),
                             )
                         },
                     )
@@ -220,34 +272,62 @@ pub fn render_shell(
                             .min_h_0()
                             .w_full()
                             .child(body_slot)
-                            .child(
-                                div()
-                                    .absolute()
-                                    .bottom_0()
-                                    .left_0()
-                                    .right_0()
-                                    .flex()
-                                    .flex_col()
-                                    .child(render_player_bar(
-                                        app,
-                                        layout,
-                                        pane_width_px,
-                                        &palette,
-                                        cx,
-                                    ))
-                                    .when(is_mobile, |d| {
-                                        d.child(render_mobile_bottom_nav(app, &palette, cx))
-                                    }),
-                            ),
+                            .when(show_player_bar || is_mobile, |d| {
+                                d.child(
+                                    div()
+                                        .absolute()
+                                        .bottom_0()
+                                        .left_0()
+                                        .right_0()
+                                        .flex()
+                                        .flex_col()
+                                        .when(show_player_bar, |overlay| {
+                                            overlay.child(
+                                                div()
+                                                    .w_full()
+                                                    .child(render_player_bar(
+                                                        app,
+                                                        layout,
+                                                        pane_width_px,
+                                                        &palette,
+                                                        cx,
+                                                    ))
+                                                    .with_animation(
+                                                        (
+                                                            "dock-enter",
+                                                            usize::from(is_mobile),
+                                                        ),
+                                                        Animation::new(Duration::from_millis(200))
+                                                            .with_easing(ease_out_quint()),
+                                                        |el, t| {
+                                                            el.opacity(0.2 + 0.8 * t)
+                                                                .mb(px((1.0 - t) * -10.0))
+                                                        },
+                                                    ),
+                                            )
+                                        })
+                                        .when(is_mobile, |overlay| {
+                                            overlay.child(render_mobile_bottom_nav(
+                                                app, &palette, cx,
+                                            ))
+                                        }),
+                                )
+                            }),
                     ),
             )
             .into_any_element()
     };
 
-    // « The Clean Aperture » : flou gaussien immersif en vue En cours de lecture,
-    // papier teinté WCAG AA / noir OLED net en bibliothèque pour une lisibilité parfaite.
-    let show_blur = app.now_playing_open;
-    let backdrop_veil = palette.now_playing_veil;
+    // Flou velouté véritable façon Gapless :
+    // - En lecteur immersif : flou plein cadre + voile léger (barre haute transparente fusionnée).
+    // - En bibliothèque (si ambient_glow actif) : flou sous-jacent homogène sous le rail,
+    //   la barre haute (même teinte par défaut translucide) et la zone de contenu teintée.
+    let show_blur = app.now_playing_open || app.settings.ambient_glow;
+    let backdrop_veil = if app.now_playing_open {
+        palette.now_playing_veil
+    } else {
+        transparent_black()
+    };
 
     let inner_root = div()
         .image_cache(app.image_cache.clone())
@@ -284,7 +364,7 @@ pub fn render_shell(
         .child(render_titlebar(app, layout, inner_r, &palette, cx))
         .child(content_body)
         .when_some(modal_layer, |d, modal| d.child(modal))
-        // Toast façon `AppSnackbar` CamerInd : en verre, bordure accent, clic pour fermer (4 s)
+        // Toast façon `AppSnackbar` CamerInd : apparition fluide, clic pour fermer (4 s)
         .when_some(toast_msg, |d, msg| {
             d.child(
                 div()
@@ -308,7 +388,13 @@ pub fn render_shell(
                             .text_size(px(12.8))
                             .font_weight(gpui::FontWeight::MEDIUM)
                             .text_color(palette.text_primary)
-                            .child(msg),
+                            .child(msg)
+                            .with_animation(
+                                ("toast-appear", app.toast_anim_epoch),
+                                Animation::new(Duration::from_millis(190))
+                                    .with_easing(ease_out_quint()),
+                                |el, t| el.opacity(0.15 + 0.85 * t).mt(px((1.0 - t) * -10.0)),
+                            ),
                     ),
             )
         });

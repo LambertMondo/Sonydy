@@ -246,7 +246,8 @@ pub fn render_single_track_row(
     row.child(actions)
 }
 
-/// Liste courte de pistes (Accueil Top 20, détail d'album ou petite playlist).
+/// Liste courte de pistes (Accueil court, Favoris, détail d'album ou playlist)
+/// avec séparateur fin 1 px entre chaque morceau.
 pub fn render_track_list(
     app: &SonydyApp,
     tracks: &[Track],
@@ -259,13 +260,19 @@ pub fn render_track_list(
         return render_empty_track_card(palette).into_any_element();
     }
 
-    let mut list = glass_card(palette)
-        .p(px(6.0))
-        .flex()
-        .flex_col()
-        .gap(px(2.0));
+    let sep_color = palette.border.opacity(0.65);
+    let mut list = glass_card(palette).p(px(6.0)).flex().flex_col();
 
     for (idx, track) in tracks.iter().enumerate() {
+        if idx > 0 {
+            list = list.child(
+                div()
+                    .w_full()
+                    .px(px(10.0))
+                    .py(px(1.0))
+                    .child(div().w_full().h(px(1.0)).bg(sep_color)),
+            );
+        }
         list = list.child(render_single_track_row(
             app, track, idx, &opts, layout, palette, cx,
         ));
@@ -292,8 +299,10 @@ pub fn render_virtualized_track_list(
 
     let is_mobile = layout == LayoutMode::Mobile;
     let trailing_spacers: usize = if is_mobile { 4 } else { 2 };
-    let count = track_ids.len() + trailing_spacers;
+    let real_len = track_ids.len();
+    let count = real_len + trailing_spacers;
     let palette_copy = palette.clone();
+    let sep_color = palette.border.opacity(0.65);
 
     let mut container = div()
         .relative()
@@ -332,10 +341,12 @@ pub fn render_virtualized_track_list(
                         if let Some(&tid) = track_ids.get(idx)
                             && let Some(track) = this.track_by_id(tid).cloned()
                         {
+                            let show_sep = idx + 1 < real_len;
                             out.push(
                                 div()
                                     .w_full()
-                                    .pb(px(2.0))
+                                    .flex()
+                                    .flex_col()
                                     .child(render_single_track_row(
                                         this,
                                         &track,
@@ -345,6 +356,15 @@ pub fn render_virtualized_track_list(
                                         &palette_copy,
                                         cx,
                                     ))
+                                    // Séparateur uniforme 1 px entre chaque piste (hauteur identique sur tous les slots)
+                                    .child(
+                                        div().w_full().px(px(10.0)).py(px(1.0)).child(
+                                            div()
+                                                .w_full()
+                                                .h(px(1.0))
+                                                .when(show_sep, |d| d.bg(sep_color)),
+                                        ),
+                                    )
                                     .into_any_element(),
                             );
                         } else {
