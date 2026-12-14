@@ -262,10 +262,14 @@ pub fn render_shell(
                                     .pb(px(4.0))
                                     .child(render_search_field(app, &palette, true, cx))
                                     .with_animation(
-                                        "rail-search-appear",
-                                        Animation::new(Duration::from_millis(180))
+                                        ("rail-search-appear", app.search_anim_epoch),
+                                        Animation::new(Duration::from_millis(220))
                                             .with_easing(ease_out_quint()),
-                                        |el, t| el.opacity(0.2 + 0.8 * t).mt(px((1.0 - t) * -6.0)),
+                                        move |el, t| {
+                                            el.opacity(0.15 + 0.85 * t)
+                                                .pt(px(12.0 * t))
+                                                .pr(px(pad_x + (1.0 - t) * 120.0))
+                                        },
                                     ),
                             )
                         },

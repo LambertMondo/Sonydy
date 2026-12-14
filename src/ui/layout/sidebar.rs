@@ -351,8 +351,7 @@ pub fn render_sidebar(
                         )
                         .on_click(cx.listener(|this, _, window, cx| {
                             cx.stop_propagation();
-                            this.focus_handle.focus(window);
-                            this.active_input = ActiveInput::Search;
+                            this.open_search(window);
                             cx.notify();
                         })),
                     ),
@@ -549,15 +548,19 @@ pub fn render_mobile_bottom_nav(
             .px(px(10.0))
             .pb(px(10.0))
             .child(
-                glass_elevated(palette)
-                    .block_mouse_except_scroll()
-                    .rounded(px(Radii::PILL))
-                    .p(px(5.0))
-                    .child(render_search_field(app, palette, true, cx))
+                div()
+                    .w_full()
+                    .child(
+                        glass_elevated(palette)
+                            .block_mouse_except_scroll()
+                            .rounded(px(Radii::PILL))
+                            .p(px(5.0))
+                            .child(render_search_field(app, palette, true, cx)),
+                    )
                     .with_animation(
-                        "mob-search-pill-open",
-                        Animation::new(Duration::from_millis(190)).with_easing(ease_out_quint()),
-                        |el, t| el.opacity(0.25 + 0.75 * t).mt(px((1.0 - t) * 8.0)),
+                        ("mob-search-pill-open", app.search_anim_epoch),
+                        Animation::new(Duration::from_millis(240)).with_easing(ease_out_quint()),
+                        |el, t| el.opacity(0.20 + 0.80 * t).pl(px((1.0 - t) * 160.0)),
                     ),
             )
             .into_any_element();
@@ -680,9 +683,7 @@ pub fn render_mobile_bottom_nav(
                 .cursor_pointer()
                 .on_click(cx.listener(|this, _, window, cx| {
                     cx.stop_propagation();
-                    this.mobile_search_open = true;
-                    this.focus_handle.focus(window);
-                    this.active_input = ActiveInput::Search;
+                    this.open_search(window);
                     cx.notify();
                 }))
                 .child(icon_svg("icons/search.svg", 20.0, palette.text_primary)),

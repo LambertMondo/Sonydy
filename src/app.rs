@@ -13,7 +13,7 @@ use crate::ui::components::image_cache::LruImageCache;
 use crate::ui::layout::render_shell;
 use gpui::{
     prelude::*, px, size, Context, Entity, FocusHandle, Focusable, KeyDownEvent, ListAlignment,
-    ListState, Render, UniformListScrollHandle, Window,
+    ListState, Render, ScrollStrategy, UniformListScrollHandle, Window,
 };
 use rand::Rng;
 use std::cell::Cell;
@@ -146,6 +146,7 @@ pub struct SonydyApp {
     // Animation epochs (pilotent `gpui::AnimationExt` à 60 FPS uniquement pendant les transitions)
     pub page_anim_epoch: usize,
     pub sidebar_anim_epoch: usize,
+    pub search_anim_epoch: usize,
     pub np_anim_epoch: usize,
     pub sheet_anim_epoch: usize,
     pub modal_anim_epoch: usize,
@@ -234,6 +235,7 @@ impl SonydyApp {
             home_list_sig: Cell::new((0, 255, 255, 255)),
             page_anim_epoch: 0,
             sidebar_anim_epoch: 0,
+            search_anim_epoch: 0,
             np_anim_epoch: 0,
             sheet_anim_epoch: 0,
             modal_anim_epoch: 0,
@@ -307,6 +309,7 @@ impl SonydyApp {
         }
         self.now_playing_open = true;
         self.gc_pending = true;
+        self.scroll_queue_to_current();
         let mut keep = Vec::with_capacity(3);
         if let Some(blur) = &self.blurred_backdrop {
             keep.push(blur.clone());
@@ -322,6 +325,30 @@ impl SonydyApp {
         self.image_cache.update(cx, |cache, cx| {
             cache.retain_only(&keep, window, cx);
         });
+    }
+
+    /// Positionne la file d'attente exactement sur le morceau actuellement joué (en haut de liste).
+    pub fn scroll_queue_to_current(&self) {
+        let active_queue = if self.queue.is_empty() {
+            &self.all_track_ids
+        } else {
+            &self.queue
+        };
+        if let Some(cur_id) = self.current_track_id
+            && let Some(pos) = active_queue.iter().position(|&id| id == cur_id)
+        {
+            self.queue_scroll_handle
+                .scroll_to_item_strict(pos, ScrollStrategy::Top);
+        }
+    }
+
+    pub fn open_search(&mut self, window: &mut Window) {
+        self.modal = ModalState::None;
+        self.now_playing_open = false;
+        self.mobile_search_open = true;
+        self.focus_handle.focus(window);
+        self.active_input = ActiveInput::Search;
+        self.search_anim_epoch = self.search_anim_epoch.wrapping_add(1);
     }
 
     pub fn close_now_playing(&mut self) {
@@ -347,6 +374,7 @@ impl SonydyApp {
             self.now_playing_mobile_queue = true;
             self.sheet_anim_epoch = self.sheet_anim_epoch.wrapping_add(1);
         }
+        self.scroll_queue_to_current();
     }
 
     pub fn set_home_tab(&mut self, tab: HomeTab) {
@@ -1123,17 +1151,14 @@ impl SonydyApp {
     pub fn handle_key_down(
         &mut self,
         event: &KeyDownEvent,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let key = event.keystroke.key.as_str();
         let mods = event.keystroke.modifiers;
 
         if (mods.control || mods.platform) && key.eq_ignore_ascii_case("k") {
-            self.modal = ModalState::None;
-            self.now_playing_open = false;
-            self.mobile_search_open = true;
-            self.active_input = ActiveInput::Search;
+            self.open_search(window);
             cx.notify();
             return;
         }

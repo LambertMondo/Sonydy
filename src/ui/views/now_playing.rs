@@ -783,6 +783,7 @@ fn render_queue_search_field(
                     .on_click(cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
                         this.queue_search_query.clear();
+                        this.scroll_queue_to_current();
                         cx.notify();
                     }))
                     .child(icon_svg("icons/close.svg", 12.0, ink_muted)),
