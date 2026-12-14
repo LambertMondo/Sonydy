@@ -9,6 +9,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const MAX_INFLIGHT_LOADS: usize = 2;
+/// Limite de la file d'attente de décodage : lors d'un scroll rapide sur 579 albums,
+/// on abandonne les anciennes requêtes déjà sorties de l'écran au lieu de les décoder inutilement.
+const MAX_PENDING_LOADS: usize = 14;
 
 enum EntryState {
     Queued,
@@ -245,6 +248,16 @@ impl ImageCache for LruImageCache {
         );
         let view_entity = window.current_view();
         self.pending.push_back((key, resource.clone(), view_entity));
+        while self.pending.len() > MAX_PENDING_LOADS {
+            if let Some((stale_key, _, _)) = self.pending.pop_front()
+                && matches!(
+                    self.entries.get(&stale_key).map(|e| &e.state),
+                    Some(EntryState::Queued)
+                )
+            {
+                self.entries.remove(&stale_key);
+            }
+        }
         self.pump_queue(window, cx);
         None
     }
