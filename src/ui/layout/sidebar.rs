@@ -145,6 +145,7 @@ pub fn render_sidebar(
 
         let mut btn = div()
             .id(id)
+            .relative()
             .w_full()
             .h(px(40.0))
             .px(px(if is_rail { 0.0 } else { 11.0 }))
@@ -161,6 +162,18 @@ pub fn render_sidebar(
                 this.navigate(target.clone());
                 cx.notify();
             }))
+            .when(active, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left(px(0.0))
+                        .top(px(10.0))
+                        .w(px(3.0))
+                        .h(px(20.0))
+                        .rounded(px(999.0))
+                        .bg(fam_fg),
+                )
+            })
             .child(icon_svg(icon, 18.0, text_col));
 
         if !is_rail {
@@ -422,33 +435,48 @@ pub fn render_sidebar(
                             ActiveView::Favorites,
                             cx,
                         ))
-                        .child(
-                            div()
-                                .w_full()
-                                .flex()
-                                .items_center()
-                                .gap(px(2.0))
-                                .child(
-                                    div().flex_1().min_w_0().child(nav_item(
-                                        "nav-playlists",
-                                        "icons/playlist.svg",
-                                        "Playlists",
-                                        Some(app.playlists.len()),
-                                        PageFamily::Playlists,
-                                        !app.now_playing_open
-                                            && app.search_query.is_empty()
-                                            && app.active_view == ActiveView::Playlists,
-                                        ActiveView::Playlists,
-                                        cx,
-                                    )),
-                                )
-                                .when(!is_rail, |d| {
-                                    d.child(
+                        .child(nav_item(
+                            "nav-playlists",
+                            "icons/playlist.svg",
+                            "Playlists",
+                            Some(app.playlists.len()),
+                            PageFamily::Playlists,
+                            !app.now_playing_open
+                                && app.search_query.is_empty()
+                                && app.active_view == ActiveView::Playlists,
+                            ActiveView::Playlists,
+                            cx,
+                        )),
+                )
+                .when(!is_rail, |d| {
+                    d.child(
+                        div()
+                            .pt(px(10.0))
+                            .border_t_1()
+                            .border_color(palette.border)
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.0))
+                            .child(
+                                div()
+                                    .w_full()
+                                    .px(px(10.0))
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .text_size(px(10.8))
+                                            .font_weight(gpui::FontWeight::BOLD)
+                                            .text_color(palette.text_muted)
+                                            .child("MES PLAYLISTS"),
+                                    )
+                                    .child(
                                         icon_button(
                                             "sidebar-add-playlist",
                                             "icons/plus.svg",
-                                            14.0,
-                                            28.0,
+                                            13.5,
+                                            26.0,
                                             palette.text_muted,
                                             palette,
                                         )
@@ -457,17 +485,9 @@ pub fn render_sidebar(
                                             this.open_create_playlist_modal();
                                             cx.notify();
                                         })),
-                                    )
-                                }),
-                        ),
-                )
-                .when(!is_rail && !app.playlists.is_empty(), |d| {
-                    d.child(
-                        div()
-                            .pt(px(10.0))
-                            .border_t_1()
-                            .border_color(palette.border)
-                            .child(playlist_items),
+                                    ),
+                            )
+                            .when(!app.playlists.is_empty(), |d| d.child(playlist_items)),
                     )
                 }),
         )
@@ -484,6 +504,7 @@ pub fn render_sidebar(
                 .child(
                     div()
                         .id("nav-settings")
+                        .relative()
                         .w_full()
                         .h(px(40.0))
                         .px(px(if is_rail { 0.0 } else { 11.0 }))
@@ -500,6 +521,18 @@ pub fn render_sidebar(
                             this.navigate(ActiveView::Settings);
                             cx.notify();
                         }))
+                        .when(on_settings, |d| {
+                            d.child(
+                                div()
+                                    .absolute()
+                                    .left(px(0.0))
+                                    .top(px(10.0))
+                                    .w(px(3.0))
+                                    .h(px(20.0))
+                                    .rounded(px(999.0))
+                                    .bg(palette.accent),
+                            )
+                        })
                         .child(icon_svg("icons/settings.svg", 17.5, settings_fg))
                         .when(!is_rail, |d| {
                             d.child(
@@ -517,18 +550,30 @@ pub fn render_sidebar(
                         }),
                 )
                 .when(!is_rail, |d| {
+                    let dot_col = if app.is_scanning {
+                        palette.accent
+                    } else if palette.is_dark {
+                        crate::theme::rgba_u8(110, 210, 155, 0.85)
+                    } else {
+                        crate::theme::rgba_u8(28, 138, 86, 0.85)
+                    };
+                    let pill_border_hover = palette.border_hover;
                     d.child(
                         div()
                             .id("sidebar-status-meta")
+                            .group("sb-lib-pill")
                             .w_full()
-                            .px(px(11.0))
-                            .py(px(4.0))
+                            .px(px(10.0))
+                            .py(px(6.0))
                             .rounded(px(Radii::CONTROL))
+                            .bg(palette.surface_subtle.opacity(0.65))
+                            .border_1()
+                            .border_color(palette.border)
                             .flex()
                             .items_center()
-                            .gap(px(6.0))
+                            .gap(px(7.0))
                             .cursor_pointer()
-                            .hover(move |s| s.bg(hover_bg))
+                            .hover(move |s| s.bg(hover_bg).border_color(pill_border_hover))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 cx.stop_propagation();
                                 if this.tracks.is_empty() {
@@ -538,15 +583,13 @@ pub fn render_sidebar(
                                 }
                                 cx.notify();
                             }))
-                            .when(app.is_scanning, |d| {
-                                d.child(
-                                    div()
-                                        .size(px(6.0))
-                                        .flex_shrink_0()
-                                        .rounded(px(Radii::PILL))
-                                        .bg(palette.accent),
-                                )
-                            })
+                            .child(
+                                div()
+                                    .size(px(6.0))
+                                    .flex_shrink_0()
+                                    .rounded(px(Radii::PILL))
+                                    .bg(dot_col),
+                            )
                             .child(
                                 div()
                                     .flex_1()
@@ -556,6 +599,11 @@ pub fn render_sidebar(
                                     .font_weight(gpui::FontWeight::MEDIUM)
                                     .text_color(palette.text_muted)
                                     .child(footer_summary),
+                            )
+                            .child(
+                                icon_svg("icons/refresh.svg", 12.5, palette.text_muted)
+                                    .opacity(0.45)
+                                    .group_hover("sb-lib-pill", |s| s.opacity(1.0)),
                             ),
                     )
                 }),

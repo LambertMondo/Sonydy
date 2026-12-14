@@ -1,8 +1,9 @@
-use crate::app::{ActiveView, SonydyApp};
+use crate::app::{ActiveView, AlbumSort, SonydyApp};
+use crate::models::track::format_total_minutes;
 use crate::theme::{PageFamily, Radii, ThemePalette};
 use crate::ui::components::album_card::render_album_card;
 use crate::ui::components::artwork::artwork_box;
-use crate::ui::components::button::{glass_button, icon_svg, primary_button};
+use crate::ui::components::button::{glass_button, icon_svg, primary_button, tinted_button};
 use crate::ui::components::glass_panel::{family_badge, format_badge, glass_card};
 use crate::ui::components::track_row::{render_track_list, TrackRowOptions};
 use crate::ui::layout::LayoutMode;
@@ -13,7 +14,7 @@ use gpui::{
 use std::rc::Rc;
 use std::time::Duration;
 
-/// Grille d'albums virtualisée (`uniform_list` par rangée de cartes) :
+/// Grille d'albums virtualisée (`uniform_list` par rangée de cartes) avec tri A–Z / Artiste / Année :
 /// même avec 500+ albums, seules les ~4 rangées visibles sont rendues en mémoire.
 pub fn render_albums_view(
     app: &SonydyApp,
@@ -28,13 +29,63 @@ pub fn render_albums_view(
     let gap = if is_mobile { 12.0 } else { 16.0 };
     let min_card_w = if is_mobile { 148.0 } else { 168.0 };
     let cols = (((avail_w + gap) / (min_card_w + gap)).floor() as usize).clamp(2, 5);
-    // Largeur fluide exacte : les `cols` cartes remplissent 100 % de la ligne sans bande vide à droite.
     let card_w = ((avail_w - gap * (cols as f32 - 1.0)) / cols as f32)
         .floor()
         .max(120.0);
-    let total_albums = app.albums.len();
+
+    let sorted = Rc::new(app.sorted_albums());
+    let total_albums = sorted.len();
     let row_count = total_albums.div_ceil(cols);
-    let palette_copy = palette.clone();
+    let total_secs: f64 = app.tracks.iter().map(|t| t.duration_secs).sum();
+    let current_sort = app.album_sort;
+    let current_album_title = app.current_track().map(|t| t.album.clone());
+    let is_playing = app.playback.is_playing;
+    let palette_copy = *palette;
+
+    let mut sort_pills = div().flex().items_center().gap(px(6.0));
+    for mode in AlbumSort::ALL {
+        let active = current_sort == mode;
+        let hover_bg = palette.surface_hover;
+        sort_pills = sort_pills.child(
+            div()
+                .id(("alb-sort", mode as usize))
+                .h(px(30.0))
+                .px(px(11.0))
+                .rounded(px(Radii::PILL))
+                .bg(if active {
+                    palette.accent_soft
+                } else {
+                    palette.surface
+                })
+                .border_1()
+                .border_color(if active {
+                    palette.accent
+                } else {
+                    palette.border
+                })
+                .flex()
+                .items_center()
+                .text_size(px(12.0))
+                .font_weight(if active {
+                    gpui::FontWeight::SEMIBOLD
+                } else {
+                    gpui::FontWeight::MEDIUM
+                })
+                .text_color(if active {
+                    palette.accent
+                } else {
+                    palette.text_secondary
+                })
+                .cursor_pointer()
+                .when(!active, |d| d.hover(move |s| s.bg(hover_bg)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.album_sort = mode;
+                    cx.notify();
+                }))
+                .child(mode.label()),
+        );
+    }
 
     div()
         .flex_1()
@@ -42,38 +93,67 @@ pub fn render_albums_view(
         .w_full()
         .flex()
         .flex_col()
-        .gap(px(18.0))
+        .gap(px(16.0))
         .child(
             div()
                 .flex()
-                .flex_col()
-                .gap(px(4.0))
+                .items_end()
+                .justify_between()
+                .flex_wrap()
+                .gap(px(10.0))
                 .child(
                     div()
                         .flex()
-                        .items_center()
-                        .gap(px(10.0))
+                        .flex_col()
+                        .gap(px(4.0))
                         .child(
                             div()
-                                .text_size(px((if is_mobile { 22.0 } else { 26.0 }) * scale))
-                                .font_weight(gpui::FontWeight::EXTRA_BOLD)
-                                .text_color(palette.text_primary)
-                                .child("Albums"),
+                                .flex()
+                                .items_center()
+                                .gap(px(10.0))
+                                .child(
+                                    div()
+                                        .text_size(px((if is_mobile { 22.0 } else { 25.0 }) * scale))
+                                        .font_weight(gpui::FontWeight::EXTRA_BOLD)
+                                        .text_color(palette.text_primary)
+                                        .child("Albums"),
+                                )
+                                .child(family_badge(
+                                    format!("{total_albums}"),
+                                    PageFamily::Albums,
+                                    palette,
+                                )),
                         )
-                        .child(family_badge(
-                            format!("{total_albums}"),
-                            PageFamily::Albums,
-                            palette,
-                        )),
+                        .child(
+                            div()
+                                .text_size(px(13.0 * scale))
+                                .text_color(palette.text_secondary)
+                                .child(format!(
+                                    "{total_albums} albums · {} morceaux · {}",
+                                    app.tracks.len(),
+                                    format_total_minutes(total_secs)
+                                )),
+                        ),
                 )
-                .child(
-                    div()
-                        .text_size(px(13.2 * scale))
-                        .text_color(palette.text_secondary)
-                        .child("Pochettes extraites et recadrées automatiquement"),
-                ),
+                .when(total_albums > 1, |d| {
+                    d.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .when(!is_mobile, |d| {
+                                d.child(
+                                    div()
+                                        .text_size(px(12.0))
+                                        .text_color(palette.text_muted)
+                                        .child("Tri :"),
+                                )
+                            })
+                            .child(sort_pills),
+                    )
+                }),
         )
-        .child(if app.albums.is_empty() {
+        .child(if sorted.is_empty() {
             glass_card(palette)
                 .p(px(36.0))
                 .flex()
@@ -89,12 +169,11 @@ pub fn render_albums_view(
                 )
                 .into_any_element()
         } else {
-            // +1 rangée tampon transparente en fin de grille pour dégager la dernière ligne d'albums
-            // au-dessus du dock lecteur et de la barre mobile flottante.
+            let sorted_grid = Rc::clone(&sorted);
             uniform_list(
                 "albums-virtual-grid",
                 row_count + 1,
-                cx.processor(move |this, range: std::ops::Range<usize>, _window, cx| {
+                cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
                     let mut rows = Vec::with_capacity(range.len());
                     for row_idx in range {
                         if row_idx >= row_count {
@@ -102,7 +181,7 @@ pub fn render_albums_view(
                             continue;
                         }
                         let start = row_idx * cols;
-                        let end = (start + cols).min(this.albums.len());
+                        let end = (start + cols).min(sorted_grid.len());
                         let mut row = div()
                             .w_full()
                             .pb(px(gap))
@@ -110,11 +189,14 @@ pub fn render_albums_view(
                             .flex_row()
                             .gap(px(gap));
                         for idx in start..end {
-                            let alb = this.albums[idx].clone();
+                            let alb = &sorted_grid[idx];
+                            let is_cur = current_album_title.as_deref() == Some(alb.title.as_str());
                             row = row.child(render_album_card(
-                                &alb,
+                                alb,
                                 idx,
                                 card_w,
+                                is_cur,
+                                is_playing,
                                 &palette_copy,
                                 scale,
                                 cx,
@@ -159,8 +241,10 @@ pub fn render_album_detail_view(
         .filter_map(|&id| app.track_by_id(id).cloned())
         .collect();
     let first_id = tracks.first().map(|t| t.id);
-    let queue = album.track_ids.clone();
+    let queue_play = album.track_ids.clone();
+    let queue_shuffle = album.track_ids.clone();
     let queue_list = Rc::new(album.track_ids.clone());
+    let ctx_label = format!("Depuis « {} »", album.title);
 
     let eyebrow = match (&album.genre, album.year) {
         (Some(g), Some(y)) => format!("{} · {y}", g.to_uppercase()),
@@ -198,7 +282,7 @@ pub fn render_album_detail_view(
                 .child(artwork_box(
                     album.artwork_path.as_ref(),
                     &album.title,
-                    if is_mobile { 164.0 } else { 188.0 },
+                    if is_mobile { 164.0 } else { 180.0 },
                     Radii::CARD,
                     palette,
                 ))
@@ -256,6 +340,8 @@ pub fn render_album_detail_view(
                                     .pt(px(8.0))
                                     .flex()
                                     .items_center()
+                                    .flex_wrap()
+                                    .when(is_mobile, |d| d.justify_center())
                                     .gap(px(8.0))
                                     .child(
                                         primary_button(
@@ -266,7 +352,24 @@ pub fn render_album_detail_view(
                                         )
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             cx.stop_propagation();
-                                            this.play_track(tid, Some(queue.clone()));
+                                            this.play_track_with_context(
+                                                tid,
+                                                Some(queue_play.clone()),
+                                                ctx_label.clone(),
+                                            );
+                                            cx.notify();
+                                        })),
+                                    )
+                                    .child(
+                                        tinted_button(
+                                            "album-shuffle",
+                                            Some("icons/shuffle.svg"),
+                                            "Aléatoire",
+                                            palette,
+                                        )
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.start_shuffled_playback(queue_shuffle.clone());
                                             cx.notify();
                                         })),
                                     ),
@@ -281,8 +384,8 @@ pub fn render_album_detail_view(
                 .gap(px(10.0))
                 .child(
                     div()
-                        .text_size(px(16.0 * scale))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_size(px(15.5 * scale))
+                        .font_weight(gpui::FontWeight::BOLD)
                         .text_color(palette.text_primary)
                         .child("Pistes de l'album"),
                 )

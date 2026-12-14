@@ -123,6 +123,13 @@ const ICONS: &[(&str, &[u8])] = &[
     ),
     ("icons/check.svg", include_bytes!("../assets/icons/check.svg")),
     ("icons/star.svg", include_bytes!("../assets/icons/star.svg")),
+    ("icons/help.svg", include_bytes!("../assets/icons/help.svg")),
+    ("icons/edit.svg", include_bytes!("../assets/icons/edit.svg")),
+    ("icons/queue.svg", include_bytes!("../assets/icons/queue.svg")),
+    (
+        "icons/recenter.svg",
+        include_bytes!("../assets/icons/recenter.svg"),
+    ),
 ];
 
 impl AssetSource for SonydyAssets {

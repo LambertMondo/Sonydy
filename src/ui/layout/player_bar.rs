@@ -1,9 +1,9 @@
 use crate::app::SonydyApp;
 use crate::models::track::format_seconds;
 use crate::models::RepeatMode;
-use crate::theme::{Radii, ThemePalette};
+use crate::theme::{rgba_u8, Radii, ThemePalette};
 use crate::ui::components::artwork::{ambient_chrome_layer, artwork_box};
-use crate::ui::components::button::{icon_button, play_circle_button};
+use crate::ui::components::button::{icon_button, icon_svg, play_circle_button};
 use crate::ui::components::glass_panel::{format_badge, glass_elevated};
 use crate::ui::components::slider::interactive_slider;
 use crate::ui::layout::LayoutMode;
@@ -122,7 +122,12 @@ pub fn render_player_bar(
                                                     .truncate()
                                                     .child(mobile_subtitle),
                                             ),
-                                    ),
+                                    )
+                                    .child(icon_svg(
+                                        "icons/chevron-up.svg",
+                                        14.0,
+                                        palette.text_muted,
+                                    )),
                             )
                             .child(
                                 div()
@@ -243,15 +248,18 @@ pub fn render_player_bar(
     let min_center_w = if compact_dock { 226.0 } else { 286.0 };
     let side_w = ((dock_w - card_px * 2.0 - col_gap * 2.0 - min_center_w) / 2.0)
         .floor()
-        .clamp(124.0, 236.0);
+        .clamp(124.0, 256.0);
     let art_sz = if compact_dock { 40.0 } else { 48.0 };
-    let show_dock_format = app.settings.show_format_badges && dock_w >= 760.0;
+    let show_dock_format = app.settings.show_format_badges && dock_w >= 820.0;
+    let show_dock_fav = dock_w >= 640.0;
+    let current_id = current.as_ref().map(|t| t.id);
+    let is_current_fav = current.as_ref().is_some_and(|t| t.is_favorite);
     let vol_w = if dock_w < 640.0 {
         48.0
     } else if compact_dock {
-        60.0
+        56.0
     } else {
-        82.0
+        76.0
     };
     let side_btn_sz = if compact_dock { 26.0 } else { 30.0 };
     let nav_btn_sz = if compact_dock { 30.0 } else { 34.0 };
@@ -285,10 +293,11 @@ pub fn render_player_bar(
                     ),
                     |d, bg| d.child(bg),
                 )
-                // Gauche : Pochette cliquable + Titre / Artiste (sans bouton cœur qui coupait le titre)
+                // Gauche : Pochette cliquable (chevron ↑ au survol) + Titre / Artiste pleine largeur
                 .child(
                     div()
                         .relative()
+                        .group("dock-cover")
                         .w(px(side_w))
                         .flex_shrink_0()
                         .overflow_hidden()
@@ -298,9 +307,9 @@ pub fn render_player_bar(
                         .child(
                             div()
                                 .id("dock-open-now-playing")
+                                .relative()
                                 .flex_shrink_0()
                                 .cursor_pointer()
-                                .hover(|s| s.opacity(0.92))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     cx.stop_propagation();
                                     this.open_now_playing(window, cx);
@@ -312,7 +321,24 @@ pub fn render_player_bar(
                                     art_sz,
                                     Radii::CONTROL,
                                     palette,
-                                )),
+                                ))
+                                .child(
+                                    div()
+                                        .absolute()
+                                        .inset_0()
+                                        .rounded(px(Radii::CONTROL))
+                                        .bg(rgba_u8(16, 14, 18, 0.52))
+                                        .opacity(0.0)
+                                        .group_hover("dock-cover", |s| s.opacity(1.0))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .child(icon_svg(
+                                            "icons/chevron-up.svg",
+                                            16.0,
+                                            rgba_u8(255, 252, 247, 1.0),
+                                        )),
+                                ),
                         )
                         .child(
                             div()
@@ -474,7 +500,7 @@ pub fn render_player_bar(
                                 ),
                         ),
                 )
-                // Droite : Format (si activé) + Vue immersive + Volume (symétrique à la gauche)
+                // Droite : Format (si activé) + Favori ♥ + File ☰ + Volume (sans jamais rogner le titre)
                 .child(
                     div()
                         .w(px(side_w))
@@ -483,22 +509,49 @@ pub fn render_player_bar(
                         .flex()
                         .items_center()
                         .justify_end()
-                        .gap(px(if compact_dock { 4.0 } else { 6.0 }))
+                        .gap(px(if compact_dock { 3.0 } else { 5.0 }))
                         .when(show_dock_format, |d| {
                             d.child(format_badge(format_label, palette))
                         })
+                        .when(show_dock_fav, |d| {
+                            d.when_some(current_id, |d, tid| {
+                                d.child(
+                                    icon_button(
+                                        "dock-fav",
+                                        if is_current_fav {
+                                            "icons/heart-filled.svg"
+                                        } else {
+                                            "icons/heart.svg"
+                                        },
+                                        14.5,
+                                        side_btn_sz,
+                                        if is_current_fav {
+                                            palette.heart
+                                        } else {
+                                            palette.text_secondary
+                                        },
+                                        palette,
+                                    )
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.toggle_favorite(tid);
+                                        cx.notify();
+                                    })),
+                                )
+                            })
+                        })
                         .child(
                             icon_button(
-                                "dock-expand-np",
-                                "icons/expand.svg",
-                                14.5,
+                                "dock-open-queue",
+                                "icons/queue.svg",
+                                15.0,
                                 side_btn_sz,
                                 palette.text_secondary,
                                 palette,
                             )
                             .on_click(cx.listener(|this, _, window, cx| {
                                 cx.stop_propagation();
-                                this.open_now_playing(window, cx);
+                                this.open_now_playing_with_queue(window, cx);
                                 cx.notify();
                             })),
                         )

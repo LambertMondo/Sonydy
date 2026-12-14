@@ -34,7 +34,10 @@ pub fn render_shell(
     let inner_r = inner_window_rounding(window);
     let csd_inset = if eff_rounding > 0.0 { 28.0 } else { 0.0 };
     let modal_layer = render_modals(app, layout, inner_r, &palette, cx);
-    let toast_msg = app.toast.as_ref().map(|(m, _)| m.clone());
+    let toast_data = app
+        .toast
+        .as_ref()
+        .map(|(m, _, undo)| (m.clone(), undo.is_some()));
 
     let is_mobile = layout == LayoutMode::Mobile;
 
@@ -146,18 +149,22 @@ pub fn render_shell(
             && !app.tracks.is_empty();
 
         let is_virtualized_view = if !app.search_query.trim().is_empty() {
-            let q = app.search_query.trim().to_lowercase();
-            let count = app
-                .tracks
-                .iter()
-                .filter(|t| {
-                    t.title.to_lowercase().contains(&q)
-                        || t.artist.to_lowercase().contains(&q)
-                        || t.album.to_lowercase().contains(&q)
-                        || t.format.to_lowercase().contains(&q)
-                })
-                .count();
-            count > VIRTUALIZE_THRESHOLD
+            if app.search_filter != crate::app::SearchFilter::Tracks {
+                false
+            } else {
+                let q = app.search_query.trim().to_lowercase();
+                let count = app
+                    .tracks
+                    .iter()
+                    .filter(|t| {
+                        t.title.to_lowercase().contains(&q)
+                            || t.artist.to_lowercase().contains(&q)
+                            || t.album.to_lowercase().contains(&q)
+                            || t.format.to_lowercase().contains(&q)
+                    })
+                    .count();
+                count > VIRTUALIZE_THRESHOLD
+            }
         } else {
             match app.active_view {
                 ActiveView::Home | ActiveView::MostPlayed => !app.tracks.is_empty(),
@@ -172,7 +179,8 @@ pub fn render_shell(
         let base_pt = if is_mobile { 14.0 } else { 22.0 };
 
         let active_content = if !app.search_query.trim().is_empty() {
-            views::home::render_search_view(app, layout, &palette, cx).into_any_element()
+            views::home::render_search_view(app, layout, content_width_px, &palette, cx)
+                .into_any_element()
         } else {
             match &app.active_view {
                 ActiveView::Home => views::home::render_home_view(
@@ -455,15 +463,16 @@ pub fn render_shell(
         .child(render_titlebar(app, layout, inner_r, &palette, cx))
         .child(content_body)
         .when_some(modal_layer, |d, modal| d.child(modal))
-        // Toast façon `AppSnackbar` CamerInd : apparition fluide, clic pour fermer (4 s)
-        .when_some(toast_msg, |d, msg| {
+        // Toast discret : apparition fluide, clic pour fermer, bouton « Annuler » si réversible
+        .when_some(toast_data, |d, (msg, has_undo)| {
+            let undo_hover = palette.accent_soft;
             d.child(
                 div()
                     .id("sonydy-toast")
                     .absolute()
                     .top(px(52.0))
                     .right(px(16.0))
-                    .max_w(px(420.0))
+                    .max_w(px(440.0))
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
@@ -476,10 +485,42 @@ pub fn render_shell(
                             .py(px(9.0))
                             .rounded(px(Radii::PANEL))
                             .border_color(palette.tinted_border)
-                            .text_size(px(12.8))
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                            .text_color(palette.text_primary)
-                            .child(msg)
+                            .flex()
+                            .items_center()
+                            .gap(px(12.0))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(px(12.8))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(palette.text_primary)
+                                    .child(msg),
+                            )
+                            .when(has_undo, |d| {
+                                d.child(
+                                    div()
+                                        .id("sonydy-toast-undo")
+                                        .flex_shrink_0()
+                                        .px(px(10.0))
+                                        .py(px(4.0))
+                                        .rounded(px(Radii::PILL))
+                                        .bg(palette.tinted_bg)
+                                        .border_1()
+                                        .border_color(palette.tinted_border)
+                                        .text_size(px(12.0))
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .text_color(palette.accent)
+                                        .cursor_pointer()
+                                        .hover(move |s| s.bg(undo_hover))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.trigger_undo();
+                                            cx.notify();
+                                        }))
+                                        .child("Annuler"),
+                                )
+                            })
                             .with_animation(
                                 ("toast-appear", app.toast_anim_epoch),
                                 Animation::new(Duration::from_millis(190))

@@ -38,7 +38,7 @@ pub fn palette(glass_alpha: f32) -> ThemePalette {
         shadow_color: rgba_u8(0, 0, 0, 0.0), // Zéro ombre sur le noir OLED
         ambient_primary: rgba_u8(229, 192, 137, 0.20),
         ambient_secondary: rgba_u8(120, 120, 120, 0.14),
-        now_playing_veil: rgba_u8(8, 8, 10, 0.42),
+        now_playing_veil: rgba_u8(8, 8, 10, 0.54),
         window_bg_rgb,
         surface_rgb,
         text_primary_rgb,

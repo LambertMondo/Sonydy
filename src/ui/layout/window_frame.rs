@@ -196,13 +196,8 @@ pub fn render_titlebar(
     let close_hover = rgba_u8(215, 72, 68, 0.88);
     let close_hover_fg = rgba_u8(255, 250, 248, 1.0);
 
-    let title_label = if app.now_playing_open {
-        "En cours de lecture".to_string()
-    } else if !app.search_query.trim().is_empty() {
-        format!("Recherche · {}", app.search_query)
-    } else {
-        app.active_view.title().to_string()
-    };
+    let title_label = app.titlebar_breadcrumb();
+    let text_primary = palette.text_primary;
 
     let titlebar_bg = if app.now_playing_open && layout == LayoutMode::Mobile {
         // Sur Mobile sans rail gauche, la barre haute fusionne dans le flou velouté du lecteur
@@ -275,6 +270,35 @@ pub fn render_titlebar(
                 .on_mouse_down(MouseButton::Left, |_, _, cx| {
                     cx.stop_propagation();
                 })
+                .when(layout != LayoutMode::Mobile, |d| {
+                    let shortcuts_open = app.modal == crate::app::ModalState::Shortcuts;
+                    d.child(
+                        div()
+                            .id("win-shortcuts")
+                            .size(px(28.0))
+                            .rounded(px(Radii::CONTROL))
+                            .when(shortcuts_open, |d| d.bg(palette.accent_soft))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(hover_bg))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.open_shortcuts_modal();
+                                cx.notify();
+                            }))
+                            .child(icon_svg(
+                                "icons/help.svg",
+                                14.0,
+                                if shortcuts_open {
+                                    palette.accent
+                                } else {
+                                    palette.text_secondary
+                                },
+                            )),
+                    )
+                })
                 .when(layout == LayoutMode::Mobile, |d| {
                     let on_settings =
                         app.search_query.is_empty() && app.active_view == ActiveView::Settings;
@@ -310,8 +334,9 @@ pub fn render_titlebar(
                 .child(
                     div()
                         .id("win-toggle-compact")
+                        .group("tb-mini")
                         .h(px(26.0))
-                        .px(px(8.0))
+                        .px(px(9.0))
                         .rounded(px(Radii::CONTROL))
                         .bg(if layout == LayoutMode::Mobile {
                             palette.accent_soft
@@ -334,20 +359,27 @@ pub fn render_titlebar(
                             this.toggle_compact_window(window);
                             cx.notify();
                         }))
-                        .child(icon_svg(
-                            "icons/compact.svg",
-                            13.0,
-                            if layout == LayoutMode::Mobile {
-                                palette.accent
-                            } else {
-                                palette.text_secondary
-                            },
-                        ))
+                        .child(
+                            icon_svg(
+                                "icons/compact.svg",
+                                13.5,
+                                if layout == LayoutMode::Mobile {
+                                    palette.accent
+                                } else {
+                                    palette.text_secondary
+                                },
+                            )
+                            .when(layout != LayoutMode::Mobile, |s| {
+                                s.group_hover("tb-mini", move |st| st.text_color(text_primary))
+                            }),
+                        )
                         .when(layout == LayoutMode::Desktop, |d| {
                             d.child(
                                 div()
                                     .text_size(px(11.5))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(palette.text_secondary)
+                                    .group_hover("tb-mini", move |st| st.text_color(text_primary))
                                     .child("Mini"),
                             )
                         }),
@@ -387,18 +419,22 @@ pub fn render_titlebar(
                 .child(
                     div()
                         .id("win-close")
+                        .group("win-close")
                         .size(px(28.0))
                         .rounded(px(8.0))
                         .flex()
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
-                        .hover(move |s| s.bg(close_hover).text_color(close_hover_fg))
+                        .hover(move |s| s.bg(close_hover))
                         .on_click(cx.listener(|this, _, window, cx| {
                             cx.stop_propagation();
                             this.request_close_window(window, cx);
                         }))
-                        .child(icon_svg("icons/close.svg", 13.5, palette.text_secondary)),
+                        .child(
+                            icon_svg("icons/close.svg", 13.5, palette.text_secondary)
+                                .group_hover("win-close", move |s| s.text_color(close_hover_fg)),
+                        ),
                 ),
         )
 }

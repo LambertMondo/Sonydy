@@ -564,3 +564,23 @@ fn test_track_table_sort_cycling_and_most_played_family() {
         assert!(bg.a > 0.05 && bg.a < 0.5);
     }
 }
+
+#[test]
+fn test_playlist_edit_and_ux_defaults() {
+    use crate::app::{AlbumSort, SearchFilter, SettingsTab};
+
+    let db = Database::open_in_memory().expect("open in-memory db");
+    let pl = db.create_playlist("Brouillon", "Ancienne desc").unwrap();
+    db.update_playlist(pl.id, "Matins Calmes", "Piano & café")
+        .unwrap();
+    let all = db.list_playlists().unwrap();
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].name, "Matins Calmes");
+    assert_eq!(all[0].description, "Piano & café");
+
+    // Paramètres : 4 onglets sans filtre « Tout », démarrage direct sur Apparence
+    assert_eq!(SettingsTab::ALL.len(), 4);
+    assert_eq!(SettingsTab::ALL[0], SettingsTab::Appearance);
+    assert_eq!(AlbumSort::ALL.len(), 3);
+    assert_eq!(SearchFilter::Tracks, SearchFilter::Tracks);
+}

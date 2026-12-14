@@ -106,12 +106,89 @@ pub fn build_shuffled_queue(base: &[i64], current_first: Option<i64>) -> Vec<i64
     out
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlbumSort {
+    Alpha,
+    Artist,
+    Year,
+}
+
+impl AlbumSort {
+    pub const ALL: [Self; 3] = [Self::Alpha, Self::Artist, Self::Year];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Alpha => "A–Z",
+            Self::Artist => "Artiste",
+            Self::Year => "Année",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchFilter {
+    Tracks,
+    Albums,
+    All,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsTab {
+    Appearance,
+    Audio,
+    Library,
+    Application,
+}
+
+impl SettingsTab {
+    pub const ALL: [Self; 4] = [
+        Self::Appearance,
+        Self::Audio,
+        Self::Library,
+        Self::Application,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Appearance => "Apparence",
+            Self::Audio => "Audio",
+            Self::Library => "Bibliothèque",
+            Self::Application => "Application",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UndoAction {
+    RestorePlaylistTrack { playlist_id: i64, track_id: i64 },
+    RestoreLibraryFolder(PathBuf),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModalState {
     None,
-    CreatePlaylist { name: String, description: String },
-    AddToPlaylist { track_id: i64 },
-    CloseConfirm { remember: bool },
+    CreatePlaylist {
+        name: String,
+        description: String,
+        pending_track_id: Option<i64>,
+    },
+    EditPlaylist {
+        playlist_id: i64,
+        name: String,
+        description: String,
+    },
+    ConfirmDeletePlaylist {
+        playlist_id: i64,
+        name: String,
+        track_count: usize,
+    },
+    AddToPlaylist {
+        track_id: i64,
+    },
+    Shortcuts,
+    CloseConfirm {
+        remember: bool,
+    },
 }
 
 /// État persistant vivant en continu (fenêtre ouverte ET arrière-plan dans la barre système) :
@@ -139,6 +216,7 @@ pub struct SonydySession {
     /// File active réellement jouée (identique à `base_queue` ou mélangée Fisher-Yates)
     pub queue: Vec<i64>,
     pub current_track_id: Option<i64>,
+    pub playback_context_label: String,
     pub blurred_backdrop: Option<PathBuf>,
 
     // État de navigation préservé entre masquage et réouverture
@@ -198,6 +276,7 @@ impl SonydySession {
             base_queue: Vec::new(),
             queue: Vec::new(),
             current_track_id: None,
+            playback_context_label: "Depuis « Tous les morceaux »".to_string(),
             blurred_backdrop: None,
             active_view: ActiveView::Home,
             now_playing_open: false,
@@ -608,6 +687,7 @@ impl SonydySession {
         self.persist_settings();
         self.base_queue = base;
         self.queue = build_shuffled_queue(&self.base_queue, None);
+        self.playback_context_label = "File aléatoire".to_string();
         if let Some(&first_id) = self.queue.first() {
             self.play_track(first_id, None);
         }
@@ -744,12 +824,16 @@ pub struct SonydyApp {
 
     // UI Interactive state
     pub search_query: String,
+    pub search_filter: SearchFilter,
+    pub album_sort: AlbumSort,
+    pub settings_tab: SettingsTab,
     pub queue_search_query: String,
     pub active_input: ActiveInput,
     pub now_playing_mobile_queue: bool,
+    pub queue_panel_hidden: bool,
     pub modal: ModalState,
     pub is_scanning: bool,
-    pub toast: Option<(String, Instant)>,
+    pub toast: Option<(String, Instant, Option<UndoAction>)>,
 
     // Window UX state
     pub last_titlebar_click: Option<Instant>,
@@ -839,9 +923,13 @@ impl SonydyApp {
             allow_window_close: false,
             image_cache,
             search_query: String::new(),
+            search_filter: SearchFilter::Tracks,
+            album_sort: AlbumSort::Alpha,
+            settings_tab: SettingsTab::Appearance,
             queue_search_query: String::new(),
             active_input: ActiveInput::None,
             now_playing_mobile_queue: false,
+            queue_panel_hidden: false,
             modal: ModalState::None,
             is_scanning: false,
             toast: None,
@@ -1094,6 +1182,112 @@ impl SonydyApp {
         });
     }
 
+    pub fn open_now_playing_with_queue(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.queue_panel_hidden = false;
+        self.open_now_playing(window, cx);
+    }
+
+    pub fn toggle_queue_panel_hidden(&mut self) {
+        self.queue_panel_hidden = !self.queue_panel_hidden;
+    }
+
+    pub fn open_shortcuts_modal(&mut self) {
+        if self.modal == ModalState::Shortcuts {
+            self.modal = ModalState::None;
+        } else {
+            self.modal = ModalState::Shortcuts;
+            self.active_input = ActiveInput::None;
+            self.modal_anim_epoch = self.modal_anim_epoch.wrapping_add(1);
+        }
+    }
+
+    /// Fil d'Ariane clair pour la barre de titre (ex. « Albums › Nocturne 04 »).
+    pub fn titlebar_breadcrumb(&self) -> String {
+        if self.now_playing_open {
+            return "En cours de lecture".to_string();
+        }
+        if !self.search_query.trim().is_empty() {
+            return format!("Recherche · « {} »", self.search_query.trim());
+        }
+        match &self.active_view {
+            ActiveView::AlbumDetail(key) => {
+                if let Some(alb) = self.albums.iter().find(|a| a.key == *key) {
+                    format!("Albums › {}", alb.title)
+                } else {
+                    "Albums".to_string()
+                }
+            }
+            ActiveView::PlaylistDetail(id) => {
+                if let Some(pl) = self.playlists.iter().find(|p| p.id == *id) {
+                    format!("Playlists › {}", pl.name)
+                } else {
+                    "Playlists".to_string()
+                }
+            }
+            other => other.title().to_string(),
+        }
+    }
+
+    /// Albums triés selon `album_sort` (A–Z, Artiste ou Année décroissante).
+    pub fn sorted_albums(&self) -> Vec<Album> {
+        let mut out = self.albums.clone();
+        match self.album_sort {
+            AlbumSort::Alpha => {
+                out.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+            }
+            AlbumSort::Artist => {
+                out.sort_by(|a, b| {
+                    a.artist
+                        .to_lowercase()
+                        .cmp(&b.artist.to_lowercase())
+                        .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+                });
+            }
+            AlbumSort::Year => {
+                out.sort_by(|a, b| {
+                    b.year
+                        .unwrap_or(0)
+                        .cmp(&a.year.unwrap_or(0))
+                        .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+                });
+            }
+        }
+        out
+    }
+
+    /// Jusqu'à `limit` albums pour le bandeau « Reprendre l'écoute » (les plus récemment écoutés
+    /// ou les plus écoutés en priorité, complétés par les albums disponibles).
+    pub fn recent_albums(&self, limit: usize) -> Vec<Album> {
+        let mut scored: Vec<(i64, u64, usize)> = self
+            .albums
+            .iter()
+            .enumerate()
+            .map(|(idx, alb)| {
+                let mut last_ts = 0i64;
+                let mut plays = 0u64;
+                for &tid in &alb.track_ids {
+                    if let Some(t) = self.track_by_id(tid) {
+                        if let Some(ts) = t.last_played_at {
+                            last_ts = last_ts.max(ts);
+                        }
+                        plays += t.play_count;
+                    }
+                }
+                (last_ts, plays, idx)
+            })
+            .collect();
+        scored.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| b.1.cmp(&a.1))
+                .then_with(|| a.2.cmp(&b.2))
+        });
+        scored
+            .into_iter()
+            .take(limit)
+            .map(|(_, _, idx)| self.albums[idx].clone())
+            .collect()
+    }
+
     /// Positionne la file d'attente exactement sur le morceau actuellement joué (en haut de liste).
     pub fn scroll_queue_to_current(&self) {
         let active_queue = if self.queue.is_empty() {
@@ -1179,11 +1373,92 @@ impl SonydyApp {
     }
 
     pub fn show_toast(&mut self, message: impl Into<String>) {
-        self.toast = Some((message.into(), Instant::now()));
+        self.toast = Some((message.into(), Instant::now(), None));
         self.toast_anim_epoch = self.toast_anim_epoch.wrapping_add(1);
     }
 
+    pub fn show_toast_with_undo(&mut self, message: impl Into<String>, undo: UndoAction) {
+        self.toast = Some((message.into(), Instant::now(), Some(undo)));
+        self.toast_anim_epoch = self.toast_anim_epoch.wrapping_add(1);
+    }
+
+    pub fn trigger_undo(&mut self) {
+        let Some((_, _, Some(action))) = self.toast.take() else {
+            return;
+        };
+        match action {
+            UndoAction::RestorePlaylistTrack {
+                playlist_id,
+                track_id,
+            } => {
+                if self.db.add_track_to_playlist(playlist_id, track_id).is_ok() {
+                    if let Some(pl) = self.playlists.iter_mut().find(|p| p.id == playlist_id)
+                        && !pl.track_ids.contains(&track_id)
+                    {
+                        pl.track_ids.push(track_id);
+                    }
+                    self.show_toast("Morceau restauré dans la playlist");
+                }
+            }
+            UndoAction::RestoreLibraryFolder(folder) => {
+                if !self.settings.library_folders.contains(&folder) {
+                    {
+                        let s = self.session.as_mut().unwrap();
+                        s.settings.library_folders.push(folder.clone());
+                        s.persist_settings();
+                        s.watcher
+                            .update_folders(&s.settings.library_folders, s.settings.watch_folders);
+                    }
+                    self.show_toast("Dossier restauré — indexation en cours…");
+                    self.trigger_rescan(false);
+                }
+            }
+        }
+    }
+
+    fn default_context_label_for_view(&self) -> String {
+        if !self.search_query.trim().is_empty() {
+            return format!("Recherche « {} »", self.search_query.trim());
+        }
+        match &self.active_view {
+            ActiveView::Home => "Depuis « Tous les morceaux »".to_string(),
+            ActiveView::MostPlayed => "Depuis « Populaires »".to_string(),
+            ActiveView::Favorites => "Depuis « Favoris »".to_string(),
+            ActiveView::AlbumDetail(key) => self
+                .albums
+                .iter()
+                .find(|a| a.key == *key)
+                .map(|a| format!("Depuis « {} »", a.title))
+                .unwrap_or_else(|| "Depuis les albums".to_string()),
+            ActiveView::PlaylistDetail(id) => self
+                .playlists
+                .iter()
+                .find(|p| p.id == *id)
+                .map(|p| format!("Depuis « {} »", p.name))
+                .unwrap_or_else(|| "Depuis les playlists".to_string()),
+            _ => "Depuis votre bibliothèque".to_string(),
+        }
+    }
+
     pub fn play_track(&mut self, track_id: i64, context_queue: Option<Vec<i64>>) {
+        if context_queue.is_some() {
+            let ctx_label = self.default_context_label_for_view();
+            self.playback_context_label = ctx_label;
+        }
+        self.session
+            .as_mut()
+            .unwrap()
+            .play_track(track_id, context_queue);
+        self.gc_pending = true;
+    }
+
+    pub fn play_track_with_context(
+        &mut self,
+        track_id: i64,
+        context_queue: Option<Vec<i64>>,
+        context_label: impl Into<String>,
+    ) {
+        self.playback_context_label = context_label.into();
         self.session
             .as_mut()
             .unwrap()
@@ -1290,11 +1565,12 @@ impl SonydyApp {
             needs_redraw = true;
         }
 
-        if let Some((_, created)) = &self.toast
-            && created.elapsed() > Duration::from_millis(4000)
-        {
-            self.toast = None;
-            needs_redraw = true;
+        if let Some((_, created, ref undo)) = self.toast {
+            let ttl = if undo.is_some() { 5500 } else { 3600 };
+            if created.elapsed() > Duration::from_millis(ttl) {
+                self.toast = None;
+                needs_redraw = true;
+            }
         }
 
         // Collecte mémoire automatique (restitution des pages libres au noyau + purge cache SQLite)
@@ -1320,34 +1596,115 @@ impl SonydyApp {
         self.modal = ModalState::CreatePlaylist {
             name: String::new(),
             description: String::new(),
+            pending_track_id: None,
         };
         self.active_input = ActiveInput::NewPlaylistName;
         self.modal_anim_epoch = self.modal_anim_epoch.wrapping_add(1);
     }
 
-    pub fn submit_create_playlist(&mut self) {
-        let (name, desc) = match &self.modal {
-            ModalState::CreatePlaylist { name, description } => {
-                (name.trim().to_string(), description.trim().to_string())
-            }
-            _ => return,
+    /// Ouvre la création de playlist depuis « Ajouter aux playlists » en conservant le morceau
+    /// afin qu'il soit automatiquement ajouté à la playlist créée.
+    pub fn open_create_playlist_with_track(&mut self, track_id: i64) {
+        self.modal = ModalState::CreatePlaylist {
+            name: String::new(),
+            description: String::new(),
+            pending_track_id: Some(track_id),
         };
-        if name.is_empty() {
-            self.show_toast("Veuillez saisir un nom pour la playlist");
+        self.active_input = ActiveInput::NewPlaylistName;
+        self.modal_anim_epoch = self.modal_anim_epoch.wrapping_add(1);
+    }
+
+    pub fn open_edit_playlist_modal(&mut self, playlist_id: i64) {
+        let Some(pl) = self.playlists.iter().find(|p| p.id == playlist_id).cloned() else {
             return;
-        }
-        match self.db.create_playlist(&name, &desc) {
-            Ok(pl) => {
-                let id = pl.id;
-                self.playlists.push(pl);
-                self.modal = ModalState::None;
-                self.active_input = ActiveInput::None;
-                self.active_view = ActiveView::PlaylistDetail(id);
-                self.show_toast(format!("Playlist « {name} » créée"));
+        };
+        self.modal = ModalState::EditPlaylist {
+            playlist_id,
+            name: pl.name,
+            description: pl.description,
+        };
+        self.active_input = ActiveInput::NewPlaylistName;
+        self.modal_anim_epoch = self.modal_anim_epoch.wrapping_add(1);
+    }
+
+    pub fn open_delete_playlist_confirm(&mut self, playlist_id: i64) {
+        let Some(pl) = self.playlists.iter().find(|p| p.id == playlist_id) else {
+            return;
+        };
+        self.modal = ModalState::ConfirmDeletePlaylist {
+            playlist_id,
+            name: pl.name.clone(),
+            track_count: pl.track_ids.len(),
+        };
+        self.active_input = ActiveInput::None;
+        self.modal_anim_epoch = self.modal_anim_epoch.wrapping_add(1);
+    }
+
+    pub fn submit_create_playlist(&mut self) {
+        match self.modal.clone() {
+            ModalState::CreatePlaylist {
+                name,
+                description,
+                pending_track_id,
+            } => {
+                let name = name.trim().to_string();
+                let desc = description.trim().to_string();
+                if name.is_empty() {
+                    self.show_toast("Veuillez saisir un nom pour la playlist");
+                    return;
+                }
+                match self.db.create_playlist(&name, &desc) {
+                    Ok(mut pl) => {
+                        let id = pl.id;
+                        let mut added_track = false;
+                        if let Some(tid) = pending_track_id
+                            && self.db.add_track_to_playlist(id, tid).unwrap_or(false)
+                        {
+                            pl.track_ids.push(tid);
+                            added_track = true;
+                        }
+                        self.playlists.push(pl);
+                        self.modal = ModalState::None;
+                        self.active_input = ActiveInput::None;
+                        if added_track {
+                            self.show_toast(format!("Playlist « {name} » créée et morceau ajouté"));
+                        } else {
+                            self.active_view = ActiveView::PlaylistDetail(id);
+                            self.show_toast(format!("Playlist « {name} » créée"));
+                        }
+                    }
+                    Err(err) => {
+                        self.show_toast(format!("Erreur création playlist : {err}"));
+                    }
+                }
             }
-            Err(err) => {
-                self.show_toast(format!("Erreur création playlist : {err}"));
+            ModalState::EditPlaylist {
+                playlist_id,
+                name,
+                description,
+            } => {
+                let name = name.trim().to_string();
+                let desc = description.trim().to_string();
+                if name.is_empty() {
+                    self.show_toast("Veuillez saisir un nom pour la playlist");
+                    return;
+                }
+                match self.db.update_playlist(playlist_id, &name, &desc) {
+                    Ok(()) => {
+                        if let Some(pl) = self.playlists.iter_mut().find(|p| p.id == playlist_id) {
+                            pl.name = name.clone();
+                            pl.description = desc;
+                        }
+                        self.modal = ModalState::None;
+                        self.active_input = ActiveInput::None;
+                        self.show_toast(format!("Playlist « {name} » mise à jour"));
+                    }
+                    Err(err) => {
+                        self.show_toast(format!("Erreur modification playlist : {err}"));
+                    }
+                }
             }
+            _ => {}
         }
     }
 
@@ -1359,6 +1716,9 @@ impl SonydyApp {
             .map(|p| p.name.clone());
         if self.db.delete_playlist(playlist_id).is_ok() {
             self.playlists.retain(|p| p.id != playlist_id);
+            if matches!(self.modal, ModalState::ConfirmDeletePlaylist { .. }) {
+                self.modal = ModalState::None;
+            }
             if self.active_view == ActiveView::PlaylistDetail(playlist_id) {
                 self.active_view = ActiveView::Playlists;
             }
@@ -1374,33 +1734,37 @@ impl SonydyApp {
         self.modal_anim_epoch = self.modal_anim_epoch.wrapping_add(1);
     }
 
-    pub fn add_track_to_playlist(&mut self, playlist_id: i64, track_id: i64) {
-        match self.db.add_track_to_playlist(playlist_id, track_id) {
-            Ok(inserted) => {
-                let pl_name = if let Some(pl) =
-                    self.playlists.iter_mut().find(|p| p.id == playlist_id)
-                {
-                    if inserted && !pl.track_ids.contains(&track_id) {
-                        pl.track_ids.push(track_id);
-                    }
-                    pl.name.clone()
-                } else {
-                    "la playlist".to_string()
-                };
-                self.modal = ModalState::None;
-                self.show_toast(if inserted {
-                    format!("Ajouté à « {pl_name} »")
-                } else {
-                    format!("Déjà présent dans « {pl_name} »")
-                });
+    /// Ajoute ou retire un morceau d'une playlist sans fermer la fenêtre (multi-sélection fluide).
+    pub fn toggle_track_in_playlist(&mut self, playlist_id: i64, track_id: i64) {
+        let already = self
+            .playlists
+            .iter()
+            .find(|p| p.id == playlist_id)
+            .is_some_and(|p| p.track_ids.contains(&track_id));
+        if already {
+            if self
+                .db
+                .remove_track_from_playlist(playlist_id, track_id)
+                .is_ok()
+            {
+                if let Some(pl) = self.playlists.iter_mut().find(|p| p.id == playlist_id) {
+                    pl.track_ids.retain(|&id| id != track_id);
+                }
             }
-            Err(err) => {
-                self.show_toast(format!("Erreur : {err}"));
-            }
+        } else if let Ok(inserted) = self.db.add_track_to_playlist(playlist_id, track_id)
+            && inserted
+            && let Some(pl) = self.playlists.iter_mut().find(|p| p.id == playlist_id)
+            && !pl.track_ids.contains(&track_id)
+        {
+            pl.track_ids.push(track_id);
         }
     }
 
     pub fn remove_track_from_playlist(&mut self, playlist_id: i64, track_id: i64) {
+        let track_title = self
+            .track_by_id(track_id)
+            .map(|t| t.title.clone())
+            .unwrap_or_else(|| "Morceau".to_string());
         if self
             .db
             .remove_track_from_playlist(playlist_id, track_id)
@@ -1409,7 +1773,13 @@ impl SonydyApp {
             if let Some(pl) = self.playlists.iter_mut().find(|p| p.id == playlist_id) {
                 pl.track_ids.retain(|&id| id != track_id);
             }
-            self.show_toast("Morceau retiré de la playlist");
+            self.show_toast_with_undo(
+                format!("« {track_title} » retiré de la playlist"),
+                UndoAction::RestorePlaylistTrack {
+                    playlist_id,
+                    track_id,
+                },
+            );
         }
     }
 
@@ -1602,7 +1972,10 @@ impl SonydyApp {
             s.reload_library_from_db();
             removed
         };
-        self.show_toast(format!("Dossier retiré : {}", removed.display()));
+        self.show_toast_with_undo(
+            format!("Dossier retiré : {}", removed.display()),
+            UndoAction::RestoreLibraryFolder(removed),
+        );
     }
 
     pub fn trigger_rescan(&mut self, announce_start: bool) {
@@ -1693,7 +2066,12 @@ impl SonydyApp {
         }
 
         if self.active_input != ActiveInput::None {
-            if key == "tab" && matches!(self.modal, ModalState::CreatePlaylist { .. }) {
+            if key == "tab"
+                && matches!(
+                    self.modal,
+                    ModalState::CreatePlaylist { .. } | ModalState::EditPlaylist { .. }
+                )
+            {
                 self.active_input = match self.active_input {
                     ActiveInput::NewPlaylistName => ActiveInput::NewPlaylistDesc,
                     _ => ActiveInput::NewPlaylistName,
@@ -1703,7 +2081,10 @@ impl SonydyApp {
             }
 
             if key == "enter" {
-                if matches!(self.modal, ModalState::CreatePlaylist { .. }) {
+                if matches!(
+                    self.modal,
+                    ModalState::CreatePlaylist { .. } | ModalState::EditPlaylist { .. }
+                ) {
                     self.submit_create_playlist();
                     cx.notify();
                 }
@@ -1741,9 +2122,23 @@ impl SonydyApp {
             return;
         }
 
+        if event.keystroke.key_char.as_deref() == Some("?") && !mods.control && !mods.platform {
+            self.open_shortcuts_modal();
+            cx.notify();
+            return;
+        }
+
         match key {
             "space" => {
                 self.toggle_play();
+                cx.notify();
+            }
+            "right" if mods.shift => {
+                self.next_track();
+                cx.notify();
+            }
+            "left" if mods.shift => {
+                self.prev_track();
                 cx.notify();
             }
             "right" => {
@@ -1754,6 +2149,16 @@ impl SonydyApp {
             "left" => {
                 let target = self.playback.position_secs - 5.0;
                 self.seek_to(target);
+                cx.notify();
+            }
+            "up" => {
+                let next_vol = self.settings.volume + 0.05;
+                self.set_volume(next_vol);
+                cx.notify();
+            }
+            "down" => {
+                let next_vol = self.settings.volume - 0.05;
+                self.set_volume(next_vol);
                 cx.notify();
             }
             "m" if !mods.control && !mods.platform => {
@@ -1768,16 +2173,16 @@ impl SonydyApp {
         match self.active_input {
             ActiveInput::Search => self.search_query.push_str(text),
             ActiveInput::QueueSearch => self.queue_search_query.push_str(text),
-            ActiveInput::NewPlaylistName => {
-                if let ModalState::CreatePlaylist { name, .. } = &mut self.modal {
-                    name.push_str(text);
-                }
-            }
-            ActiveInput::NewPlaylistDesc => {
-                if let ModalState::CreatePlaylist { description, .. } = &mut self.modal {
-                    description.push_str(text);
-                }
-            }
+            ActiveInput::NewPlaylistName => match &mut self.modal {
+                ModalState::CreatePlaylist { name, .. }
+                | ModalState::EditPlaylist { name, .. } => name.push_str(text),
+                _ => {}
+            },
+            ActiveInput::NewPlaylistDesc => match &mut self.modal {
+                ModalState::CreatePlaylist { description, .. }
+                | ModalState::EditPlaylist { description, .. } => description.push_str(text),
+                _ => {}
+            },
             ActiveInput::None => {}
         }
     }
@@ -1790,16 +2195,20 @@ impl SonydyApp {
             ActiveInput::QueueSearch => {
                 self.queue_search_query.pop();
             }
-            ActiveInput::NewPlaylistName => {
-                if let ModalState::CreatePlaylist { name, .. } = &mut self.modal {
+            ActiveInput::NewPlaylistName => match &mut self.modal {
+                ModalState::CreatePlaylist { name, .. }
+                | ModalState::EditPlaylist { name, .. } => {
                     name.pop();
                 }
-            }
-            ActiveInput::NewPlaylistDesc => {
-                if let ModalState::CreatePlaylist { description, .. } = &mut self.modal {
+                _ => {}
+            },
+            ActiveInput::NewPlaylistDesc => match &mut self.modal {
+                ModalState::CreatePlaylist { description, .. }
+                | ModalState::EditPlaylist { description, .. } => {
                     description.pop();
                 }
-            }
+                _ => {}
+            },
             ActiveInput::None => {}
         }
     }

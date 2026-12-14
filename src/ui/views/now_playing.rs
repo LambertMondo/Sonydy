@@ -3,7 +3,7 @@ use crate::models::track::format_seconds;
 use crate::models::RepeatMode;
 use crate::theme::{rgba_u8, Radii, ThemePalette};
 use crate::ui::components::artwork::{artwork_box, artwork_box_pulsing};
-use crate::ui::components::button::{glass_button, icon_button, icon_svg, play_circle_button};
+use crate::ui::components::button::{eq_bars, glass_button, icon_button, icon_svg, play_circle_button};
 use crate::ui::components::glass_panel::format_badge;
 use crate::ui::components::slider::interactive_slider;
 use crate::ui::layout::window_frame::effective_window_rounding;
@@ -32,7 +32,8 @@ pub fn render_now_playing_view(
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
     let is_mobile = layout == LayoutMode::Mobile;
-    let show_side_queue = layout == LayoutMode::Desktop;
+    let is_desktop = layout == LayoutMode::Desktop;
+    let show_side_queue = is_desktop && !app.queue_panel_hidden;
     let show_specs = app.settings.show_format_badges;
 
     let current = app.current_track().cloned();
@@ -84,6 +85,13 @@ pub fn render_now_playing_view(
     };
 
     let seek_handle = cx.entity().clone();
+    let vol_handle = cx.entity().clone();
+    let vol_ratio = if app.playback.muted {
+        0.0
+    } else {
+        app.settings.volume.clamp(0.0, 1.0)
+    };
+    let context_label = app.playback_context_label.clone();
 
     let raw_queue: Vec<i64> = if app.queue.is_empty() {
         app.all_track_ids.clone()
@@ -123,8 +131,8 @@ pub fn render_now_playing_view(
         stage_w
     };
     // La pochette reste fixe et rigide (seule son ombre colorée pulse autour)
-    let overhead_v = if show_side_queue {
-        (if tight_v { 300.0 } else { 322.0 }) + (if show_specs { 30.0 } else { 0.0 })
+    let overhead_v = if is_desktop {
+        (if tight_v { 342.0 } else { 366.0 }) + (if show_specs { 30.0 } else { 0.0 })
     } else {
         // Hauteur réelle cumulée en mode Mini :
         // paddings (24) + Bibliothèque (38+10) + barre basse File (38+10) + titres (48) +
@@ -132,7 +140,7 @@ pub fn render_now_playing_view(
         (if tight_v { 290.0 } else { 306.0 }) + (if show_specs { 28.0 } else { 0.0 })
     };
     let max_art = match layout {
-        LayoutMode::Desktop => 356.0,
+        LayoutMode::Desktop => 348.0,
         LayoutMode::Tablet => 340.0,
         LayoutMode::Mobile => 316.0,
     };
@@ -140,7 +148,7 @@ pub fn render_now_playing_view(
     // équilibré sans jamais toucher Bibliothèque ni la barre basse [+ / File / ♥]
     let avail_h = (stage_h - overhead_v).max(120.0);
     let avail_w = (left_stage_w - if is_mobile { 36.0 } else { 80.0 }).max(120.0);
-    let art_size = if !show_side_queue && stage_h <= 585.0 && stage_w <= 420.0 {
+    let art_size = if !is_desktop && stage_h <= 585.0 && stage_w <= 420.0 {
         228.0f32.min(avail_h).min(avail_w).floor()
     } else {
         avail_h.min(avail_w).clamp(120.0, max_art).floor()
@@ -156,7 +164,7 @@ pub fn render_now_playing_view(
     };
     let ambient_rgb = current.as_ref().and_then(|t| t.ambient_rgb);
 
-    let sheet_open = !show_side_queue && app.now_playing_mobile_queue;
+    let sheet_open = !is_desktop && app.now_playing_mobile_queue;
     let border_hover = palette.border_hover;
 
     let queue_count_label = if q_filter.is_empty() {
@@ -232,15 +240,16 @@ pub fn render_now_playing_view(
                 .flex()
                 .flex_col()
                 .gap(px(if tight_v { 8.0 } else { 12.0 }))
-                // Barre d'action haute : centrée sur Mini (Bibliothèque seul), gauche/droite sur Bureau
+                // Barre d'action haute : centrée sur Mini/Tablette, sur Bureau : Bibliothèque · Contexte · File (Focus)
                 .child(
                     div()
                         .w_full()
                         .flex_shrink_0()
                         .flex()
                         .items_center()
-                        .when(!show_side_queue, |d| d.justify_center())
-                        .when(show_side_queue, |d| d.justify_between())
+                        .gap(px(10.0))
+                        .when(!is_desktop, |d| d.justify_center())
+                        .when(is_desktop, |d| d.justify_between())
                         .child(
                             glass_button(
                                 "np-close-btn",
@@ -254,72 +263,77 @@ pub fn render_now_playing_view(
                                 cx.notify();
                             })),
                         )
-                        .when(show_side_queue, |d| {
-                            d.when_some(current_id, |d, tid| {
-                                d.child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(8.0))
-                                        // Bouton + : ajouter le morceau en cours à une playlist
-                                        .child(
-                                            div()
-                                                .id("np-add-playlist")
-                                                .size(px(36.0))
-                                                .rounded(px(Radii::PILL))
-                                                .bg(palette.surface_elevated)
-                                                .border_1()
-                                                .border_color(palette.border_strong)
-                                                .flex()
-                                                .items_center()
-                                                .justify_center()
-                                                .cursor_pointer()
-                                                .hover(move |s| s.border_color(border_hover))
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                    this.open_add_to_playlist_modal(tid);
-                                                    cx.notify();
-                                                }))
-                                                .child(icon_svg(
-                                                    "icons/plus.svg",
-                                                    16.5,
-                                                    palette.text_primary,
-                                                )),
-                                        )
-                                        // Bouton Cœur : fond solide préservé (zéro flash transparent au survol)
-                                        .child(
-                                            div()
-                                                .id("np-fav")
-                                                .size(px(36.0))
-                                                .rounded(px(Radii::PILL))
-                                                .bg(palette.surface_elevated)
-                                                .border_1()
-                                                .border_color(palette.border_strong)
-                                                .flex()
-                                                .items_center()
-                                                .justify_center()
-                                                .cursor_pointer()
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                    this.toggle_favorite(tid);
-                                                    cx.notify();
-                                                }))
-                                                .child(icon_svg(
-                                                    if is_fav {
-                                                        "icons/heart-filled.svg"
-                                                    } else {
-                                                        "icons/heart.svg"
-                                                    },
-                                                    17.5,
-                                                    if is_fav {
-                                                        palette.heart
-                                                    } else {
-                                                        palette.text_primary
-                                                    },
-                                                )),
-                                        ),
-                                )
-                            })
+                        .when(is_desktop, |d| {
+                            d.child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .justify_center()
+                                    .child(
+                                        div()
+                                            .max_w(px(300.0))
+                                            .px(px(12.0))
+                                            .py(px(5.0))
+                                            .rounded(px(Radii::PILL))
+                                            .bg(palette.surface_elevated)
+                                            .border_1()
+                                            .border_color(palette.border)
+                                            .text_size(px(11.8))
+                                            .font_weight(gpui::FontWeight::MEDIUM)
+                                            .text_color(palette.text_secondary)
+                                            .truncate()
+                                            .child(context_label),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .id("np-toggle-queue-panel")
+                                    .h(px(36.0))
+                                    .px(px(13.0))
+                                    .rounded(px(Radii::PILL))
+                                    .bg(if show_side_queue {
+                                        palette.accent_soft
+                                    } else {
+                                        palette.surface_elevated
+                                    })
+                                    .border_1()
+                                    .border_color(if show_side_queue {
+                                        palette.tinted_border
+                                    } else {
+                                        palette.border_strong
+                                    })
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(7.0))
+                                    .cursor_pointer()
+                                    .hover(move |s| s.border_color(border_hover))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.toggle_queue_panel_hidden();
+                                        cx.notify();
+                                    }))
+                                    .child(icon_svg(
+                                        "icons/queue.svg",
+                                        14.5,
+                                        if show_side_queue {
+                                            palette.accent
+                                        } else {
+                                            palette.text_primary
+                                        },
+                                    ))
+                                    .child(
+                                        div()
+                                            .text_size(px(12.6))
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                                            .text_color(if show_side_queue {
+                                                palette.accent
+                                            } else {
+                                                palette.text_primary
+                                            })
+                                            .child(if show_side_queue { "File" } else { "Afficher la file" }),
+                                    ),
+                            )
                         }),
                 )
                 // Centre : pochette qui grandit (68 % → 100 %) + rebond rythmique & ombre colorée pulsante
@@ -540,6 +554,105 @@ pub fn render_now_playing_view(
                                             })),
                                         ),
                                 )
+                                // Barre utilitaire Bureau (loi de Fitts) : ♥ Favori · + Playlist · 🔊 Volume
+                                .when(is_desktop, |d| {
+                                    d.child(
+                                        div()
+                                            .pt(px(4.0))
+                                            .px(px(12.0))
+                                            .py(px(6.0))
+                                            .rounded(px(Radii::PILL))
+                                            .bg(palette.surface_elevated)
+                                            .border_1()
+                                            .border_color(palette.border)
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(8.0))
+                                            .when_some(current_id, |bar, tid| {
+                                                bar.child(
+                                                    div()
+                                                        .id("np-fav")
+                                                        .size(px(32.0))
+                                                        .rounded(px(Radii::PILL))
+                                                        .flex()
+                                                        .items_center()
+                                                        .justify_center()
+                                                        .cursor_pointer()
+                                                        .on_click(cx.listener(
+                                                            move |this, _, _, cx| {
+                                                                cx.stop_propagation();
+                                                                this.toggle_favorite(tid);
+                                                                cx.notify();
+                                                            },
+                                                        ))
+                                                        .child(icon_svg(
+                                                            if is_fav {
+                                                                "icons/heart-filled.svg"
+                                                            } else {
+                                                                "icons/heart.svg"
+                                                            },
+                                                            16.5,
+                                                            if is_fav {
+                                                                palette.heart
+                                                            } else {
+                                                                palette.text_secondary
+                                                            },
+                                                        )),
+                                                )
+                                                .child(
+                                                    icon_button(
+                                                        "np-add-playlist",
+                                                        "icons/plus.svg",
+                                                        15.5,
+                                                        32.0,
+                                                        palette.text_secondary,
+                                                        palette,
+                                                    )
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        cx.stop_propagation();
+                                                        this.open_add_to_playlist_modal(tid);
+                                                        cx.notify();
+                                                    })),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .w(px(1.0))
+                                                        .h(px(18.0))
+                                                        .bg(palette.border_strong),
+                                                )
+                                            })
+                                            .child(
+                                                icon_button(
+                                                    "np-mute",
+                                                    if app.playback.muted || vol_ratio <= 0.001 {
+                                                        "icons/volume-mute.svg"
+                                                    } else {
+                                                        "icons/volume.svg"
+                                                    },
+                                                    15.5,
+                                                    30.0,
+                                                    palette.text_secondary,
+                                                    palette,
+                                                )
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    cx.stop_propagation();
+                                                    this.toggle_mute();
+                                                    cx.notify();
+                                                })),
+                                            )
+                                            .child(div().w(px(118.0)).child(interactive_slider(
+                                                "np-volume-slider",
+                                                vol_ratio,
+                                                palette,
+                                                move |r, _, cx| {
+                                                    vol_handle.update(cx, |this, cx| {
+                                                        this.set_volume(r);
+                                                        cx.notify();
+                                                    });
+                                                },
+                                            ))),
+                                    )
+                                })
                                 .with_animation(
                                     ("np-controls-rise", app.np_anim_epoch),
                                     Animation::new(Duration::from_millis(360))
@@ -548,8 +661,8 @@ pub fn render_now_playing_view(
                                 ),
                         ),
                 )
-                // Pied mobile / rétracté : [+ playlist] — [∧ File] — [♥ favori] sur la même ligne
-                .when(!show_side_queue, |d| {
+                // Pied mobile / tablette : [+ playlist] — [∧ File] — [♥ favori] sur la même ligne
+                .when(!is_desktop, |d| {
                     d.child(
                         div()
                             .w_full()
@@ -740,9 +853,30 @@ pub fn render_now_playing_view(
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(12.0))
-                                            .text_color(palette.text_muted)
-                                            .child(queue_count_label.clone()),
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(6.0))
+                                            .child(
+                                                div()
+                                                    .text_size(px(12.0))
+                                                    .text_color(palette.text_muted)
+                                                    .child(queue_count_label.clone()),
+                                            )
+                                            .child(
+                                                icon_button(
+                                                    "np-queue-recenter-desk",
+                                                    "icons/recenter.svg",
+                                                    14.0,
+                                                    28.0,
+                                                    palette.text_secondary,
+                                                    palette,
+                                                )
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    cx.stop_propagation();
+                                                    this.scroll_queue_to_current();
+                                                    cx.notify();
+                                                })),
+                                            ),
                                     ),
                             )
                             .child(render_queue_search_field(app, palette, cx))
@@ -848,22 +982,44 @@ pub fn render_now_playing_view(
                                             ),
                                     )
                                     .child(
-                                        icon_button(
-                                            "np-queue-sheet-close",
-                                            "icons/close.svg",
-                                            15.0,
-                                            30.0,
-                                            palette.text_secondary,
-                                            palette,
-                                        )
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            cx.stop_propagation();
-                                            this.now_playing_mobile_queue = false;
-                                            if this.active_input == ActiveInput::QueueSearch {
-                                                this.active_input = ActiveInput::None;
-                                            }
-                                            cx.notify();
-                                        })),
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(4.0))
+                                            .child(
+                                                icon_button(
+                                                    "np-queue-recenter-mob",
+                                                    "icons/recenter.svg",
+                                                    14.0,
+                                                    30.0,
+                                                    palette.text_secondary,
+                                                    palette,
+                                                )
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    cx.stop_propagation();
+                                                    this.scroll_queue_to_current();
+                                                    cx.notify();
+                                                })),
+                                            )
+                                            .child(
+                                                icon_button(
+                                                    "np-queue-sheet-close",
+                                                    "icons/close.svg",
+                                                    15.0,
+                                                    30.0,
+                                                    palette.text_secondary,
+                                                    palette,
+                                                )
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    cx.stop_propagation();
+                                                    this.now_playing_mobile_queue = false;
+                                                    if this.active_input == ActiveInput::QueueSearch
+                                                    {
+                                                        this.active_input = ActiveInput::None;
+                                                    }
+                                                    cx.notify();
+                                                })),
+                                            ),
                                     ),
                             )
                             .child(render_queue_search_field(app, palette, cx))
@@ -896,7 +1052,9 @@ pub fn render_now_playing_view(
         )
 }
 
-/// Champ de recherche dédié à la file d'attente : fond blanc pur `#FFFFFF` haute lisibilité.
+/// Champ de recherche dédié à la file d'attente :
+/// - Au repos : blanc pur en thème clair, sombre thématisé (`surface_subtle`) en Noir OLED & Darcula.
+/// - Au clic (focus) : passe en blanc pur `#FFFFFF` haute lisibilité sur les 3 thèmes.
 fn render_queue_search_field(
     app: &SonydyApp,
     palette: &ThemePalette,
@@ -912,12 +1070,33 @@ fn render_queue_search_field(
         app.queue_search_query.clone()
     };
 
-    let ink_dark = rgba_u8(28, 25, 23, 1.0);
-    let ink_muted = rgba_u8(108, 101, 94, 1.0);
+    let use_white_bg = focused || !palette.is_dark;
+    let field_bg = if use_white_bg {
+        rgba_u8(255, 255, 255, 1.0)
+    } else {
+        palette.surface_subtle
+    };
+    let ink_primary = if use_white_bg {
+        rgba_u8(28, 25, 23, 1.0)
+    } else {
+        palette.text_primary
+    };
+    let ink_muted = if use_white_bg {
+        rgba_u8(108, 101, 94, 1.0)
+    } else {
+        palette.text_muted
+    };
     let field_border = if focused {
         palette.accent
-    } else {
+    } else if use_white_bg {
         rgba_u8(28, 25, 23, 0.16)
+    } else {
+        palette.border_strong
+    };
+    let clear_hover = if use_white_bg {
+        rgba_u8(28, 25, 23, 0.08)
+    } else {
+        palette.surface_hover
     };
 
     div()
@@ -926,7 +1105,7 @@ fn render_queue_search_field(
         .h(px(38.0))
         .px(px(12.0))
         .rounded(px(Radii::CARD))
-        .bg(rgba_u8(255, 255, 255, 1.0))
+        .bg(field_bg)
         .border_1()
         .border_color(field_border)
         .flex()
@@ -950,7 +1129,11 @@ fn render_queue_search_field(
                 .min_w_0()
                 .truncate()
                 .text_size(px(13.0))
-                .text_color(if is_placeholder { ink_muted } else { ink_dark })
+                .text_color(if is_placeholder {
+                    ink_muted
+                } else {
+                    ink_primary
+                })
                 .child(display),
         )
         .when(!app.queue_search_query.is_empty(), |d| {
@@ -963,7 +1146,7 @@ fn render_queue_search_field(
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgba_u8(28, 25, 23, 0.08)))
+                    .hover(move |s| s.bg(clear_hover))
                     .on_click(cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
                         this.queue_search_query.clear();
@@ -1070,14 +1253,30 @@ fn build_virtualized_queue(
 
                     let mut items = Vec::with_capacity(range.len());
                     let hover_bg = palette_copy.surface_hover;
+                    let cur_pos = this
+                        .current_track_id
+                        .and_then(|cid| queue_ids.iter().position(|&id| id == cid));
+                    let is_filtering = !this.queue_search_query.trim().is_empty();
                     for idx in range {
                         if let Some(&tid) = queue_ids.get(idx)
                             && let Some(t) = this.track_by_id(tid).cloned()
                         {
                             let is_cur = this.current_track_id == Some(tid);
+                            let is_up_next = !is_filtering && cur_pos.is_some_and(|p| idx == p + 1);
                             let duration_str = t.duration_formatted();
                             let rank_label = format!("{}", idx + 1);
                             let show_sep = idx + 1 < count;
+                            let rank_cell = if is_cur {
+                                eq_bars(this.playback.is_playing, palette_copy.accent)
+                                    .into_any_element()
+                            } else {
+                                div()
+                                    .text_size(px(11.6))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(palette_copy.text_muted)
+                                    .child(rank_label)
+                                    .into_any_element()
+                            };
                             items.push(
                                 div()
                                     .w_full()
@@ -1108,18 +1307,7 @@ fn build_virtualized_queue(
                                                     .flex()
                                                     .items_center()
                                                     .justify_end()
-                                                    .text_size(px(11.6))
-                                                    .font_weight(if is_cur {
-                                                        gpui::FontWeight::BOLD
-                                                    } else {
-                                                        gpui::FontWeight::MEDIUM
-                                                    })
-                                                    .text_color(if is_cur {
-                                                        palette_copy.accent
-                                                    } else {
-                                                        palette_copy.text_muted
-                                                    })
-                                                    .child(rank_label),
+                                                    .child(rank_cell),
                                             )
                                             .child(artwork_box(
                                                 t.artwork_path.as_ref(),
@@ -1137,19 +1325,57 @@ fn build_virtualized_queue(
                                                     .gap(px(1.5))
                                                     .child(
                                                         div()
-                                                            .text_size(px(13.0))
-                                                            .font_weight(if is_cur {
-                                                                gpui::FontWeight::SEMIBOLD
-                                                            } else {
-                                                                gpui::FontWeight::MEDIUM
-                                                            })
-                                                            .text_color(if is_cur {
-                                                                palette_copy.accent
-                                                            } else {
-                                                                palette_copy.text_primary
-                                                            })
-                                                            .truncate()
-                                                            .child(t.title),
+                                                            .w_full()
+                                                            .flex()
+                                                            .items_center()
+                                                            .gap(px(6.0))
+                                                            .child(
+                                                                div()
+                                                                    .flex_1()
+                                                                    .min_w_0()
+                                                                    .text_size(px(13.0))
+                                                                    .font_weight(if is_cur {
+                                                                        gpui::FontWeight::SEMIBOLD
+                                                                    } else {
+                                                                        gpui::FontWeight::MEDIUM
+                                                                    })
+                                                                    .text_color(if is_cur {
+                                                                        palette_copy.accent
+                                                                    } else {
+                                                                        palette_copy.text_primary
+                                                                    })
+                                                                    .truncate()
+                                                                    .child(t.title),
+                                                            )
+                                                            .when(is_cur || is_up_next, |d| {
+                                                                d.child(
+                                                                    div()
+                                                                        .flex_shrink_0()
+                                                                        .px(px(6.0))
+                                                                        .py(px(1.5))
+                                                                        .rounded(px(Radii::PILL))
+                                                                        .bg(if is_cur {
+                                                                            palette_copy.tinted_bg
+                                                                        } else {
+                                                                            palette_copy
+                                                                                .surface_subtle
+                                                                        })
+                                                                        .text_size(px(9.6))
+                                                                        .font_weight(
+                                                                            gpui::FontWeight::BOLD,
+                                                                        )
+                                                                        .text_color(if is_cur {
+                                                                            palette_copy.accent
+                                                                        } else {
+                                                                            palette_copy.text_muted
+                                                                        })
+                                                                        .child(if is_cur {
+                                                                            "EN LECTURE"
+                                                                        } else {
+                                                                            "À SUIVRE"
+                                                                        }),
+                                                                )
+                                                            }),
                                                     )
                                                     .child(
                                                         div()

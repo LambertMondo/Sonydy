@@ -59,6 +59,15 @@ impl Database {
         })
     }
 
+    pub fn update_playlist(&self, playlist_id: i64, name: &str, description: &str) -> Result<()> {
+        let conn = self.conn.lock().expect("SQLite mutex poisoned");
+        conn.execute(
+            "UPDATE playlists SET name = ?1, description = ?2 WHERE id = ?3",
+            params![name.trim(), description.trim(), playlist_id],
+        )?;
+        Ok(())
+    }
+
     pub fn delete_playlist(&self, playlist_id: i64) -> Result<()> {
         let conn = self.conn.lock().expect("SQLite mutex poisoned");
         conn.execute("DELETE FROM playlists WHERE id = ?1", params![playlist_id])?;

@@ -2,7 +2,7 @@ use crate::app::SonydyApp;
 use crate::models::{AllTracksSort, ListDensity, Track};
 use crate::theme::{Radii, ThemePalette};
 use crate::ui::components::artwork::artwork_box;
-use crate::ui::components::button::{icon_button, icon_svg};
+use crate::ui::components::button::{eq_bars, icon_button, icon_svg};
 use crate::ui::components::glass_panel::{format_badge, glass_card};
 use crate::ui::layout::LayoutMode;
 use gpui::{
@@ -220,19 +220,15 @@ pub fn render_single_track_row(
     let is_current = app.current_track_id == Some(track_id);
     let is_playing_this = is_current && app.playback.is_playing;
     let queue_for_play = Rc::clone(&opts.context_queue);
-    let hover_bg = palette.surface_hover;
+    let hover_bg = if is_current {
+        palette.accent.opacity(if palette.is_dark { 0.24 } else { 0.18 })
+    } else {
+        palette.surface_hover
+    };
 
-    let rank_el = if is_current {
-        icon_svg(
-            if is_playing_this {
-                "icons/pause.svg"
-            } else {
-                "icons/play.svg"
-            },
-            13.5,
-            palette.accent,
-        )
-        .into_any_element()
+    // Colonne # : au repos égaliseur (si actif) ou numéro ; au survol de la ligne -> ▶ / ⏸
+    let idle_rank = if is_current {
+        eq_bars(is_playing_this, palette.accent).into_any_element()
     } else {
         let label = if opts.show_rank {
             format!("#{}", idx + 1)
@@ -250,6 +246,46 @@ pub fn render_single_track_row(
             .child(label)
             .into_any_element()
     };
+    let hover_rank_icon = if is_playing_this {
+        "icons/pause.svg"
+    } else {
+        "icons/play.svg"
+    };
+    let rank_el = div()
+        .relative()
+        .w(px(num_w))
+        .h(px(22.0))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .group_hover("track-row", |s| s.opacity(0.0))
+                .child(idle_rank),
+        )
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .opacity(0.0)
+                .group_hover("track-row", |s| s.opacity(1.0))
+                .child(icon_svg(
+                    hover_rank_icon,
+                    13.5,
+                    if is_current {
+                        palette.accent
+                    } else {
+                        palette.text_primary
+                    },
+                )),
+        );
 
     let fav_icon = if track.is_favorite {
         "icons/heart-filled.svg"
@@ -268,6 +304,24 @@ pub fn render_single_track_row(
     } else {
         "—".to_string()
     };
+
+    let fav_btn = icon_button(
+        ("track-fav", track_id as usize + idx * 100_043),
+        fav_icon,
+        if is_mobile { 14.0 } else { 15.0 },
+        btn_sz,
+        fav_color,
+        palette,
+    )
+    // Cœur favori rouge toujours 100 % net ; cœur vide atténué au repos sur bureau pour respirer
+    .when(!track.is_favorite && !is_mobile, |d| {
+        d.opacity(0.42).group_hover("track-row", |s| s.opacity(1.0))
+    })
+    .on_click(cx.listener(move |this, _, _, cx| {
+        cx.stop_propagation();
+        this.toggle_favorite(track_id);
+        cx.notify();
+    }));
 
     let mut lecture_cell = div()
         .w(px(plays_w))
@@ -295,21 +349,7 @@ pub fn render_single_track_row(
                 })
                 .child(play_count_text),
         )
-        .child(
-            icon_button(
-                ("track-fav", track_id as usize + idx * 100_043),
-                fav_icon,
-                if is_mobile { 14.0 } else { 15.0 },
-                btn_sz,
-                fav_color,
-                palette,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.toggle_favorite(track_id);
-                cx.notify();
-            })),
-        );
+        .child(fav_btn);
 
     if let Some(pl_id) = opts.playlist_id {
         lecture_cell = lecture_cell.child(
@@ -321,6 +361,9 @@ pub fn render_single_track_row(
                 palette.text_muted,
                 palette,
             )
+            .when(!is_mobile, |d| {
+                d.opacity(0.42).group_hover("track-row", |s| s.opacity(1.0))
+            })
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 this.remove_track_from_playlist(pl_id, track_id);
@@ -337,6 +380,9 @@ pub fn render_single_track_row(
                 palette.text_muted,
                 palette,
             )
+            .when(!is_mobile, |d| {
+                d.opacity(0.42).group_hover("track-row", |s| s.opacity(1.0))
+            })
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 this.open_add_to_playlist_modal(track_id);
@@ -347,6 +393,7 @@ pub fn render_single_track_row(
 
     div()
         .id(("track-row", track_id as usize + idx * 100_003))
+        .group("track-row")
         .w_full()
         .px(px(row_px))
         .py(px(row_py))
@@ -377,16 +424,8 @@ pub fn render_single_track_row(
                     }
                     cx.notify();
                 }))
-                // Col 1 : Numéro / Play actif
-                .child(
-                    div()
-                        .w(px(num_w))
-                        .flex_shrink_0()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(rank_el),
-                )
+                // Col 1 : Numéro / Égaliseur actif / Play au survol
+                .child(rank_el)
                 // Col 2 : Miniature + Nom (+ Artiste empilé sur Mobile uniquement)
                 .child(
                     div()

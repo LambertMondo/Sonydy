@@ -135,6 +135,109 @@ pub fn glass_button(
     btn.child(label.into())
 }
 
+/// Bouton destructif discret (Supprimer playlist — évite le style neutre dangereux).
+pub fn danger_ghost_button(
+    id: impl Into<ElementId>,
+    icon: Option<&'static str>,
+    label: impl Into<SharedString>,
+    palette: &ThemePalette,
+) -> Stateful<gpui::Div> {
+    let danger_fg = if palette.is_dark {
+        rgba_u8(244, 128, 124, 1.0)
+    } else {
+        rgba_u8(185, 48, 44, 1.0)
+    };
+    let danger_bg = danger_fg.opacity(if palette.is_dark { 0.14 } else { 0.08 });
+    let danger_border = danger_fg.opacity(0.32);
+    let danger_hover_bg = danger_fg.opacity(if palette.is_dark { 0.22 } else { 0.15 });
+    let danger_hover_border = danger_fg.opacity(0.55);
+
+    let mut btn = div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(7.0))
+        .h(px(36.0))
+        .px(px(14.0))
+        .rounded(px(Radii::PILL))
+        .bg(danger_bg)
+        .border_1()
+        .border_color(danger_border)
+        .text_color(danger_fg)
+        .text_size(px(13.2))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .cursor_pointer()
+        .hover(move |s| s.bg(danger_hover_bg).border_color(danger_hover_border))
+        .active(|s| s.opacity(0.82));
+
+    if let Some(icon_path) = icon {
+        btn = btn.child(icon_svg(icon_path, 14.5, danger_fg));
+    }
+    btn.child(label.into())
+}
+
+/// Bouton destructif plein (confirmation de suppression dans modale).
+pub fn danger_primary_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+) -> Stateful<gpui::Div> {
+    let bg = rgba_u8(205, 56, 52, 1.0);
+    let fg = rgba_u8(255, 250, 248, 1.0);
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_center()
+        .h(px(38.0))
+        .px(px(16.0))
+        .rounded(px(Radii::PILL))
+        .bg(bg)
+        .text_color(fg)
+        .text_size(px(13.5))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .cursor_pointer()
+        .hover(|s| s.opacity(0.90))
+        .active(|s| s.opacity(0.80))
+        .child(label.into())
+}
+
+/// Micro-égaliseur 3 barres (indique visuellement la piste ou l'album en cours de lecture).
+pub fn eq_bars(is_playing: bool, color: Hsla) -> Div {
+    let heights = if is_playing {
+        [7.0f32, 13.0, 9.5]
+    } else {
+        [4.0f32, 6.0, 4.5]
+    };
+    div()
+        .h(px(14.0))
+        .flex()
+        .items_end()
+        .justify_center()
+        .gap(px(2.0))
+        .child(
+            div()
+                .w(px(2.5))
+                .h(px(heights[0]))
+                .rounded(px(1.5))
+                .bg(color),
+        )
+        .child(
+            div()
+                .w(px(2.5))
+                .h(px(heights[1]))
+                .rounded(px(1.5))
+                .bg(color),
+        )
+        .child(
+            div()
+                .w(px(2.5))
+                .h(px(heights[2]))
+                .rounded(px(1.5))
+                .bg(color),
+        )
+}
+
 /// Bouton texte léger (Annuler dans les modales — charte `AppDialogActions` CamerInd).
 pub fn text_button(
     id: impl Into<ElementId>,
@@ -196,6 +299,7 @@ pub fn play_circle_button(
     };
     div()
         .id(id)
+        .group("play-circle")
         .size(px(size_px))
         .rounded(px(Radii::PILL))
         .bg(bg)
@@ -203,8 +307,11 @@ pub fn play_circle_button(
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-        .child(icon_svg(icon, size_px * 0.44, fg))
+        .hover(move |s| s.bg(hover_bg))
+        .child(
+            icon_svg(icon, size_px * 0.44, fg)
+                .group_hover("play-circle", move |s| s.text_color(hover_fg)),
+        )
 }
 
 pub fn toggle_switch(

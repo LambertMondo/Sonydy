@@ -1,13 +1,81 @@
 use crate::app::{ActiveView, SonydyApp};
 use crate::models::track::format_total_minutes;
+use crate::models::Track;
 use crate::theme::{PageFamily, Radii, ThemePalette};
 use crate::ui::components::artwork::artwork_box;
-use crate::ui::components::button::{glass_button, icon_button, icon_svg, primary_button};
+use crate::ui::components::button::{
+    danger_ghost_button, glass_button, icon_svg, primary_button, tinted_button,
+};
 use crate::ui::components::glass_panel::{family_badge, glass_card};
 use crate::ui::components::track_row::{render_track_list, TrackRowOptions};
 use crate::ui::layout::LayoutMode;
-use gpui::{div, point, prelude::*, px, BoxShadow, Context, IntoElement};
+use gpui::{div, point, prelude::*, px, BoxShadow, Context, Div, IntoElement};
 use std::rc::Rc;
+
+/// Mosaïque 2×2 réutilisée entre la grille Playlists et la Hero Card de `PlaylistDetail`.
+fn playlist_mosaic(tracks: &[Track], seed_name: &str, total_size: f32, palette: &ThemePalette) -> Div {
+    let gap = 4.0;
+    let tile = ((total_size - gap) / 2.0).floor().max(48.0);
+    let exact = tile * 2.0 + gap;
+
+    let mut covers: Vec<(Option<std::path::PathBuf>, String)> = tracks
+        .iter()
+        .take(4)
+        .map(|t| (t.artwork_path.clone(), t.album.clone()))
+        .collect();
+    while covers.len() < 4 {
+        let idx = covers.len();
+        covers.push((None, format!("{seed_name}-{idx}")));
+    }
+
+    div()
+        .w(px(exact))
+        .h(px(exact))
+        .flex_shrink_0()
+        .rounded(px(Radii::CARD))
+        .overflow_hidden()
+        .flex()
+        .flex_col()
+        .gap(px(gap))
+        .child(
+            div()
+                .flex()
+                .gap(px(gap))
+                .child(artwork_box(
+                    covers[0].0.as_ref(),
+                    &covers[0].1,
+                    tile,
+                    8.0,
+                    palette,
+                ))
+                .child(artwork_box(
+                    covers[1].0.as_ref(),
+                    &covers[1].1,
+                    tile,
+                    8.0,
+                    palette,
+                )),
+        )
+        .child(
+            div()
+                .flex()
+                .gap(px(gap))
+                .child(artwork_box(
+                    covers[2].0.as_ref(),
+                    &covers[2].1,
+                    tile,
+                    8.0,
+                    palette,
+                ))
+                .child(artwork_box(
+                    covers[3].0.as_ref(),
+                    &covers[3].1,
+                    tile,
+                    8.0,
+                    palette,
+                )),
+        )
+}
 
 pub fn render_playlists_view(
     app: &SonydyApp,
@@ -25,12 +93,15 @@ pub fn render_playlists_view(
     let card_w = ((avail_w - gap * (cols as f32 - 1.0)) / cols as f32)
         .floor()
         .max(140.0);
-    let tile = ((card_w - 26.0 - 4.0) / 2.0).floor().max(52.0);
+    let mosaic_sz = (card_w - 26.0).max(108.0);
+    let accent = palette.accent;
+    let accent_contrast = palette.accent_contrast;
 
     let mut grid = div().flex().flex_wrap().gap(px(gap));
 
     for pl in &app.playlists {
         let pl_id = pl.id;
+        let pl_name = pl.name.clone();
         let tracks: Vec<_> = pl
             .track_ids
             .iter()
@@ -41,41 +112,49 @@ pub fn render_playlists_view(
         let queue = pl.track_ids.clone();
         let hover_border = palette.border_hover;
 
-        let mut covers: Vec<(Option<std::path::PathBuf>, String)> = tracks
-            .iter()
-            .take(4)
-            .map(|t| (t.artwork_path.clone(), t.album.clone()))
-            .collect();
-        while covers.len() < 4 {
-            let idx = covers.len();
-            covers.push((None, format!("{}-{}", pl.name, idx)));
-        }
-
         let collage = div()
-            .w(px(tile * 2.0 + 4.0))
-            .h(px(tile * 2.0 + 4.0))
-            .rounded(px(14.0))
-            .overflow_hidden()
-            .flex()
-            .flex_col()
-            .gap(px(4.0))
-            .child(
-                div()
-                    .flex()
-                    .gap(px(4.0))
-                    .child(artwork_box(covers[0].0.as_ref(), &covers[0].1, tile, 8.0, palette))
-                    .child(artwork_box(covers[1].0.as_ref(), &covers[1].1, tile, 8.0, palette)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap(px(4.0))
-                    .child(artwork_box(covers[2].0.as_ref(), &covers[2].1, tile, 8.0, palette))
-                    .child(artwork_box(covers[3].0.as_ref(), &covers[3].1, tile, 8.0, palette)),
-            );
+            .relative()
+            .child(playlist_mosaic(&tracks, &pl.name, mosaic_sz, palette))
+            .when_some(first_id, |d, tid| {
+                let ctx_label = format!("Depuis « {pl_name} »");
+                d.child(
+                    div()
+                        .id(("pl-card-play", pl_id as usize))
+                        .group("pl-qp")
+                        .absolute()
+                        .bottom(px(8.0))
+                        .right(px(8.0))
+                        .size(px(34.0))
+                        .rounded(px(Radii::PILL))
+                        .bg(palette.surface_elevated)
+                        .border_1()
+                        .border_color(palette.border_strong)
+                        .opacity(0.0)
+                        .group_hover("pl-card", |s| s.opacity(1.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(accent).border_color(accent))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.play_track_with_context(
+                                tid,
+                                Some(queue.clone()),
+                                ctx_label.clone(),
+                            );
+                            cx.notify();
+                        }))
+                        .child(
+                            icon_svg("icons/play.svg", 14.5, palette.text_primary)
+                                .group_hover("pl-qp", move |s| s.text_color(accent_contrast)),
+                        ),
+                )
+            });
 
         let mut card = div()
             .id(("pl-card", pl_id as usize))
+            .group("pl-card")
             .w(px(card_w))
             .flex_shrink_0()
             .p(px(12.0))
@@ -103,8 +182,8 @@ pub fn render_playlists_view(
             }]);
         }
 
-        grid = grid.child(card
-                .child(collage)
+        grid = grid.child(
+            card.child(collage)
                 .child(
                     div()
                         .flex()
@@ -112,7 +191,7 @@ pub fn render_playlists_view(
                         .gap(px(2.0))
                         .child(
                             div()
-                                .text_size(px(14.8 * scale))
+                                .text_size(px(14.5 * scale))
                                 .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .text_color(palette.text_primary)
                                 .truncate()
@@ -124,7 +203,7 @@ pub fn render_playlists_view(
                                 .text_color(palette.text_secondary)
                                 .truncate()
                                 .child(if pl.description.is_empty() {
-                                    "Playlist locale".to_string()
+                                    "Playlist personnelle".to_string()
                                 } else {
                                     pl.description.clone()
                                 }),
@@ -132,36 +211,13 @@ pub fn render_playlists_view(
                 )
                 .child(
                     div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            div()
-                                .text_size(px(11.8))
-                                .text_color(palette.text_muted)
-                                .child(format!(
-                                    "{} titres · {}",
-                                    tracks.len(),
-                                    format_total_minutes(total_secs)
-                                )),
-                        )
-                        .when_some(first_id, |d, tid| {
-                            d.child(
-                                icon_button(
-                                    ("pl-card-play", pl_id as usize),
-                                    "icons/play.svg",
-                                    14.0,
-                                    28.0,
-                                    palette.accent,
-                                    palette,
-                                )
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.play_track(tid, Some(queue.clone()));
-                                    cx.notify();
-                                })),
-                            )
-                        }),
+                        .text_size(px(11.6))
+                        .text_color(palette.text_muted)
+                        .child(format!(
+                            "{} titres · {}",
+                            tracks.len(),
+                            format_total_minutes(total_secs)
+                        )),
                 ),
         );
     }
@@ -189,7 +245,7 @@ pub fn render_playlists_view(
                                 .gap(px(10.0))
                                 .child(
                                     div()
-                                        .text_size(px((if is_mobile { 22.0 } else { 26.0 }) * scale))
+                                        .text_size(px((if is_mobile { 22.0 } else { 25.0 }) * scale))
                                         .font_weight(gpui::FontWeight::EXTRA_BOLD)
                                         .text_color(palette.text_primary)
                                         .child("Playlists"),
@@ -202,10 +258,10 @@ pub fn render_playlists_view(
                         )
                         .child(
                             div()
-                                .text_size(px(13.4 * scale))
+                                .text_size(px(13.2 * scale))
                                 .text_color(palette.text_secondary)
                                 .child(format!(
-                                    "{} playlists enregistrées localement",
+                                    "{} playlists personnelles",
                                     app.playlists.len()
                                 )),
                         ),
@@ -235,7 +291,7 @@ pub fn render_playlists_view(
                 .child(
                     div()
                         .text_size(px(15.0))
-                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(palette.text_primary)
                         .child("Créez votre première playlist"),
                 )
@@ -243,7 +299,7 @@ pub fn render_playlists_view(
                     div()
                         .text_size(px(13.2))
                         .text_color(palette.text_secondary)
-                        .child("Organisez vos morceaux par moment d'écoute et ajoutez-y des titres en un clic."),
+                        .child("Rassemblez vos morceaux par humeur ou moment d'écoute."),
                 )
                 .into_any_element()
         } else {
@@ -251,6 +307,8 @@ pub fn render_playlists_view(
         })
 }
 
+/// Vue Détail Playlist alignée sur la Hero Card d'Album (mosaïque 2×2 + Lire + Aléatoire
+/// + boutons Modifier et Supprimer sécurisé par confirmation).
 pub fn render_playlist_detail_view(
     app: &SonydyApp,
     playlist_id: i64,
@@ -272,7 +330,10 @@ pub fn render_playlist_detail_view(
     let total_secs: f64 = tracks.iter().map(|t| t.duration_secs).sum();
     let first_id = tracks.first().map(|t| t.id);
     let queue_play = pl.track_ids.clone();
+    let queue_shuffle = pl.track_ids.clone();
     let queue_list = pl.track_ids.clone();
+    let ctx_label = format!("Depuis « {} »", pl.name);
+    let (pl_fg, _) = palette.family_colors(PageFamily::Playlists);
 
     div()
         .flex()
@@ -283,6 +344,8 @@ pub fn render_playlist_detail_view(
                 .flex()
                 .items_center()
                 .justify_between()
+                .flex_wrap()
+                .gap(px(8.0))
                 .child(
                     glass_button(
                         "pl-detail-back",
@@ -297,76 +360,140 @@ pub fn render_playlist_detail_view(
                     })),
                 )
                 .child(
-                    glass_button(
-                        "pl-detail-delete",
-                        Some("icons/trash.svg"),
-                        "Supprimer",
-                        palette,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.delete_playlist(playlist_id);
-                        cx.notify();
-                    })),
-                ),
-        )
-        .child(
-            div()
-                .flex()
-                .items_end()
-                .justify_between()
-                .flex_wrap()
-                .gap(px(12.0))
-                .child(
                     div()
                         .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(
+                            glass_button(
+                                "pl-detail-edit",
+                                Some("icons/edit.svg"),
+                                "Modifier",
+                                palette,
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.open_edit_playlist_modal(playlist_id);
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            danger_ghost_button(
+                                "pl-detail-delete",
+                                Some("icons/trash.svg"),
+                                "Supprimer",
+                                palette,
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.open_delete_playlist_confirm(playlist_id);
+                                cx.notify();
+                            })),
+                        ),
+                ),
+        )
+        // Hero Card unifiée avec AlbumDetail (mosaïque 2×2 + Lire + Aléatoire)
+        .child(
+            glass_card(palette)
+                .p(px(if is_mobile { 18.0 } else { 22.0 }))
+                .flex()
+                .when(is_mobile, |d| d.flex_col().items_center())
+                .when(!is_mobile, |d| d.flex_row().items_end())
+                .gap(px(if is_mobile { 16.0 } else { 24.0 }))
+                .child(playlist_mosaic(
+                    &tracks,
+                    &pl.name,
+                    if is_mobile { 156.0 } else { 176.0 },
+                    palette,
+                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .w_full()
+                        .flex()
                         .flex_col()
-                        .gap(px(4.0))
+                        .when(is_mobile, |d| d.items_center())
+                        .gap(px(6.0))
                         .child(
                             div()
                                 .text_size(px(11.0))
                                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .text_color(palette.accent)
+                                .text_color(pl_fg)
                                 .child("PLAYLIST"),
                         )
                         .child(
                             div()
-                                .text_size(px((if is_mobile { 22.0 } else { 28.0 }) * scale))
-                                .font_weight(gpui::FontWeight::BOLD)
+                                .max_w_full()
+                                .text_size(px((if is_mobile { 20.0 } else { 24.0 }) * scale))
+                                .font_weight(gpui::FontWeight::EXTRA_BOLD)
                                 .text_color(palette.text_primary)
+                                .truncate()
                                 .child(pl.name.clone()),
                         )
                         .child(
                             div()
-                                .text_size(px(13.4 * scale))
+                                .text_size(px(13.2 * scale))
                                 .text_color(palette.text_secondary)
-                                .child(format!(
-                                    "{} · {} titres · {}",
-                                    if pl.description.is_empty() {
-                                        "Playlist personnalisée"
-                                    } else {
-                                        &pl.description
-                                    },
-                                    tracks.len(),
-                                    format_total_minutes(total_secs)
-                                )),
-                        ),
-                )
-                .when_some(first_id, |d, tid| {
-                    d.child(
-                        primary_button(
-                            "pl-detail-play",
-                            Some("icons/play.svg"),
-                            "Lire",
-                            palette,
+                                .child(if pl.description.is_empty() {
+                                    "Playlist personnalisée".to_string()
+                                } else {
+                                    pl.description.clone()
+                                }),
                         )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.play_track(tid, Some(queue_play.clone()));
-                            cx.notify();
-                        })),
-                    )
-                }),
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(7.0))
+                                .text_size(px(12.6))
+                                .text_color(palette.text_muted)
+                                .child(format!("{} titres", tracks.len()))
+                                .child("·")
+                                .child(format_total_minutes(total_secs)),
+                        )
+                        .when_some(first_id, |d, tid| {
+                            d.child(
+                                div()
+                                    .pt(px(8.0))
+                                    .flex()
+                                    .items_center()
+                                    .flex_wrap()
+                                    .when(is_mobile, |d| d.justify_center())
+                                    .gap(px(8.0))
+                                    .child(
+                                        primary_button(
+                                            "pl-detail-play",
+                                            Some("icons/play.svg"),
+                                            "Lire",
+                                            palette,
+                                        )
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.play_track_with_context(
+                                                tid,
+                                                Some(queue_play.clone()),
+                                                ctx_label.clone(),
+                                            );
+                                            cx.notify();
+                                        })),
+                                    )
+                                    .child(
+                                        tinted_button(
+                                            "pl-detail-shuffle",
+                                            Some("icons/shuffle.svg"),
+                                            "Aléatoire",
+                                            palette,
+                                        )
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.start_shuffled_playback(queue_shuffle.clone());
+                                            cx.notify();
+                                        })),
+                                    ),
+                            )
+                        }),
+                ),
         )
         .child(render_track_list(
             app,
