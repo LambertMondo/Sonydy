@@ -1,7 +1,7 @@
 use crate::audio::decoder::DecodedSource;
 use crate::audio::resampler::StereoResampler;
 use crate::integrations::desktop;
-use crate::library::artwork::ensure_blurred_artwork;
+use crate::library::artwork::{cache_artwork_bytes, ensure_blurred_artwork, resolve_display_artwork};
 use crate::library::scanner::scan_track_file;
 use crate::models::{AccentPreset, Album, AppSettings, ThemeId, Track};
 use crate::storage::Database;
@@ -266,4 +266,32 @@ fn test_desktop_entry_and_responsive_window_geometry() {
     assert_eq!(resize_edge(point(px(995.0), px(695.0)), inset, win), Some(ResizeEdge::BottomRight));
     assert_eq!(resize_edge(point(px(500.0), px(5.0)), inset, win), Some(ResizeEdge::Top));
     assert_eq!(resize_edge(point(px(500.0), px(350.0)), inset, win), None);
+}
+
+#[test]
+fn test_square_cropped_artwork_and_lightweight_thumbnails() {
+    // Crée une image rectangulaire 16:9 (320×180) et vérifie le recadrage 1:1 strict
+    let rect_img = image::RgbImage::from_fn(320, 180, |x, y| {
+        image::Rgb([(x % 255) as u8, (y % 255) as u8, 128])
+    });
+    let mut png_bytes = Vec::new();
+    image::DynamicImage::ImageRgb8(rect_img)
+        .write_to(
+            &mut std::io::Cursor::new(&mut png_bytes),
+            image::ImageFormat::Png,
+        )
+        .expect("encode png");
+
+    let processed = cache_artwork_bytes(&png_bytes).expect("cache artwork");
+    let sq_path = resolve_display_artwork(&processed.cached_path, true).expect("square path");
+    let th_path = resolve_display_artwork(&processed.cached_path, false).expect("thumb path");
+    let blur_path = ensure_blurred_artwork(&processed.cached_path).expect("blur path");
+
+    let (sq_w, sq_h) = image::image_dimensions(&sq_path).expect("sq dims");
+    let (th_w, th_h) = image::image_dimensions(&th_path).expect("th dims");
+    let (bl_w, bl_h) = image::image_dimensions(&blur_path).expect("blur dims");
+
+    assert_eq!((sq_w, sq_h), (400, 400), "Grande pochette doit être 400x400");
+    assert_eq!((th_w, th_h), (144, 144), "Miniature doit être 144x144");
+    assert_eq!((bl_w, bl_h), (144, 144), "Fond flouté doit être 144x144");
 }

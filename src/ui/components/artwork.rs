@@ -1,3 +1,4 @@
+use crate::library::artwork::resolve_display_artwork;
 use crate::theme::{rgba_u8, ThemePalette};
 use crate::ui::components::button::icon_svg;
 use gpui::{
@@ -27,7 +28,9 @@ fn fallback_gradient_for_seed(seed: &str) -> (Hsla, Hsla) {
     )
 }
 
-/// Pochette carrée avec coins arrondis appliqués directement sur l'élément `img()` GPU.
+/// Pochette carrée 1:1 avec coins arrondis GPU nets (`ObjectFit::Fill` sur image déjà
+/// recadrée 1:1 → `quad_sdf` arrondit exactement les 4 coins visibles) et choix automatique
+/// entre miniature légère (144×144) et grande pochette (400×400).
 pub fn artwork_box(
     artwork_path: Option<&PathBuf>,
     seed: &str,
@@ -35,6 +38,7 @@ pub fn artwork_box(
     radius_px: f32,
     palette: &ThemePalette,
 ) -> Div {
+    let inner_r = (radius_px - 1.0).max(0.0);
     let base = div()
         .size(px(size_px))
         .rounded(px(radius_px))
@@ -49,14 +53,15 @@ pub fn artwork_box(
             spread_radius: px(0.0),
         }]);
 
-    if let Some(path) = artwork_path
-        && path.exists()
+    let large = size_px > 190.0;
+    if let Some(raw_path) = artwork_path
+        && let Some(resolved) = resolve_display_artwork(raw_path, large)
     {
         return base.child(
-            img(path.clone())
+            img(resolved)
                 .size_full()
-                .rounded(px((radius_px - 1.0).max(0.0)))
-                .object_fit(ObjectFit::Cover),
+                .rounded(px(inner_r))
+                .object_fit(ObjectFit::Fill),
         );
     }
 
@@ -77,7 +82,8 @@ pub fn artwork_box(
 }
 
 /// Arrière-plan 100% opaque composé de la pochette floutée par flou gaussien + voile du thème.
-/// Ne laisse jamais apparaître le bureau ou d'autres fenêtres derrière l'application.
+/// Tous les calques reçoivent explicitement `.rounded(px(window_rounding))` et `ObjectFit::Fill`
+/// afin qu'aucune pointe rectangulaire ne dépasse jamais des coins arrondis de la fenêtre.
 pub fn blurred_backdrop_layer(
     blurred_path: Option<&PathBuf>,
     palette: &ThemePalette,
@@ -85,10 +91,11 @@ pub fn blurred_backdrop_layer(
     show_blur: bool,
     window_rounding: f32,
 ) -> Div {
+    let r = px(window_rounding);
     let mut layer = div()
         .absolute()
         .inset_0()
-        .rounded(px(window_rounding))
+        .rounded(r)
         .overflow_hidden()
         .bg(palette.window_bg);
 
@@ -99,20 +106,20 @@ pub fn blurred_backdrop_layer(
             layer = layer.child(
                 img(path.clone())
                     .size_full()
-                    .rounded(px(window_rounding))
-                    .object_fit(ObjectFit::Cover),
+                    .rounded(r)
+                    .object_fit(ObjectFit::Fill),
             );
         } else {
             layer = layer
                 .child(
-                    div().absolute().inset_0().bg(linear_gradient(
+                    div().absolute().inset_0().rounded(r).bg(linear_gradient(
                         130.0,
                         linear_color_stop(palette.ambient_primary, 0.0),
                         linear_color_stop(palette.ambient_secondary, 1.0),
                     )),
                 )
                 .child(
-                    div().absolute().inset_0().bg(linear_gradient(
+                    div().absolute().inset_0().rounded(r).bg(linear_gradient(
                         315.0,
                         linear_color_stop(palette.ambient_secondary, 0.0),
                         linear_color_stop(palette.ambient_primary.opacity(0.0), 0.65),
@@ -120,8 +127,8 @@ pub fn blurred_backdrop_layer(
                 );
         }
 
-        // Voile coloré du thème au-dessus de l'image floutée pour une lisibilité irréprochable
-        layer = layer.child(div().absolute().inset_0().bg(veil));
+        // Voile coloré du thème arrondi au même rayon pour préserver des coins parfaits
+        layer = layer.child(div().absolute().inset_0().rounded(r).bg(veil));
     }
 
     layer

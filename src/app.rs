@@ -7,9 +7,13 @@ use crate::models::{
 };
 use crate::storage::{db_path, load_settings, save_settings, Database};
 use crate::theme::ThemePalette;
+use crate::ui::components::image_cache::LruImageCache;
 use crate::ui::layout::render_shell;
-use gpui::{prelude::*, px, size, Context, FocusHandle, Focusable, KeyDownEvent, Render, Window};
+use gpui::{
+    prelude::*, px, size, Context, Entity, FocusHandle, Focusable, KeyDownEvent, Render, Window,
+};
 use rand::Rng;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
@@ -63,6 +67,9 @@ pub struct SonydyApp {
     pub albums: Vec<Album>,
     pub playlists: Vec<Playlist>,
     pub output_devices: Vec<String>,
+    pub track_index: HashMap<i64, usize>,
+    pub most_played_ids: Vec<i64>,
+    pub image_cache: Entity<LruImageCache>,
 
     // Playback & Queue
     pub playback: PlaybackSnapshot,
@@ -123,6 +130,7 @@ impl SonydyApp {
 
         let initial_queue: Vec<i64> = tracks.iter().map(|t| t.id).collect();
         let initial_track = tracks.first().map(|t| t.id);
+        let image_cache = LruImageCache::new(48, cx);
 
         let mut app = Self {
             db,
@@ -134,6 +142,9 @@ impl SonydyApp {
             albums,
             playlists,
             output_devices,
+            track_index: HashMap::new(),
+            most_played_ids: Vec::new(),
+            image_cache,
             playback: PlaybackSnapshot::default(),
             queue: initial_queue,
             current_track_id: initial_track,
@@ -154,6 +165,7 @@ impl SonydyApp {
             focus_handle,
         };
 
+        app.rebuild_indexes();
         app.refresh_blurred_backdrop();
 
         // Observe les changements de taille / maximisation de fenêtre
@@ -166,11 +178,11 @@ impl SonydyApp {
             app.trigger_rescan(false);
         }
 
-        // Boucle périodique fluide (~12 Hz)
+        // Boucle périodique économique (5 Hz — aucun redessin à l'arrêt)
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
-                    .timer(Duration::from_millis(85))
+                    .timer(Duration::from_millis(200))
                     .await;
                 let keep_going = this.update(cx, |app, cx| {
                     app.tick(cx);
@@ -228,31 +240,41 @@ impl SonydyApp {
         self.settings.font_scale.factor()
     }
 
-    pub fn current_track(&self) -> Option<&Track> {
-        let id = self.current_track_id?;
-        self.tracks.iter().find(|t| t.id == id)
-    }
+    pub fn rebuild_indexes(&mut self) {
+        self.track_index.clear();
+        self.track_index.reserve(self.tracks.len());
+        for (idx, t) in self.tracks.iter().enumerate() {
+            self.track_index.insert(t.id, idx);
+        }
 
-    pub fn track_by_id(&self, id: i64) -> Option<&Track> {
-        self.tracks.iter().find(|t| t.id == id)
-    }
-
-    pub fn most_played_tracks(&self) -> Vec<Track> {
-        let mut list = self.tracks.clone();
-        list.sort_by(|a, b| {
+        let mut order: Vec<usize> = (0..self.tracks.len()).collect();
+        order.sort_by(|&ia, &ib| {
+            let a = &self.tracks[ia];
+            let b = &self.tracks[ib];
             b.play_count
                 .cmp(&a.play_count)
                 .then_with(|| b.last_played_at.cmp(&a.last_played_at))
                 .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
         });
-        list
+        self.most_played_ids = order.into_iter().map(|i| self.tracks[i].id).collect();
     }
 
-    pub fn favorite_tracks(&self) -> Vec<Track> {
+    pub fn current_track(&self) -> Option<&Track> {
+        let id = self.current_track_id?;
+        self.track_by_id(id)
+    }
+
+    pub fn track_by_id(&self, id: i64) -> Option<&Track> {
+        self.track_index
+            .get(&id)
+            .and_then(|&idx| self.tracks.get(idx))
+    }
+
+    pub fn favorite_track_ids(&self) -> Vec<i64> {
         self.tracks
             .iter()
             .filter(|t| t.is_favorite)
-            .cloned()
+            .map(|t| t.id)
             .collect()
     }
 
@@ -270,6 +292,7 @@ impl SonydyApp {
         self.tracks = self.db.list_all_tracks().unwrap_or_default();
         self.albums = Album::build_from_tracks(&self.tracks);
         self.playlists = self.db.list_playlists().unwrap_or_default();
+        self.rebuild_indexes();
         if self.queue.is_empty() && !self.tracks.is_empty() {
             self.queue = self.tracks.iter().map(|t| t.id).collect();
         }
@@ -286,7 +309,7 @@ impl SonydyApp {
         let (finished_id, counted_id, err_msg) = self.audio.take_events();
 
         if snap.is_playing != self.playback.is_playing
-            || (snap.position_secs - self.playback.position_secs).abs() >= 0.15
+            || (snap.position_secs - self.playback.position_secs).abs() >= 0.25
             || (snap.duration_secs - self.playback.duration_secs).abs() >= 0.1
             || snap.track_id != self.playback.track_id
             || snap.muted != self.playback.muted
@@ -299,9 +322,12 @@ impl SonydyApp {
         if let Some(track_id) = counted_id
             && let Ok(new_count) = self.db.increment_play_count(track_id)
         {
-            if let Some(t) = self.tracks.iter_mut().find(|t| t.id == track_id) {
+            if let Some(&idx) = self.track_index.get(&track_id)
+                && let Some(t) = self.tracks.get_mut(idx)
+            {
                 t.play_count = new_count;
             }
+            self.rebuild_indexes();
             needs_redraw = true;
         }
 
