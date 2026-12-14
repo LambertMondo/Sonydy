@@ -4,6 +4,7 @@ mod audio;
 mod integrations;
 mod library;
 mod models;
+mod perf;
 mod storage;
 mod theme;
 mod ui;
@@ -19,6 +20,9 @@ use gpui::{
 };
 
 fn main() {
+    // Optimisation allocateur glibc + sélection iGPU légère AVANT tout thread / init Vulkan
+    perf::configure_process_before_threads();
+
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("sonydy=info"))
         .init();
 

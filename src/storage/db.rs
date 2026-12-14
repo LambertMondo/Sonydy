@@ -39,6 +39,8 @@ impl Database {
             PRAGMA journal_mode = WAL;
             PRAGMA foreign_keys = ON;
             PRAGMA synchronous = NORMAL;
+            PRAGMA cache_size = -512;
+            PRAGMA temp_store = FILE;
 
             CREATE TABLE IF NOT EXISTS tracks (
                 id              INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -89,5 +91,12 @@ impl Database {
             "#,
         )?;
         Ok(())
+    }
+
+    /// Libère le cache de pages SQLite inutilisé après un chargement ou un scan.
+    pub fn shrink_memory(&self) {
+        if let Ok(conn) = self.conn.lock() {
+            let _ = conn.execute_batch("PRAGMA wal_checkpoint(PASSIVE); PRAGMA shrink_memory;");
+        }
     }
 }

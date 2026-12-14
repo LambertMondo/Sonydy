@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-const RING_CAPACITY_SAMPLES: usize = 48_000 * 2 * 2; // ~2 secondes stéréo @ 48 kHz
+const RING_CAPACITY_SAMPLES: usize = 48_000 * 2; // ~1 seconde stéréo @ 48 kHz (384 Ko)
 
 #[derive(Debug, Clone)]
 pub enum AudioCommand {

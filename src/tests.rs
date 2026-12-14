@@ -295,3 +295,17 @@ fn test_square_cropped_artwork_and_lightweight_thumbnails() {
     assert_eq!((th_w, th_h), (144, 144), "Miniature doit être 144x144");
     assert_eq!((bl_w, bl_h), (144, 144), "Fond flouté doit être 144x144");
 }
+
+#[test]
+fn test_memory_reclaim_and_sqlite_shrink() {
+    let db = Database::open_in_memory().expect("open memory db");
+    db.shrink_memory();
+    crate::perf::reclaim_unused_heap();
+    // Si une ICD Wayland est résolue, elle doit pointer sur un fichier JSON existant
+    if let Some(icd) = crate::perf::select_lightweight_wayland_vulkan_icd() {
+        assert!(
+            std::path::Path::new(&icd).is_file(),
+            "ICD Vulkan résolue introuvable : {icd}"
+        );
+    }
+}

@@ -70,9 +70,9 @@ pub fn render_player_bar(
                                     .items_center()
                                     .gap(px(10.0))
                                     .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
+                                    .on_click(cx.listener(|this, _, window, cx| {
                                         cx.stop_propagation();
-                                        this.now_playing_open = true;
+                                        this.open_now_playing(window, cx);
                                         cx.notify();
                                     }))
                                     .child(artwork_box(
@@ -214,9 +214,9 @@ pub fn render_player_bar(
                                 .id("dock-open-now-playing")
                                 .cursor_pointer()
                                 .hover(|s| s.opacity(0.92))
-                                .on_click(cx.listener(|this, _, _, cx| {
+                                .on_click(cx.listener(|this, _, window, cx| {
                                     cx.stop_propagation();
-                                    this.now_playing_open = true;
+                                    this.open_now_playing(window, cx);
                                     cx.notify();
                                 }))
                                 .child(artwork_box(
@@ -236,9 +236,9 @@ pub fn render_player_bar(
                                 .flex_col()
                                 .gap(px(1.5))
                                 .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
+                                .on_click(cx.listener(|this, _, window, cx| {
                                     cx.stop_propagation();
-                                    this.now_playing_open = true;
+                                    this.open_now_playing(window, cx);
                                     cx.notify();
                                 }))
                                 .child(
@@ -429,9 +429,9 @@ pub fn render_player_bar(
                                 palette.text_secondary,
                                 palette,
                             )
-                            .on_click(cx.listener(|this, _, _, cx| {
+                            .on_click(cx.listener(|this, _, window, cx| {
                                 cx.stop_propagation();
-                                this.now_playing_open = true;
+                                this.open_now_playing(window, cx);
                                 cx.notify();
                             })),
                         )

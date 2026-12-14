@@ -5,7 +5,7 @@ use rubato::{
     SincInterpolationType, WindowFunction,
 };
 
-const CHUNK_FRAMES: usize = 1024;
+const CHUNK_FRAMES: usize = 512;
 const STEREO_CHANNELS: usize = 2;
 
 /// Rééchantillonneur stéréo temps réel (passthrough si src_rate == dst_rate).

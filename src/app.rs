@@ -1,10 +1,11 @@
 use crate::audio::{list_output_devices, AudioCommand, AudioEngine, PlaybackSnapshot};
 use crate::integrations::{MprisBridge, MprisCommand, MprisStateUpdate};
-use crate::library::artwork::ensure_blurred_artwork;
+use crate::library::artwork::{ensure_blurred_artwork, resolve_display_artwork};
 use crate::library::{scan_folders, scan_single_files, LibraryWatcher, ScanReport};
 use crate::models::{
     AccentPreset, Album, AppSettings, FontScale, ListDensity, Playlist, RepeatMode, ThemeId, Track,
 };
+use crate::perf::reclaim_unused_heap;
 use crate::storage::{db_path, load_settings, save_settings, Database};
 use crate::theme::ThemePalette;
 use crate::ui::components::image_cache::LruImageCache;
@@ -130,7 +131,8 @@ impl SonydyApp {
 
         let initial_queue: Vec<i64> = tracks.iter().map(|t| t.id).collect();
         let initial_track = tracks.first().map(|t| t.id);
-        let image_cache = LruImageCache::new(48, cx);
+        let image_cache = LruImageCache::new(32, cx);
+        db.shrink_memory();
 
         let mut app = Self {
             db,
@@ -174,9 +176,25 @@ impl SonydyApp {
         })
         .detach();
 
-        if !app.settings.library_folders.is_empty() {
-            app.trigger_rescan(false);
-        }
+        // Purge différée du tas post-compilation Naga (1.2 s) puis rescan différé (1.8 s)
+        // afin d'éviter tout chevauchement de pic RAM au démarrage.
+        let has_folders = !app.settings.library_folders.is_empty();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(1200))
+                .await;
+            reclaim_unused_heap();
+            if has_folders {
+                cx.background_executor()
+                    .timer(Duration::from_millis(600))
+                    .await;
+                let _ = this.update(cx, |app, cx| {
+                    app.trigger_rescan(false);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
 
         // Boucle périodique économique (5 Hz — aucun redessin à l'arrêt)
         cx.spawn(async move |this, cx| {
@@ -195,6 +213,25 @@ impl SonydyApp {
         .detach();
 
         app
+    }
+
+    pub fn open_now_playing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.now_playing_open = true;
+        let mut keep = Vec::with_capacity(3);
+        if let Some(blur) = &self.blurred_backdrop {
+            keep.push(blur.clone());
+        }
+        if let Some(art) = self.current_track().and_then(|t| t.artwork_path.as_deref()) {
+            if let Some(sq) = resolve_display_artwork(art, true) {
+                keep.push(sq);
+            }
+            if let Some(th) = resolve_display_artwork(art, false) {
+                keep.push(th);
+            }
+        }
+        self.image_cache.update(cx, |cache, cx| {
+            cache.retain_only(&keep, window, cx);
+        });
     }
 
     pub fn refresh_blurred_backdrop(&mut self) {
@@ -300,6 +337,8 @@ impl SonydyApp {
             self.current_track_id = self.tracks.first().map(|t| t.id);
         }
         self.refresh_blurred_backdrop();
+        self.db.shrink_memory();
+        reclaim_unused_heap();
     }
 
     fn tick(&mut self, cx: &mut Context<Self>) {
