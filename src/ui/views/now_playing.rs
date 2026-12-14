@@ -1,7 +1,7 @@
 use crate::app::SonydyApp;
 use crate::models::track::format_seconds;
 use crate::models::RepeatMode;
-use crate::theme::ThemePalette;
+use crate::theme::{Radii, ThemePalette};
 use crate::ui::components::artwork::artwork_box;
 use crate::ui::components::button::{glass_button, icon_button, icon_svg, play_circle_button};
 use crate::ui::components::glass_panel::format_badge;
@@ -184,16 +184,18 @@ pub fn render_now_playing_view(
                                             .top(px(12.0))
                                             .right(px(12.0))
                                             .size(px(38.0))
-                                            .rounded(px(999.0))
+                                            .rounded(px(Radii::PILL))
                                             .bg(palette.surface_elevated)
                                             .border_1()
                                             .border_color(palette.border_strong)
-                                            .shadow(vec![BoxShadow {
-                                                color: palette.shadow_color,
-                                                offset: point(px(0.0), px(4.0)),
-                                                blur_radius: px(12.0),
-                                                spread_radius: px(0.0),
-                                            }])
+                                            .when(!palette.no_shadows, |d| {
+                                                d.shadow(vec![BoxShadow {
+                                                    color: palette.shadow_color,
+                                                    offset: point(px(0.0), px(4.0)),
+                                                    blur_radius: px(12.0),
+                                                    spread_radius: px(0.0),
+                                                }])
+                                            })
                                             .flex()
                                             .items_center()
                                             .justify_center()
@@ -233,8 +235,8 @@ pub fn render_now_playing_view(
                                 .child(
                                     div()
                                         .max_w_full()
-                                        .text_size(px(if is_mobile { 21.0 } else { 26.0 }))
-                                        .font_weight(gpui::FontWeight::BOLD)
+                                        .text_size(px(if is_mobile { 20.0 } else { 24.0 }))
+                                        .font_weight(gpui::FontWeight::EXTRA_BOLD)
                                         .text_color(palette.text_primary)
                                         .truncate()
                                         .child(title),
@@ -265,8 +267,10 @@ pub fn render_now_playing_view(
                                         .gap(px(10.0))
                                         .child(
                                             div()
-                                                .w(px(40.0))
+                                                .w(px(44.0))
+                                                .flex_shrink_0()
                                                 .text_size(px(12.0))
+                                                .font_weight(gpui::FontWeight::MEDIUM)
                                                 .text_color(palette.text_muted)
                                                 .child(format_seconds(position)),
                                         )
@@ -285,10 +289,12 @@ pub fn render_now_playing_view(
                                         )))
                                         .child(
                                             div()
-                                                .w(px(40.0))
+                                                .w(px(44.0))
+                                                .flex_shrink_0()
                                                 .flex()
                                                 .justify_end()
                                                 .text_size(px(12.0))
+                                                .font_weight(gpui::FontWeight::MEDIUM)
                                                 .text_color(palette.text_muted)
                                                 .child(format_seconds(duration)),
                                         ),

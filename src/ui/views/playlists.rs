@@ -1,9 +1,9 @@
 use crate::app::{ActiveView, SonydyApp};
 use crate::models::track::format_total_minutes;
-use crate::theme::ThemePalette;
+use crate::theme::{PageFamily, Radii, ThemePalette};
 use crate::ui::components::artwork::artwork_box;
 use crate::ui::components::button::{glass_button, icon_button, icon_svg, primary_button};
-use crate::ui::components::glass_panel::glass_card;
+use crate::ui::components::glass_panel::{family_badge, glass_card};
 use crate::ui::components::track_row::{render_track_list, TrackRowOptions};
 use crate::ui::layout::LayoutMode;
 use gpui::{div, point, prelude::*, px, BoxShadow, Context, IntoElement};
@@ -33,8 +33,7 @@ pub fn render_playlists_view(
         let total_secs: f64 = tracks.iter().map(|t| t.duration_secs).sum();
         let first_id = tracks.first().map(|t| t.id);
         let queue = pl.track_ids.clone();
-        let hover_bg = palette.surface_elevated;
-        let border_strong = palette.border_strong;
+        let hover_border = palette.border_hover;
 
         let mut covers: Vec<(Option<std::path::PathBuf>, String)> = tracks
             .iter()
@@ -70,31 +69,35 @@ pub fn render_playlists_view(
                     .child(artwork_box(covers[3].0.as_ref(), &covers[3].1, tile, 8.0, palette)),
             );
 
-        grid = grid.child(
-            div()
-                .id(("pl-card", pl_id as usize))
-                .w(px(if is_mobile { 158.0 } else { 240.0 }))
-                .p(px(13.0))
-                .rounded(px(18.0))
-                .bg(palette.surface)
-                .border_1()
-                .border_color(palette.border)
-                .shadow(vec![BoxShadow {
-                    color: palette.shadow_color,
-                    offset: point(px(0.0), px(8.0)),
-                    blur_radius: px(22.0),
-                    spread_radius: px(0.0),
-                }])
-                .flex()
-                .flex_col()
-                .gap(px(10.0))
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover_bg).border_color(border_strong))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.navigate(ActiveView::PlaylistDetail(pl_id));
-                    cx.notify();
-                }))
+        let mut card = div()
+            .id(("pl-card", pl_id as usize))
+            .w(px(if is_mobile { 158.0 } else { 240.0 }))
+            .p(px(12.0))
+            .rounded(px(Radii::CARD))
+            .bg(palette.surface)
+            .border_1()
+            .border_color(palette.border)
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .cursor_pointer()
+            .hover(move |s| s.border_color(hover_border))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.navigate(ActiveView::PlaylistDetail(pl_id));
+                cx.notify();
+            }));
+
+        if !palette.no_shadows {
+            card = card.shadow(vec![BoxShadow {
+                color: palette.shadow_color,
+                offset: point(px(0.0), px(2.0)),
+                blur_radius: px(10.0),
+                spread_radius: px(0.0),
+            }]);
+        }
+
+        grid = grid.child(card
                 .child(collage)
                 .child(
                     div()
@@ -175,10 +178,21 @@ pub fn render_playlists_view(
                         .gap(px(4.0))
                         .child(
                             div()
-                                .text_size(px((if is_mobile { 22.0 } else { 28.0 }) * scale))
-                                .font_weight(gpui::FontWeight::BOLD)
-                                .text_color(palette.text_primary)
-                                .child("Playlists"),
+                                .flex()
+                                .items_center()
+                                .gap(px(10.0))
+                                .child(
+                                    div()
+                                        .text_size(px((if is_mobile { 22.0 } else { 26.0 }) * scale))
+                                        .font_weight(gpui::FontWeight::EXTRA_BOLD)
+                                        .text_color(palette.text_primary)
+                                        .child("Playlists"),
+                                )
+                                .child(family_badge(
+                                    format!("{}", app.playlists.len()),
+                                    PageFamily::Playlists,
+                                    palette,
+                                )),
                         )
                         .child(
                             div()

@@ -1,5 +1,5 @@
-use crate::app::SonydyApp;
-use crate::theme::{rgba_u8, ThemePalette};
+use crate::app::{ActiveView, SonydyApp};
+use crate::theme::{rgba_u8, Radii, ThemePalette};
 use crate::ui::components::button::{icon_svg, sonydy_brand_mark};
 use gpui::{
     canvas, div, point, prelude::*, px, transparent_black, Bounds, BoxShadow, Context, CursorStyle,
@@ -256,7 +256,7 @@ pub fn render_titlebar(
         )
         // Espace central libre draggable
         .child(div().flex_1().h_full())
-        // Droite : Bascule mode compact/bureau + Réduire / Maximiser / Fermer
+        // Droite : Paramètres (Mobile) + Bascule mode compact/bureau + Réduire / Maximiser / Fermer
         .child(
             div()
                 .flex()
@@ -265,12 +265,44 @@ pub fn render_titlebar(
                 .on_mouse_down(MouseButton::Left, |_, _, cx| {
                     cx.stop_propagation();
                 })
+                .when(layout == LayoutMode::Mobile, |d| {
+                    let on_settings =
+                        app.search_query.is_empty() && app.active_view == ActiveView::Settings;
+                    d.child(
+                        div()
+                            .id("win-mobile-settings")
+                            .size(px(28.0))
+                            .rounded(px(Radii::CONTROL))
+                            .when(on_settings, |d| d.bg(palette.accent_soft))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(hover_bg))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.now_playing_open = false;
+                                this.mobile_search_open = false;
+                                this.navigate(ActiveView::Settings);
+                                cx.notify();
+                            }))
+                            .child(icon_svg(
+                                "icons/settings.svg",
+                                14.5,
+                                if on_settings {
+                                    palette.accent
+                                } else {
+                                    palette.text_secondary
+                                },
+                            )),
+                    )
+                })
                 .child(
                     div()
                         .id("win-toggle-compact")
                         .h(px(26.0))
                         .px(px(8.0))
-                        .rounded(px(8.0))
+                        .rounded(px(Radii::CONTROL))
                         .bg(if layout == LayoutMode::Mobile {
                             palette.accent_soft
                         } else {

@@ -1,7 +1,7 @@
 use crate::app::SonydyApp;
 use crate::models::track::format_seconds;
 use crate::models::RepeatMode;
-use crate::theme::ThemePalette;
+use crate::theme::{Radii, ThemePalette};
 use crate::ui::components::artwork::artwork_box;
 use crate::ui::components::button::{icon_button, play_circle_button};
 use crate::ui::components::glass_panel::{format_badge, glass_elevated};
@@ -79,7 +79,7 @@ pub fn render_player_bar(
                                         current.as_ref().and_then(|t| t.artwork_path.as_ref()),
                                         &title,
                                         40.0,
-                                        10.0,
+                                        Radii::CONTROL,
                                         palette,
                                     ))
                                     .child(
@@ -223,7 +223,7 @@ pub fn render_player_bar(
                                     current.as_ref().and_then(|t| t.artwork_path.as_ref()),
                                     &title,
                                     48.0,
-                                    11.0,
+                                    Radii::CONTROL,
                                     palette,
                                 )),
                         )
@@ -379,8 +379,10 @@ pub fn render_player_bar(
                                 .gap(px(9.0))
                                 .child(
                                     div()
-                                        .w(px(38.0))
+                                        .w(px(44.0))
+                                        .flex_shrink_0()
                                         .text_size(px(11.5))
+                                        .font_weight(gpui::FontWeight::MEDIUM)
                                         .text_color(palette.text_muted)
                                         .child(format_seconds(position)),
                                 )
@@ -399,10 +401,12 @@ pub fn render_player_bar(
                                 )))
                                 .child(
                                     div()
-                                        .w(px(38.0))
+                                        .w(px(44.0))
+                                        .flex_shrink_0()
                                         .flex()
                                         .justify_end()
                                         .text_size(px(11.5))
+                                        .font_weight(gpui::FontWeight::MEDIUM)
                                         .text_color(palette.text_muted)
                                         .child(format_seconds(duration)),
                                 ),

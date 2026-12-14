@@ -1,4 +1,6 @@
 use crate::app::{ActiveInput, ActiveView, SonydyApp};
+use crate::assets::BRAND_FONT_FAMILY;
+use crate::theme::Radii;
 use crate::ui::components::artwork::blurred_backdrop_layer;
 use crate::ui::components::glass_panel::glass_elevated;
 use crate::ui::components::modal::render_modals;
@@ -25,26 +27,27 @@ pub fn render_shell(
     let toast_msg = app.toast.as_ref().map(|(m, _)| m.clone());
 
     let content_body = if app.now_playing_open {
-        // Vue En cours de lecture EXCLUSIVE : rien n'est rendu derrière,
-        // zéro interaction parasite possible, fond 100% flouté sur la pochette !
+        // Vue En cours de lecture EXCLUSIVE : fond 100 % opaque flouté sur la pochette active
         views::now_playing::render_now_playing_view(app, layout, inner_r, &palette, cx)
             .into_any_element()
     } else {
         let is_mobile = layout == LayoutMode::Mobile;
+        let is_collapsed_rail =
+            layout == LayoutMode::Tablet || (layout == LayoutMode::Desktop && app.sidebar_collapsed);
         let pad_x = match layout {
-            LayoutMode::Desktop => 30.0,
+            LayoutMode::Desktop => 28.0,
             LayoutMode::Tablet => 20.0,
-            LayoutMode::Mobile => 14.0,
+            LayoutMode::Mobile => 16.0,
         };
-        let sidebar_w = match layout {
-            LayoutMode::Desktop => 244.0,
-            LayoutMode::Tablet => 66.0,
-            LayoutMode::Mobile => 0.0,
+        let sidebar_w = if is_mobile {
+            0.0
+        } else if is_collapsed_rail {
+            68.0
+        } else {
+            240.0
         };
         let content_width_px = (viewport_w - 28.0 - sidebar_w - pad_x * 2.0).max(320.0);
 
-        // Vues virtualisées (Albums, Favoris, Recherche) gèrent leur propre `uniform_list`
-        // borné à la hauteur du viewport ; les vues courtes/mixtes utilisent `main-view-scroll`.
         let is_virtualized_view = !app.search_query.trim().is_empty()
             || matches!(app.active_view, ActiveView::Albums | ActiveView::Favorites);
 
@@ -92,8 +95,8 @@ pub fn render_shell(
                 .min_h_0()
                 .w_full()
                 .px(px(pad_x))
-                .pt(px(if is_mobile { 12.0 } else { 24.0 }))
-                .pb(px(12.0))
+                .pt(px(if is_mobile { 14.0 } else { 22.0 }))
+                .pb(px(10.0))
                 .flex()
                 .flex_col()
                 .child(
@@ -115,8 +118,8 @@ pub fn render_shell(
                 .min_h_0()
                 .overflow_y_scroll()
                 .px(px(pad_x))
-                .pt(px(if is_mobile { 12.0 } else { 24.0 }))
-                .pb(px(20.0))
+                .pt(px(if is_mobile { 14.0 } else { 22.0 }))
+                .pb(px(18.0))
                 .child(
                     div()
                         .w_full()
@@ -144,16 +147,18 @@ pub fn render_shell(
                     .h_full()
                     .flex()
                     .flex_col()
+                    // En mode rail replié (Tablette ou Desktop replié), afficher le champ de recherche
+                    // en haut uniquement quand la recherche est activée ; sur Mobile, c'est le rond loupe bas !
                     .when(
-                        is_mobile
-                            || (layout == LayoutMode::Tablet
-                                && (app.active_input == ActiveInput::Search
-                                    || !app.search_query.is_empty())),
+                        !is_mobile
+                            && is_collapsed_rail
+                            && (app.active_input == ActiveInput::Search
+                                || !app.search_query.is_empty()),
                         |d| {
                             d.child(
                                 div()
-                                    .px(px(if is_mobile { 14.0 } else { 20.0 }))
-                                    .pt(px(10.0))
+                                    .px(px(pad_x))
+                                    .pt(px(12.0))
                                     .pb(px(4.0))
                                     .child(render_search_field(app, &palette, true, cx)),
                             )
@@ -162,18 +167,16 @@ pub fn render_shell(
                     .child(body_slot)
                     .child(render_player_bar(app, layout, &palette, cx))
                     .when(is_mobile, |d| {
-                        d.child(render_mobile_bottom_nav(app, inner_r, &palette, cx))
+                        d.child(render_mobile_bottom_nav(app, &palette, cx))
                     }),
             )
             .into_any_element()
     };
 
-    let backdrop_veil = if app.now_playing_open {
-        palette.now_playing_veil
-    } else {
-        palette.main_blur_veil
-    };
-    let show_blur = app.now_playing_open || app.settings.ambient_glow;
+    // « The Clean Aperture » : flou gaussien immersif en vue En cours de lecture,
+    // papier teinté WCAG AA / noir OLED net en bibliothèque pour une lisibilité parfaite.
+    let show_blur = app.now_playing_open;
+    let backdrop_veil = palette.now_playing_veil;
 
     let inner_root = div()
         .image_cache(app.image_cache.clone())
@@ -181,6 +184,7 @@ pub fn render_shell(
         .relative()
         .size_full()
         .rounded(px(inner_r))
+        .font_family(BRAND_FONT_FAMILY)
         .flex()
         .flex_col()
         .text_color(palette.text_primary)
@@ -190,10 +194,12 @@ pub fn render_shell(
             this.focus_handle.focus(window);
             if this.active_input == ActiveInput::Search {
                 this.active_input = ActiveInput::None;
+                if this.search_query.is_empty() {
+                    this.mobile_search_open = false;
+                }
                 cx.notify();
             }
         }))
-        // Fond 100% opaque flouté par flou gaussien (ObjectFit::Fill + coins strictement arrondis)
         .child(blurred_backdrop_layer(
             app.blurred_backdrop.as_ref(),
             &palette,
@@ -201,24 +207,30 @@ pub fn render_shell(
             show_blur,
             inner_r,
         ))
-        // Barre de titre draggable & contrôles de fenêtre (coins hauts arrondis)
         .child(render_titlebar(app, layout, inner_r, &palette, cx))
-        // Contenu principal ou Vue En cours exclusive
         .child(content_body)
-        // Modales étanches (.occlude() + coins arrondis)
         .when_some(modal_layer, |d, modal| d.child(modal))
-        // Toast discret
+        // Toast façon `AppSnackbar` CamerInd : en verre, bordure accent, clic pour fermer (4 s)
         .when_some(toast_msg, |d, msg| {
             d.child(
                 div()
+                    .id("sonydy-toast")
                     .absolute()
                     .top(px(52.0))
-                    .right(px(18.0))
+                    .right(px(16.0))
+                    .max_w(px(420.0))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.toast = None;
+                        cx.notify();
+                    }))
                     .child(
                         glass_elevated(&palette)
                             .px(px(15.0))
-                            .py(px(8.0))
-                            .rounded(px(999.0))
+                            .py(px(9.0))
+                            .rounded(px(Radii::PANEL))
+                            .border_color(palette.tinted_border)
                             .text_size(px(12.8))
                             .font_weight(gpui::FontWeight::MEDIUM)
                             .text_color(palette.text_primary)

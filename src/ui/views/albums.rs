@@ -1,9 +1,9 @@
 use crate::app::{ActiveView, SonydyApp};
-use crate::theme::ThemePalette;
+use crate::theme::{PageFamily, Radii, ThemePalette};
 use crate::ui::components::album_card::render_album_card;
 use crate::ui::components::artwork::artwork_box;
 use crate::ui::components::button::{glass_button, icon_svg, primary_button};
-use crate::ui::components::glass_panel::{format_badge, glass_card};
+use crate::ui::components::glass_panel::{family_badge, format_badge, glass_card};
 use crate::ui::components::track_row::{render_track_list, TrackRowOptions};
 use crate::ui::layout::LayoutMode;
 use gpui::{div, prelude::*, px, uniform_list, Context, IntoElement};
@@ -41,18 +41,27 @@ pub fn render_albums_view(
                 .gap(px(4.0))
                 .child(
                     div()
-                        .text_size(px((if is_mobile { 22.0 } else { 28.0 }) * scale))
-                        .font_weight(gpui::FontWeight::BOLD)
-                        .text_color(palette.text_primary)
-                        .child("Albums"),
+                        .flex()
+                        .items_center()
+                        .gap(px(10.0))
+                        .child(
+                            div()
+                                .text_size(px((if is_mobile { 22.0 } else { 26.0 }) * scale))
+                                .font_weight(gpui::FontWeight::EXTRA_BOLD)
+                                .text_color(palette.text_primary)
+                                .child("Albums"),
+                        )
+                        .child(family_badge(
+                            format!("{total_albums}"),
+                            PageFamily::Albums,
+                            palette,
+                        )),
                 )
                 .child(
                     div()
-                        .text_size(px(13.4 * scale))
+                        .text_size(px(13.2 * scale))
                         .text_color(palette.text_secondary)
-                        .child(format!(
-                            "{total_albums} albums · Pochettes extraites automatiquement"
-                        )),
+                        .child("Pochettes extraites et recadrées automatiquement"),
                 ),
         )
         .child(if app.albums.is_empty() {
@@ -166,8 +175,8 @@ pub fn render_album_detail_view(
                 .child(artwork_box(
                     album.artwork_path.as_ref(),
                     &album.title,
-                    if is_mobile { 168.0 } else { 196.0 },
-                    18.0,
+                    if is_mobile { 164.0 } else { 188.0 },
+                    Radii::CARD,
                     palette,
                 ))
                 .child(
@@ -189,8 +198,8 @@ pub fn render_album_detail_view(
                         .child(
                             div()
                                 .max_w_full()
-                                .text_size(px((if is_mobile { 21.0 } else { 27.0 }) * scale))
-                                .font_weight(gpui::FontWeight::BOLD)
+                                .text_size(px((if is_mobile { 20.0 } else { 24.0 }) * scale))
+                                .font_weight(gpui::FontWeight::EXTRA_BOLD)
                                 .text_color(palette.text_primary)
                                 .truncate()
                                 .child(album.title.clone()),

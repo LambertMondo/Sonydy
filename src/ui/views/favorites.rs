@@ -1,8 +1,8 @@
 use crate::app::SonydyApp;
 use crate::models::track::format_total_minutes;
-use crate::theme::ThemePalette;
-use crate::ui::components::button::{glass_button, icon_svg, primary_button};
-use crate::ui::components::glass_panel::glass_card;
+use crate::theme::{PageFamily, ThemePalette};
+use crate::ui::components::button::{icon_svg, primary_button, tinted_button};
+use crate::ui::components::glass_panel::{family_badge, glass_card};
 use crate::ui::components::track_row::{render_virtualized_track_list, TrackRowOptions};
 use crate::ui::layout::LayoutMode;
 use gpui::{div, prelude::*, px, Context, IntoElement};
@@ -47,10 +47,21 @@ pub fn render_favorites_view(
                         .gap(px(4.0))
                         .child(
                             div()
-                                .text_size(px((if is_mobile { 22.0 } else { 28.0 }) * scale))
-                                .font_weight(gpui::FontWeight::BOLD)
-                                .text_color(palette.text_primary)
-                                .child("Favoris"),
+                                .flex()
+                                .items_center()
+                                .gap(px(10.0))
+                                .child(
+                                    div()
+                                        .text_size(px((if is_mobile { 22.0 } else { 26.0 }) * scale))
+                                        .font_weight(gpui::FontWeight::EXTRA_BOLD)
+                                        .text_color(palette.text_primary)
+                                        .child("Favoris"),
+                                )
+                                .child(family_badge(
+                                    format!("{}", fav_ids.len()),
+                                    PageFamily::Favorites,
+                                    palette,
+                                )),
                         )
                         .child(
                             div()
@@ -83,7 +94,7 @@ pub fn render_favorites_view(
                                 })),
                             )
                             .child(
-                                glass_button(
+                                tinted_button(
                                     "fav-shuffle",
                                     Some("icons/shuffle.svg"),
                                     "Aléatoire",

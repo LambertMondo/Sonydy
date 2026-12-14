@@ -88,9 +88,11 @@ pub struct SonydyApp {
     pub is_scanning: bool,
     pub toast: Option<(String, Instant)>,
 
-    // Window UX state (double-clic barre titre, bascule mode compact)
+    // Window UX state (double-clic barre titre, bascule mode compact, repli rail, recherche mobile)
     pub last_titlebar_click: Option<Instant>,
     pub is_compact_window: bool,
+    pub sidebar_collapsed: bool,
+    pub mobile_search_open: bool,
 
     // Background scan completion channel
     scan_tx: Sender<ScanReport>,
@@ -161,6 +163,8 @@ impl SonydyApp {
             toast: None,
             last_titlebar_click: None,
             is_compact_window: false,
+            sidebar_collapsed: false,
+            mobile_search_open: false,
             scan_tx,
             scan_rx,
             last_mpris_key: (None, false, 0),
@@ -427,7 +431,7 @@ impl SonydyApp {
         }
 
         if let Some((_, created)) = &self.toast
-            && created.elapsed() > Duration::from_millis(2800)
+            && created.elapsed() > Duration::from_millis(4000)
         {
             self.toast = None;
             needs_redraw = true;
@@ -912,6 +916,7 @@ impl SonydyApp {
         if (mods.control || mods.platform) && key.eq_ignore_ascii_case("k") {
             self.modal = ModalState::None;
             self.now_playing_open = false;
+            self.mobile_search_open = true;
             self.active_input = ActiveInput::Search;
             cx.notify();
             return;
@@ -926,8 +931,12 @@ impl SonydyApp {
                 self.now_playing_mobile_queue = false;
             } else if self.active_input != ActiveInput::None {
                 self.active_input = ActiveInput::None;
-            } else if !self.search_query.is_empty() {
+                if self.search_query.is_empty() {
+                    self.mobile_search_open = false;
+                }
+            } else if !self.search_query.is_empty() || self.mobile_search_open {
                 self.search_query.clear();
+                self.mobile_search_open = false;
             }
             cx.notify();
             return;

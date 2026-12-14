@@ -1,20 +1,20 @@
 use crate::app::{ActiveInput, ActiveView, SonydyApp};
-use crate::theme::{rgba_u8, ThemePalette};
+use crate::theme::{rgba_u8, PageFamily, Radii, ThemePalette};
 use crate::ui::components::button::{icon_button, icon_svg};
+use crate::ui::components::glass_panel::glass_elevated;
 use crate::ui::layout::LayoutMode;
 use gpui::{div, prelude::*, px, Context, IntoElement};
 
-/// Barre de recherche interactive réutilisable (sidebar bureau & en-tête mobile) —
-/// bloque la propagation du clic pour ne jamais perdre le focus immédiatement.
+/// Barre de recherche interactive réutilisable (rail bureau & barre flottante mobile).
 pub fn render_search_field(
     app: &SonydyApp,
     palette: &ThemePalette,
-    compact_hint: bool,
+    pill_style: bool,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
     let search_focused = app.active_input == ActiveInput::Search;
     let search_display = if app.search_query.is_empty() && !search_focused {
-        "Rechercher un titre, artiste, album…".to_string()
+        "Rechercher…".to_string()
     } else if search_focused {
         format!("{}|", app.search_query)
     } else {
@@ -25,11 +25,15 @@ pub fn render_search_field(
     div()
         .id("sonydy-search-field")
         .w_full()
-        .h(px(36.0))
-        .px(px(10.0))
-        .rounded(px(10.0))
+        .h(px(if pill_style { 44.0 } else { 36.0 }))
+        .px(px(if pill_style { 14.0 } else { 10.0 }))
+        .rounded(px(if pill_style {
+            Radii::PILL
+        } else {
+            Radii::CARD
+        }))
         .bg(if search_focused {
-            palette.surface_elevated
+            palette.surface
         } else {
             palette.surface_subtle
         })
@@ -51,7 +55,7 @@ pub fn render_search_field(
         }))
         .child(icon_svg(
             "icons/search.svg",
-            14.5,
+            15.0,
             if search_focused {
                 palette.accent
             } else {
@@ -71,30 +75,32 @@ pub fn render_search_field(
                 })
                 .child(search_display),
         )
-        .when(!app.search_query.is_empty(), |d| {
+        .when(!app.search_query.is_empty() || pill_style, |d| {
             d.child(
                 icon_button(
                     "search-clear",
                     "icons/close.svg",
-                    12.0,
-                    22.0,
+                    12.5,
+                    24.0,
                     palette.text_muted,
                     palette,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     cx.stop_propagation();
                     this.search_query.clear();
+                    this.active_input = ActiveInput::None;
+                    this.mobile_search_open = false;
                     cx.notify();
                 })),
             )
         })
-        .when(app.search_query.is_empty() && !compact_hint, |d| {
+        .when(app.search_query.is_empty() && !pill_style, |d| {
             d.child(
                 div()
                     .px(px(5.0))
                     .py(px(1.5))
-                    .rounded(px(5.0))
-                    .bg(palette.surface_subtle)
+                    .rounded(px(Radii::CONTROL))
+                    .bg(palette.surface)
                     .border_1()
                     .border_color(palette.border)
                     .text_size(px(10.0))
@@ -104,7 +110,8 @@ pub fn render_search_field(
         })
 }
 
-/// Barre latérale adaptative : complète en Desktop (244px), rail d'icônes fin en Tablet (66px).
+/// Rail de navigation latéral repliable manuellement (« The Clean Aperture ») :
+/// liste unique sans titres de section, familles chromatiques douces, pied épinglé compact.
 pub fn render_sidebar(
     app: &SonydyApp,
     layout: LayoutMode,
@@ -112,7 +119,7 @@ pub fn render_sidebar(
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
-    let is_rail = layout == LayoutMode::Tablet;
+    let is_rail = layout == LayoutMode::Tablet || app.sidebar_collapsed;
     let scale = app.font_scale();
     let fav_count = app.tracks.iter().filter(|t| t.is_favorite).count();
     let album_count = app.albums.len();
@@ -121,34 +128,33 @@ pub fn render_sidebar(
                     icon: &'static str,
                     label: &'static str,
                     count: Option<usize>,
+                    family: PageFamily,
                     active: bool,
                     target: ActiveView,
                     cx: &mut Context<SonydyApp>| {
         let hover_bg = palette.surface_hover;
-        let text_col = if active {
-            palette.accent
-        } else {
-            palette.text_secondary
-        };
+        let (fam_fg, fam_bg) = palette.family_colors(family);
+        let text_col = if active { fam_fg } else { palette.text_secondary };
+
         let mut btn = div()
             .id(id)
             .w_full()
-            .h(px(38.0))
+            .h(px(40.0))
             .px(px(if is_rail { 0.0 } else { 11.0 }))
-            .rounded(px(10.0))
+            .rounded(px(Radii::CONTROL))
             .flex()
             .items_center()
             .when(is_rail, |d| d.justify_center())
             .gap(px(11.0))
             .cursor_pointer()
-            .when(active, |d| d.bg(palette.accent_soft))
+            .when(active, |d| d.bg(fam_bg))
             .when(!active, |d| d.hover(move |s| s.bg(hover_bg)))
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 this.navigate(target.clone());
                 cx.notify();
             }))
-            .child(icon_svg(icon, 17.0, text_col));
+            .child(icon_svg(icon, 18.0, text_col));
 
         if !is_rail {
             btn = btn.child(
@@ -167,11 +173,12 @@ pub fn render_sidebar(
                 btn = btn.child(
                     div()
                         .text_size(px(11.8))
-                        .text_color(if active {
-                            palette.accent
+                        .font_weight(if active {
+                            gpui::FontWeight::SEMIBOLD
                         } else {
-                            palette.text_muted
+                            gpui::FontWeight::NORMAL
                         })
+                        .text_color(if active { fam_fg } else { palette.text_muted })
                         .child(format!("{n}")),
                 );
             }
@@ -179,14 +186,15 @@ pub fn render_sidebar(
         btn
     };
 
+    let (pl_fg, pl_bg) = palette.family_colors(PageFamily::Playlists);
     let mut playlist_items = div().flex().flex_col().gap(px(2.0));
-    if !is_rail {
+    if !is_rail && !app.playlists.is_empty() {
         for pl in &app.playlists {
             let pl_id = pl.id;
             let active = app.active_view == ActiveView::PlaylistDetail(pl_id);
             let hover_bg = palette.surface_hover;
             let text_col = if active {
-                palette.accent
+                pl_fg
             } else {
                 palette.text_secondary
             };
@@ -194,14 +202,14 @@ pub fn render_sidebar(
                 div()
                     .id(("sidebar-pl", pl_id as usize))
                     .w_full()
-                    .h(px(35.0))
+                    .h(px(36.0))
                     .px(px(11.0))
-                    .rounded(px(10.0))
+                    .rounded(px(Radii::CONTROL))
                     .flex()
                     .items_center()
                     .gap(px(10.0))
                     .cursor_pointer()
-                    .when(active, |d| d.bg(palette.accent_soft))
+                    .when(active, |d| d.bg(pl_bg))
                     .when(!active, |d| d.hover(move |s| s.bg(hover_bg)))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
@@ -234,49 +242,106 @@ pub fn render_sidebar(
     }
 
     let status_text = if app.is_scanning {
-        "Analyse en cours…".to_string()
+        "Analyse…".to_string()
     } else if app.tracks.is_empty() {
-        "Aucun titre · Ajouter".to_string()
+        "Ajouter un dossier".to_string()
     } else {
-        format!("{} titres · Tous formats", app.tracks.len())
+        format!("{} titres", app.tracks.len())
     };
+    let on_settings = app.search_query.is_empty() && app.active_view == ActiveView::Settings;
+    let can_toggle_rail = layout == LayoutMode::Desktop;
 
     div()
-        .w(px(if is_rail { 66.0 } else { 244.0 }))
+        .w(px(if is_rail { 68.0 } else { 240.0 }))
         .h_full()
         .flex_shrink_0()
         .rounded_bl(px(bottom_left_rounding))
         .bg(palette.sidebar_bg)
         .border_r_1()
         .border_color(palette.border)
-        .px(px(if is_rail { 10.0 } else { 14.0 }))
-        .py(px(14.0))
+        .px(px(if is_rail { 10.0 } else { 12.0 }))
+        .py(px(12.0))
         .flex()
         .flex_col()
-        .gap(px(14.0))
-        .when(!is_rail, |d| d.child(render_search_field(app, palette, false, cx)))
-        .when(is_rail, |d| {
+        .gap(px(12.0))
+        // Haut du rail : recherche + bouton repli/dépli manuel
+        .when(!is_rail, |d| {
             d.child(
-                icon_button(
-                    "rail-search-btn",
-                    "icons/search.svg",
-                    16.5,
-                    42.0,
-                    if app.active_input == ActiveInput::Search {
-                        palette.accent
-                    } else {
-                        palette.text_secondary
-                    },
-                    palette,
-                )
-                .on_click(cx.listener(|this, _, window, cx| {
-                    cx.stop_propagation();
-                    this.focus_handle.focus(window);
-                    this.active_input = ActiveInput::Search;
-                    cx.notify();
-                })),
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(div().flex_1().min_w_0().child(render_search_field(
+                        app, palette, false, cx,
+                    )))
+                    .when(can_toggle_rail, |d| {
+                        d.child(
+                            icon_button(
+                                "rail-collapse-btn",
+                                "icons/panel-left.svg",
+                                16.0,
+                                32.0,
+                                palette.text_muted,
+                                palette,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.sidebar_collapsed = true;
+                                cx.notify();
+                            })),
+                        )
+                    }),
             )
         })
+        .when(is_rail, |d| {
+            d.child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(6.0))
+                    .when(can_toggle_rail, |d| {
+                        d.child(
+                            icon_button(
+                                "rail-expand-btn",
+                                "icons/panel-left.svg",
+                                17.0,
+                                38.0,
+                                palette.text_secondary,
+                                palette,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.sidebar_collapsed = false;
+                                cx.notify();
+                            })),
+                        )
+                    })
+                    .child(
+                        icon_button(
+                            "rail-search-btn",
+                            "icons/search.svg",
+                            16.5,
+                            38.0,
+                            if app.active_input == ActiveInput::Search {
+                                palette.accent
+                            } else {
+                                palette.text_secondary
+                            },
+                            palette,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.focus_handle.focus(window);
+                            this.active_input = ActiveInput::Search;
+                            cx.notify();
+                        })),
+                    ),
+            )
+        })
+        // Liste unique sans sur-titres de section (façon rail CamerInd)
         .child(
             div()
                 .id("sidebar-scroll")
@@ -285,28 +350,18 @@ pub fn render_sidebar(
                 .overflow_y_scroll()
                 .flex()
                 .flex_col()
-                .gap(px(18.0))
+                .gap(px(12.0))
                 .child(
                     div()
                         .flex()
                         .flex_col()
                         .gap(px(3.0))
-                        .when(!is_rail, |d| {
-                            d.child(
-                                div()
-                                    .px(px(10.0))
-                                    .mb(px(3.0))
-                                    .text_size(px(10.5))
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .text_color(palette.text_muted)
-                                    .child("BIBLIOTHÈQUE"),
-                            )
-                        })
                         .child(nav_item(
                             "nav-home",
                             "icons/chart.svg",
                             "Plus écoutés",
                             None,
+                            PageFamily::Home,
                             app.search_query.is_empty() && app.active_view == ActiveView::Home,
                             ActiveView::Home,
                             cx,
@@ -316,6 +371,7 @@ pub fn render_sidebar(
                             "icons/albums.svg",
                             "Albums",
                             Some(album_count),
+                            PageFamily::Albums,
                             app.search_query.is_empty()
                                 && matches!(
                                     app.active_view,
@@ -329,6 +385,7 @@ pub fn render_sidebar(
                             "icons/heart.svg",
                             "Favoris",
                             Some(fav_count),
+                            PageFamily::Favorites,
                             app.search_query.is_empty() && app.active_view == ActiveView::Favorites,
                             ActiveView::Favorites,
                             cx,
@@ -338,78 +395,44 @@ pub fn render_sidebar(
                             "icons/playlist.svg",
                             "Playlists",
                             Some(app.playlists.len()),
+                            PageFamily::Playlists,
                             app.search_query.is_empty() && app.active_view == ActiveView::Playlists,
                             ActiveView::Playlists,
                             cx,
                         )),
                 )
-                .when(!is_rail, |d| {
+                .when(!is_rail && !app.playlists.is_empty(), |d| {
                     d.child(
                         div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(4.0))
-                            .child(
-                                div()
-                                    .px(px(10.0))
-                                    .flex()
-                                    .items_center()
-                                    .justify_between()
-                                    .child(
-                                        div()
-                                            .text_size(px(10.5))
-                                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                                            .text_color(palette.text_muted)
-                                            .child("VOS PLAYLISTS"),
-                                    )
-                                    .child(
-                                        icon_button(
-                                            "sidebar-add-playlist",
-                                            "icons/plus.svg",
-                                            13.5,
-                                            24.0,
-                                            palette.text_muted,
-                                            palette,
-                                        )
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            cx.stop_propagation();
-                                            this.open_create_playlist_modal();
-                                            cx.notify();
-                                        })),
-                                    ),
-                            )
+                            .pt(px(10.0))
+                            .border_t_1()
+                            .border_color(palette.border)
                             .child(playlist_items),
                     )
                 }),
         )
+        // Pied épinglé compact (statut + bouton nouvelle playlist + engrenage Paramètres)
         .child(
             div()
                 .pt(px(10.0))
                 .border_t_1()
                 .border_color(palette.border)
                 .flex()
-                .flex_col()
-                .gap(px(8.0))
-                .child(nav_item(
-                    "nav-settings",
-                    "icons/settings.svg",
-                    "Paramètres",
-                    None,
-                    app.search_query.is_empty() && app.active_view == ActiveView::Settings,
-                    ActiveView::Settings,
-                    cx,
-                ))
+                .when(is_rail, |d| d.flex_col().items_center().gap(px(6.0)))
+                .when(!is_rail, |d| d.items_center().justify_between().gap(px(6.0)))
                 .when(!is_rail, |d| {
                     d.child(
                         div()
                             .id("sidebar-status-pill")
-                            .px(px(10.0))
-                            .py(px(7.0))
-                            .rounded(px(10.0))
+                            .flex_1()
+                            .min_w_0()
+                            .px(px(9.0))
+                            .py(px(6.0))
+                            .rounded(px(Radii::CONTROL))
                             .bg(palette.surface_subtle)
                             .flex()
                             .items_center()
-                            .gap(px(8.0))
+                            .gap(px(7.0))
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 cx.stop_propagation();
@@ -423,11 +446,11 @@ pub fn render_sidebar(
                             .child(
                                 div()
                                     .size(px(7.0))
-                                    .rounded(px(999.0))
+                                    .rounded(px(Radii::PILL))
                                     .bg(if app.is_scanning {
                                         palette.accent
                                     } else {
-                                        rgba_u8(92, 168, 120, 1.0)
+                                        rgba_u8(18, 183, 106, 1.0)
                                     }),
                             )
                             .child(
@@ -436,57 +459,116 @@ pub fn render_sidebar(
                                     .min_w_0()
                                     .truncate()
                                     .text_size(px(11.8))
-                                    .text_color(palette.text_muted)
+                                    .text_color(palette.text_secondary)
                                     .child(status_text),
                             ),
                     )
-                }),
+                })
+                .child(
+                    div()
+                        .flex()
+                        .when(is_rail, |d| d.flex_col().items_center().gap(px(4.0)))
+                        .when(!is_rail, |d| d.items_center().gap(px(2.0)))
+                        .child(
+                            icon_button(
+                                "sidebar-add-playlist",
+                                "icons/plus.svg",
+                                15.0,
+                                32.0,
+                                palette.text_secondary,
+                                palette,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.open_create_playlist_modal();
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            div()
+                                .rounded(px(Radii::PILL))
+                                .when(on_settings, |d| d.bg(palette.accent_soft))
+                                .child(
+                                    icon_button(
+                                        "nav-settings",
+                                        "icons/settings.svg",
+                                        16.5,
+                                        32.0,
+                                        if on_settings {
+                                            palette.accent
+                                        } else {
+                                            palette.text_secondary
+                                        },
+                                        palette,
+                                    )
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.navigate(ActiveView::Settings);
+                                        cx.notify();
+                                    })),
+                                ),
+                        ),
+                ),
         )
 }
 
-/// Barre de navigation basse compacte pour la disposition mobile / légère (< 600px).
+/// Barre basse mobile flottante en capsule + rond loupe séparé (« AppGlass » CamerInd / Apple Music) :
+/// détachée de 10 px des bords, 60 px de haut en capsule + rond de 52 px qui s'étire en recherche au clic.
 pub fn render_mobile_bottom_nav(
     app: &SonydyApp,
-    bottom_rounding: f32,
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
+    let search_expanded = app.mobile_search_open || !app.search_query.is_empty();
+
+    if search_expanded {
+        return div()
+            .w_full()
+            .px(px(10.0))
+            .pb(px(10.0))
+            .child(
+                glass_elevated(palette)
+                    .rounded(px(Radii::PILL))
+                    .p(px(5.0))
+                    .child(render_search_field(app, palette, true, cx)),
+            )
+            .into_any_element();
+    }
+
     let tab = |id: &'static str,
                icon: &'static str,
                label: &'static str,
+               family: PageFamily,
                active: bool,
                target: ActiveView,
                cx: &mut Context<SonydyApp>| {
-        let col = if active {
-            palette.accent
-        } else {
-            palette.text_muted
-        };
+        let (fam_fg, fam_bg) = palette.family_colors(family);
+        let col = if active { fam_fg } else { palette.text_muted };
         div()
             .id(id)
             .flex_1()
-            .py(px(6.0))
-            .rounded(px(10.0))
+            .h(px(50.0))
+            .rounded(px(25.0))
             .flex()
             .flex_col()
             .items_center()
             .justify_center()
-            .gap(px(3.0))
+            .gap(px(2.5))
             .cursor_pointer()
-            .when(active, |d| d.bg(palette.accent_soft))
+            .when(active, |d| d.bg(fam_bg))
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 this.navigate(target.clone());
                 cx.notify();
             }))
-            .child(icon_svg(icon, 18.0, col))
+            .child(icon_svg(icon, 19.0, col))
             .child(
                 div()
-                    .text_size(px(10.0))
+                    .text_size(px(10.2))
                     .font_weight(if active {
-                        gpui::FontWeight::SEMIBOLD
+                        gpui::FontWeight::BOLD
                     } else {
-                        gpui::FontWeight::NORMAL
+                        gpui::FontWeight::MEDIUM
                     })
                     .text_color(col)
                     .child(label),
@@ -495,61 +577,85 @@ pub fn render_mobile_bottom_nav(
 
     div()
         .w_full()
-        .px(px(8.0))
-        .py(px(6.0))
-        .rounded_b(px(bottom_rounding))
-        .bg(palette.sidebar_bg)
-        .border_t_1()
-        .border_color(palette.border)
+        .px(px(10.0))
+        .pb(px(10.0))
         .flex()
         .items_center()
-        .gap(px(4.0))
-        .child(tab(
-            "mob-home",
-            "icons/chart.svg",
-            "Écoutes",
-            app.search_query.is_empty() && app.active_view == ActiveView::Home,
-            ActiveView::Home,
-            cx,
-        ))
-        .child(tab(
-            "mob-albums",
-            "icons/albums.svg",
-            "Albums",
-            app.search_query.is_empty()
-                && matches!(
-                    app.active_view,
-                    ActiveView::Albums | ActiveView::AlbumDetail(_)
-                ),
-            ActiveView::Albums,
-            cx,
-        ))
-        .child(tab(
-            "mob-favs",
-            "icons/heart.svg",
-            "Favoris",
-            app.search_query.is_empty() && app.active_view == ActiveView::Favorites,
-            ActiveView::Favorites,
-            cx,
-        ))
-        .child(tab(
-            "mob-pl",
-            "icons/playlist.svg",
-            "Playlists",
-            app.search_query.is_empty()
-                && matches!(
-                    app.active_view,
-                    ActiveView::Playlists | ActiveView::PlaylistDetail(_)
-                ),
-            ActiveView::Playlists,
-            cx,
-        ))
-        .child(tab(
-            "mob-settings",
-            "icons/settings.svg",
-            "Réglages",
-            app.search_query.is_empty() && app.active_view == ActiveView::Settings,
-            ActiveView::Settings,
-            cx,
-        ))
+        .gap(px(8.0))
+        // Pilule flottante des 4 destinations musicales (60 px de haut, rayon capsule)
+        .child(
+            glass_elevated(palette)
+                .flex_1()
+                .h(px(60.0))
+                .px(px(5.0))
+                .rounded(px(30.0))
+                .flex()
+                .items_center()
+                .gap(px(2.0))
+                .child(tab(
+                    "mob-home",
+                    "icons/chart.svg",
+                    "Écoutes",
+                    PageFamily::Home,
+                    app.search_query.is_empty() && app.active_view == ActiveView::Home,
+                    ActiveView::Home,
+                    cx,
+                ))
+                .child(tab(
+                    "mob-albums",
+                    "icons/albums.svg",
+                    "Albums",
+                    PageFamily::Albums,
+                    app.search_query.is_empty()
+                        && matches!(
+                            app.active_view,
+                            ActiveView::Albums | ActiveView::AlbumDetail(_)
+                        ),
+                    ActiveView::Albums,
+                    cx,
+                ))
+                .child(tab(
+                    "mob-favs",
+                    "icons/heart.svg",
+                    "Favoris",
+                    PageFamily::Favorites,
+                    app.search_query.is_empty() && app.active_view == ActiveView::Favorites,
+                    ActiveView::Favorites,
+                    cx,
+                ))
+                .child(tab(
+                    "mob-pl",
+                    "icons/playlist.svg",
+                    "Playlists",
+                    PageFamily::Playlists,
+                    app.search_query.is_empty()
+                        && matches!(
+                            app.active_view,
+                            ActiveView::Playlists | ActiveView::PlaylistDetail(_)
+                        ),
+                    ActiveView::Playlists,
+                    cx,
+                )),
+        )
+        // Rond de loupe séparé (52×52 px) centré sur la pilule — s'ouvre en champ recherche au clic
+        .child(
+            glass_elevated(palette)
+                .id("mob-search-orb")
+                .size(px(52.0))
+                .rounded(px(Radii::PILL))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.mobile_search_open = true;
+                    this.focus_handle.focus(window);
+                    this.active_input = ActiveInput::Search;
+                    cx.notify();
+                }))
+                .child(icon_svg("icons/search.svg", 20.0, palette.text_primary)),
+        )
+        .into_any_element()
 }

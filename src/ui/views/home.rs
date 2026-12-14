@@ -1,10 +1,12 @@
 use crate::app::{ActiveView, SonydyApp};
 use crate::audio::SUPPORTED_FORMAT_BADGES;
 use crate::models::track::format_total_minutes;
-use crate::theme::ThemePalette;
+use crate::theme::{Radii, ThemePalette};
 use crate::ui::components::album_card::render_album_card;
 use crate::ui::components::artwork::artwork_box;
-use crate::ui::components::button::{glass_button, primary_button, sonydy_brand_mark};
+use crate::ui::components::button::{
+    glass_button, primary_button, sonydy_brand_mark, tinted_button,
+};
 use crate::ui::components::glass_panel::{accent_badge, format_badge, glass_card};
 use crate::ui::components::track_row::{
     render_track_list, render_virtualized_track_list, TrackRowOptions,
@@ -44,7 +46,6 @@ pub fn render_home_view(
     let top_album_key = top_track.album_key();
     let total_plays: u64 = app.tracks.iter().map(|t| t.play_count).sum();
     let top_queue_rc = Rc::new(app.most_played_ids.clone());
-    let top_queue_btn = Rc::clone(&top_queue_rc);
     let top_queue_hero = Rc::clone(&top_queue_rc);
     let top_queue_list = Rc::clone(&top_queue_rc);
 
@@ -88,8 +89,8 @@ pub fn render_home_view(
                         .gap(px(4.0))
                         .child(
                             div()
-                                .text_size(px((if is_mobile { 22.0 } else { 28.0 }) * scale))
-                                .font_weight(gpui::FontWeight::BOLD)
+                                .text_size(px((if is_mobile { 22.0 } else { 26.0 }) * scale))
+                                .font_weight(gpui::FontWeight::EXTRA_BOLD)
                                 .text_color(palette.text_primary)
                                 .child("Plus écoutés"),
                         )
@@ -101,38 +102,20 @@ pub fn render_home_view(
                         ),
                 )
                 .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(
-                            primary_button(
-                                "home-play-top",
-                                Some("icons/play.svg"),
-                                "Lancer",
-                                palette,
-                            )
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.play_track(top_id, Some((*top_queue_btn).clone()));
-                                cx.notify();
-                            })),
-                        )
-                        .child(
-                            glass_button(
-                                "home-shuffle",
-                                Some("icons/shuffle.svg"),
-                                "Aléatoire",
-                                palette,
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.settings.shuffle = true;
-                                this.persist_settings();
-                                this.next_track();
-                                cx.notify();
-                            })),
-                        ),
+                    // Action secondaire teintée en en-tête (une seule action pleine sur la surface : Spotlight #1)
+                    tinted_button(
+                        "home-shuffle",
+                        Some("icons/shuffle.svg"),
+                        "Aléatoire",
+                        palette,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.settings.shuffle = true;
+                        this.persist_settings();
+                        this.next_track();
+                        cx.notify();
+                    })),
                 ),
         )
         // Carte Spotlight #1 (adaptative : horizontale bureau / verticale mobile)
@@ -146,8 +129,8 @@ pub fn render_home_view(
                 .child(artwork_box(
                     top_track.artwork_path.as_ref(),
                     &top_track.album,
-                    if is_mobile { 140.0 } else { 156.0 },
-                    18.0,
+                    if is_mobile { 136.0 } else { 148.0 },
+                    Radii::CARD,
                     palette,
                 ))
                 .child(
@@ -168,8 +151,8 @@ pub fn render_home_view(
                         .child(
                             div()
                                 .max_w_full()
-                                .text_size(px((if is_mobile { 19.0 } else { 23.0 }) * scale))
-                                .font_weight(gpui::FontWeight::BOLD)
+                                .text_size(px((if is_mobile { 18.0 } else { 20.0 }) * scale))
+                                .font_weight(gpui::FontWeight::EXTRA_BOLD)
                                 .text_color(palette.text_primary)
                                 .truncate()
                                 .child(top_track.title.clone()),
@@ -217,7 +200,7 @@ pub fn render_home_view(
                                     })),
                                 )
                                 .child(
-                                    glass_button("hero-album-btn", None, "Voir l'album", palette)
+                                    tinted_button("hero-album-btn", None, "Voir l'album", palette)
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             cx.stop_propagation();
                                             this.navigate(ActiveView::AlbumDetail(
@@ -242,8 +225,8 @@ pub fn render_home_view(
                         .justify_between()
                         .child(
                             div()
-                                .text_size(px(16.5 * scale))
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_size(px(15.5 * scale))
+                                .font_weight(gpui::FontWeight::BOLD)
                                 .text_color(palette.text_primary)
                                 .child("Classement d'écoute"),
                         )
@@ -283,8 +266,8 @@ pub fn render_home_view(
                             .justify_between()
                             .child(
                                 div()
-                                    .text_size(px(16.5 * scale))
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_size(px(15.5 * scale))
+                                    .font_weight(gpui::FontWeight::BOLD)
                                     .text_color(palette.text_primary)
                                     .child("Vos albums"),
                             )
