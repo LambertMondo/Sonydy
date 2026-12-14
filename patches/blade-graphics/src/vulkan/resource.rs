@@ -272,6 +272,25 @@ impl super::Context {
     ) -> Option<crate::ExternalMemorySource> {
         buffer.external
     }
+
+    pub(super) fn wait_queue_idle(&self) {
+        let (timeline_semaphore, last_progress) = {
+            let q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+            (q.timeline_semaphore, q.last_progress)
+        };
+        if last_progress > 0 {
+            let semaphores = [timeline_semaphore];
+            let values = [last_progress];
+            let wait_info = vk::SemaphoreWaitInfoKHR::default()
+                .semaphores(&semaphores)
+                .values(&values);
+            let _ = unsafe {
+                self.device
+                    .timeline_semaphore
+                    .wait_semaphores(&wait_info, 1_000_000_000)
+            };
+        }
+    }
 }
 
 #[hidden_trait::expose]
@@ -349,6 +368,7 @@ impl crate::traits::ResourceDevice for super::Context {
             buffer.raw,
             buffer.memory_handle
         );
+        self.wait_queue_idle();
         unsafe { self.device.core.destroy_buffer(buffer.raw, None) };
         self.free_memory(buffer.memory_handle);
     }
@@ -431,6 +451,7 @@ impl crate::traits::ResourceDevice for super::Context {
             texture.raw,
             texture.memory_handle
         );
+        self.wait_queue_idle();
         unsafe { self.device.core.destroy_image(texture.raw, None) };
         self.free_memory(texture.memory_handle);
     }
@@ -466,6 +487,7 @@ impl crate::traits::ResourceDevice for super::Context {
     }
 
     fn destroy_texture_view(&self, view: super::TextureView) {
+        self.wait_queue_idle();
         unsafe { self.device.core.destroy_image_view(view.raw, None) };
     }
 

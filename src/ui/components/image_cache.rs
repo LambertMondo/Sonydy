@@ -6,6 +6,7 @@ use gpui::{
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 const MAX_INFLIGHT_LOADS: usize = 2;
 
@@ -20,11 +21,11 @@ struct LruEntry {
     last_used: u64,
 }
 
-/// Cache d'images GPU/RAM borné (stratégie LRU + micro-batching 2-en-vol) :
+/// Cache d'images GPU/RAM borné (stratégie LRU + micro-batching 2-en-vol + libération différée) :
 /// - Limite les chargements simultanés à 2 afin que le `BufferBelt` Vulkan ne crée pas
 ///   16+ tampons de staging permanents lors du rendu initial.
-/// - Borne le nombre de textures conservées (ex. 32) et appelle `cx.drop_image` dès
-///   l'éviction ou le changement de vue (ex. ouverture de *En cours de lecture*).
+/// - Borne le nombre de textures conservées (ex. 32) et diffère `cx.drop_image` de 250 ms
+///   afin qu'aucune texture d'atlas ne soit détruite pendant qu'une frame GPU en vol la lit.
 pub struct LruImageCache {
     self_handle: WeakEntity<Self>,
     max_entries: usize,
@@ -32,6 +33,8 @@ pub struct LruImageCache {
     inflight: usize,
     pending: VecDeque<(u64, Resource, EntityId)>,
     entries: HashMap<u64, LruEntry>,
+    deferred_drops: Vec<Arc<RenderImage>>,
+    drop_scheduled: bool,
 }
 
 impl LruImageCache {
@@ -43,9 +46,14 @@ impl LruImageCache {
             inflight: 0,
             pending: VecDeque::new(),
             entries: HashMap::new(),
+            deferred_drops: Vec::new(),
+            drop_scheduled: false,
         });
         cx.observe_release(&entity, |cache, cx| {
             cache.pending.clear();
+            for image in cache.deferred_drops.drain(..) {
+                cx.drop_image(image, None);
+            }
             for (_, entry) in cache.entries.drain() {
                 if let EntryState::Loaded(Ok(image)) = entry.state {
                     cx.drop_image(image, None);
@@ -59,6 +67,37 @@ impl LruImageCache {
     fn next_tick(&mut self) -> u64 {
         self.clock = self.clock.wrapping_add(1);
         self.clock
+    }
+
+    /// Programme la libération GPU différée (250 ms après la frame courante) pour garantir
+    /// l'absence totale de use-after-free Vulkan sur l'atlas GPUI.
+    fn schedule_drop(&mut self, image: Arc<RenderImage>, window: &mut Window, cx: &mut App) {
+        self.deferred_drops.push(image);
+        if self.drop_scheduled {
+            return;
+        }
+        self.drop_scheduled = true;
+        let cache_weak = self.self_handle.clone();
+        window
+            .spawn(cx, async move |cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(250))
+                    .await;
+                let _ = cx.update(|window, cx| {
+                    let _ = cache_weak.update(cx, |cache, cx| {
+                        cache.drop_scheduled = false;
+                        let batch = std::mem::take(&mut cache.deferred_drops);
+                        let had_any = !batch.is_empty();
+                        for img in batch {
+                            cx.drop_image(img, Some(window));
+                        }
+                        if had_any {
+                            reclaim_unused_heap();
+                        }
+                    });
+                });
+            })
+            .detach();
     }
 
     fn start_load(
@@ -124,15 +163,13 @@ impl LruImageCache {
                 },
             );
         } else if let Ok(image) = result {
-            // Entrée purgée pendant le décodage → libérer immédiatement
-            cx.drop_image(image, Some(window));
+            self.schedule_drop(image, window, cx);
         }
         self.evict_overflow(Some(key), window, cx);
         self.pump_queue(window, cx);
     }
 
     fn evict_overflow(&mut self, protect_key: Option<u64>, window: &mut Window, cx: &mut App) {
-        let mut evicted_any = false;
         while self.entries.len() > self.max_entries {
             let victim = self
                 .entries
@@ -149,17 +186,13 @@ impl LruImageCache {
             if let Some(entry) = self.entries.remove(&victim_key)
                 && let EntryState::Loaded(Ok(image)) = entry.state
             {
-                cx.drop_image(image, Some(window));
-                evicted_any = true;
+                self.schedule_drop(image, window, cx);
             }
-        }
-        if evicted_any {
-            reclaim_unused_heap();
         }
     }
 
-    /// Purge toutes les miniatures inutilisées (ex. en entrant dans *En cours de lecture*)
-    /// pour ne conserver en RAM/VRAM que la pochette active et son fond flouté.
+    /// Purge paresseusement les miniatures inutilisées (ex. en entrant dans *En cours de lecture*)
+    /// via la file différée 250 ms afin de ne jamais perturber une frame GPU active.
     pub fn retain_only(&mut self, keep_paths: &[PathBuf], window: &mut Window, cx: &mut App) {
         let keep_keys: HashSet<u64> = keep_paths
             .iter()
@@ -175,17 +208,12 @@ impl LruImageCache {
             .filter(|k| !keep_keys.contains(k))
             .collect();
 
-        let mut dropped = false;
         for k in drop_keys {
             if let Some(entry) = self.entries.remove(&k)
                 && let EntryState::Loaded(Ok(image)) = entry.state
             {
-                cx.drop_image(image, Some(window));
-                dropped = true;
+                self.schedule_drop(image, window, cx);
             }
-        }
-        if dropped {
-            reclaim_unused_heap();
         }
     }
 }

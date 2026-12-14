@@ -532,7 +532,11 @@ impl crate::traits::CommandDevice for Context {
     fn wait_for(&self, sp: &SyncPoint, timeout_ms: u32) -> bool {
         //Note: technically we could get away without locking the queue,
         // but also this isn't time-sensitive, so it's fine.
-        let timeline_semaphore = self.queue.lock().unwrap().timeline_semaphore;
+        let timeline_semaphore = self
+            .queue
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .timeline_semaphore;
         let semaphores = [timeline_semaphore];
         let semaphore_values = [sp.progress];
         let wait_info = vk::SemaphoreWaitInfoKHR::default()
