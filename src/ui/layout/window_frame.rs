@@ -30,7 +30,7 @@ impl LayoutMode {
 }
 
 pub const WINDOW_ROUNDING: f32 = 16.0;
-const SHADOW_INSET: f32 = 10.0;
+const SHADOW_INSET: f32 = 14.0;
 
 pub fn resize_edge(pos: Point<Pixels>, inset: Pixels, size: Size<Pixels>) -> Option<ResizeEdge> {
     let margin = inset + px(4.0);
@@ -63,6 +63,10 @@ pub fn effective_window_rounding(window: &Window) -> f32 {
             }
         }
     }
+}
+
+pub fn inner_window_rounding(window: &Window) -> f32 {
+    (effective_window_rounding(window) - 1.0).max(0.0)
 }
 
 /// Cadre CSD arrondi, ombré et redimensionnable sur les 8 bords/coins (façon Sidetty + GPUI CSD).
@@ -168,8 +172,8 @@ pub fn wrap_in_window_frame<T: IntoElement>(
                         .border_color(border_color)
                         .shadow(vec![BoxShadow {
                             color: frame_shadow,
-                            offset: point(px(0.0), px(4.0)),
-                            blur_radius: px(16.0),
+                            offset: point(px(0.0), px(1.5)),
+                            blur_radius: px(6.5),
                             spread_radius: px(0.0),
                         }])
                 })
@@ -184,6 +188,7 @@ pub fn wrap_in_window_frame<T: IntoElement>(
 pub fn render_titlebar(
     app: &SonydyApp,
     layout: LayoutMode,
+    top_rounding: f32,
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
@@ -206,6 +211,7 @@ pub fn render_titlebar(
         .h(px(40.0))
         .flex_shrink_0()
         .px(px(12.0))
+        .rounded_t(px(top_rounding))
         .bg(palette.titlebar_bg)
         .border_b_1()
         .border_color(palette.border)

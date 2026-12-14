@@ -8,6 +8,7 @@ use gpui::{div, prelude::*, px, AnyElement, Context};
 pub fn render_modals(
     app: &SonydyApp,
     layout: LayoutMode,
+    window_rounding: f32,
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> Option<AnyElement> {
@@ -45,6 +46,7 @@ pub fn render_modals(
                     .occlude()
                     .absolute()
                     .inset_0()
+                    .rounded(px(window_rounding))
                     .bg(rgba_u8(10, 10, 14, 0.56))
                     .flex()
                     .items_center()
@@ -281,6 +283,7 @@ pub fn render_modals(
                     .occlude()
                     .absolute()
                     .inset_0()
+                    .rounded(px(window_rounding))
                     .bg(rgba_u8(10, 10, 14, 0.56))
                     .flex()
                     .items_center()

@@ -135,17 +135,27 @@ pub fn render_player_bar(
                                 })),
                             ),
                     )
-                    // Fine ligne de progression en bas de la pilule mobile
+                    // Fine ligne de progression arrondie et rentrée dans la courbe de la pilule
                     .child(
                         div()
                             .w_full()
-                            .h(px(3.0))
-                            .bg(palette.slider_track)
+                            .px(px(12.0))
+                            .pb(px(7.0))
                             .child(
                                 div()
-                                    .h_full()
-                                    .w(relative(progress.clamp(0.0, 1.0)))
-                                    .bg(palette.accent),
+                                    .w_full()
+                                    .h(px(3.5))
+                                    .rounded(px(999.0))
+                                    .bg(palette.slider_track)
+                                    .when(progress > 0.002, |d| {
+                                        d.child(
+                                            div()
+                                                .h_full()
+                                                .w(relative(progress.clamp(0.0, 1.0)))
+                                                .rounded(px(999.0))
+                                                .bg(palette.accent),
+                                        )
+                                    }),
                             ),
                     ),
             )
@@ -191,10 +201,10 @@ pub fn render_player_bar(
                 .flex()
                 .items_center()
                 .gap(px(if is_tablet { 12.0 } else { 18.0 }))
-                // Gauche : Pochette cliquable + Titre + Cœur
+                // Gauche : Pochette cliquable + Titre + Cœur (largeur symétrique avec la droite pour centrer Play)
                 .child(
                     div()
-                        .w(px(if is_tablet { 188.0 } else { 250.0 }))
+                        .w(px(if is_tablet { 164.0 } else { 236.0 }))
                         .flex_shrink_0()
                         .flex()
                         .items_center()
@@ -398,10 +408,10 @@ pub fn render_player_bar(
                                 ),
                         ),
                 )
-                // Droite : Format + Vue immersive + Volume
+                // Droite : Format + Vue immersive + Volume (largeur symétrique avec la gauche pour centrer Play)
                 .child(
                     div()
-                        .w(px(if is_tablet { 140.0 } else { 208.0 }))
+                        .w(px(if is_tablet { 164.0 } else { 236.0 }))
                         .flex_shrink_0()
                         .flex()
                         .items_center()

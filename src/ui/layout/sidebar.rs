@@ -108,6 +108,7 @@ pub fn render_search_field(
 pub fn render_sidebar(
     app: &SonydyApp,
     layout: LayoutMode,
+    bottom_left_rounding: f32,
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
@@ -244,6 +245,7 @@ pub fn render_sidebar(
         .w(px(if is_rail { 66.0 } else { 244.0 }))
         .h_full()
         .flex_shrink_0()
+        .rounded_bl(px(bottom_left_rounding))
         .bg(palette.sidebar_bg)
         .border_r_1()
         .border_color(palette.border)
@@ -445,6 +447,7 @@ pub fn render_sidebar(
 /// Barre de navigation basse compacte pour la disposition mobile / légère (< 600px).
 pub fn render_mobile_bottom_nav(
     app: &SonydyApp,
+    bottom_rounding: f32,
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
@@ -494,6 +497,7 @@ pub fn render_mobile_bottom_nav(
         .w_full()
         .px(px(8.0))
         .py(px(6.0))
+        .rounded_b(px(bottom_rounding))
         .bg(palette.sidebar_bg)
         .border_t_1()
         .border_color(palette.border)

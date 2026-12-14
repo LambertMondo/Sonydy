@@ -62,13 +62,15 @@ where
                 .h(px(4.5))
                 .rounded(px(999.0))
                 .bg(palette.slider_track)
-                .child(
-                    div()
-                        .h_full()
-                        .w(relative(clamped))
-                        .rounded(px(999.0))
-                        .bg(palette.accent),
-                ),
+                .when(clamped > 0.002, |d| {
+                    d.child(
+                        div()
+                            .h_full()
+                            .w(relative(clamped))
+                            .rounded(px(999.0))
+                            .bg(palette.accent),
+                    )
+                }),
         )
         // Curseur circulaire positionné proportionnellement
         .child(
