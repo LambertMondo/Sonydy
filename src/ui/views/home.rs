@@ -6,9 +6,12 @@ use crate::ui::components::album_card::render_album_card;
 use crate::ui::components::artwork::artwork_box;
 use crate::ui::components::button::{glass_button, primary_button, sonydy_brand_mark};
 use crate::ui::components::glass_panel::{accent_badge, format_badge, glass_card};
-use crate::ui::components::track_row::{render_track_list, TrackRowOptions};
+use crate::ui::components::track_row::{
+    render_track_list, render_virtualized_track_list, TrackRowOptions,
+};
 use crate::ui::layout::LayoutMode;
 use gpui::{div, prelude::*, px, Context, IntoElement};
+use std::rc::Rc;
 
 pub fn render_home_view(
     app: &SonydyApp,
@@ -23,14 +26,27 @@ pub fn render_home_view(
         return render_empty_onboarding(layout, palette, scale, cx).into_any_element();
     }
 
-    let most_played = app.most_played_tracks();
-    let top_track = most_played[0].clone();
+    let Some(top_track) = app
+        .most_played_ids
+        .first()
+        .and_then(|&id| app.track_by_id(id))
+        .cloned()
+    else {
+        return render_empty_onboarding(layout, palette, scale, cx).into_any_element();
+    };
+    let top_20: Vec<_> = app
+        .most_played_ids
+        .iter()
+        .take(20)
+        .filter_map(|&id| app.track_by_id(id).cloned())
+        .collect();
     let top_id = top_track.id;
     let top_album_key = top_track.album_key();
     let total_plays: u64 = app.tracks.iter().map(|t| t.play_count).sum();
-    let top_queue: Vec<i64> = most_played.iter().map(|t| t.id).collect();
-    let top_queue_hero = top_queue.clone();
-    let top_queue_list = top_queue.clone();
+    let top_queue_rc = Rc::new(app.most_played_ids.clone());
+    let top_queue_btn = Rc::clone(&top_queue_rc);
+    let top_queue_hero = Rc::clone(&top_queue_rc);
+    let top_queue_list = Rc::clone(&top_queue_rc);
 
     let mut recent_albums_grid = div()
         .flex()
@@ -72,13 +88,6 @@ pub fn render_home_view(
                         .gap(px(4.0))
                         .child(
                             div()
-                                .text_size(px(11.0))
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .text_color(palette.accent)
-                                .child("VOTRE ÉCOUTE"),
-                        )
-                        .child(
-                            div()
                                 .text_size(px((if is_mobile { 22.0 } else { 28.0 }) * scale))
                                 .font_weight(gpui::FontWeight::BOLD)
                                 .text_color(palette.text_primary)
@@ -105,7 +114,7 @@ pub fn render_home_view(
                             )
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
-                                this.play_track(top_id, Some(top_queue.clone()));
+                                this.play_track(top_id, Some((*top_queue_btn).clone()));
                                 cx.notify();
                             })),
                         )
@@ -203,7 +212,7 @@ pub fn render_home_view(
                                     )
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         cx.stop_propagation();
-                                        this.play_track(top_id, Some(top_queue_hero.clone()));
+                                        this.play_track(top_id, Some((*top_queue_hero).clone()));
                                         cx.notify();
                                     })),
                                 )
@@ -249,7 +258,7 @@ pub fn render_home_view(
                 )
                 .child(render_track_list(
                     app,
-                    &most_played[..most_played.len().min(20)],
+                    &top_20,
                     TrackRowOptions {
                         show_rank: true,
                         playlist_id: None,
@@ -386,27 +395,28 @@ pub fn render_search_view(
     let is_mobile = layout == LayoutMode::Mobile;
     let q = app.search_query.trim().to_lowercase();
 
-    let matched_tracks: Vec<_> = app
-        .tracks
-        .iter()
-        .filter(|t| {
-            t.title.to_lowercase().contains(&q)
-                || t.artist.to_lowercase().contains(&q)
-                || t.album.to_lowercase().contains(&q)
-                || t.format.to_lowercase().contains(&q)
-        })
-        .cloned()
-        .collect();
+    let mut matched_ids = Vec::new();
+    let mut total_secs = 0.0f64;
+    for t in &app.tracks {
+        if t.title.to_lowercase().contains(&q)
+            || t.artist.to_lowercase().contains(&q)
+            || t.album.to_lowercase().contains(&q)
+            || t.format.to_lowercase().contains(&q)
+        {
+            matched_ids.push(t.id);
+            total_secs += t.duration_secs;
+        }
+    }
 
     let matched_albums: Vec<_> = app
         .albums
         .iter()
         .filter(|a| a.title.to_lowercase().contains(&q) || a.artist.to_lowercase().contains(&q))
+        .take(if is_mobile { 2 } else { 5 })
         .cloned()
         .collect();
 
-    let total_secs: f64 = matched_tracks.iter().map(|t| t.duration_secs).sum();
-    let queue: Vec<i64> = matched_tracks.iter().map(|t| t.id).collect();
+    let queue = Rc::new(matched_ids);
 
     let mut albums_grid = div()
         .flex()
@@ -417,21 +427,17 @@ pub fn render_search_view(
     }
 
     div()
+        .flex_1()
+        .min_h_0()
+        .w_full()
         .flex()
         .flex_col()
-        .gap(px(20.0))
+        .gap(px(16.0))
         .child(
             div()
                 .flex()
                 .flex_col()
                 .gap(px(4.0))
-                .child(
-                    div()
-                        .text_size(px(11.0))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(palette.accent)
-                        .child("RECHERCHE INSTANTANÉE"),
-                )
                 .child(
                     div()
                         .text_size(px((if is_mobile { 21.0 } else { 26.0 }) * scale))
@@ -445,7 +451,7 @@ pub fn render_search_view(
                         .text_color(palette.text_secondary)
                         .child(format!(
                             "{} morceaux ({}) · {} albums",
-                            matched_tracks.len(),
+                            queue.len(),
                             format_total_minutes(total_secs),
                             matched_albums.len()
                         )),
@@ -456,10 +462,10 @@ pub fn render_search_view(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(10.0))
+                    .gap(px(8.0))
                     .child(
                         div()
-                            .text_size(px(16.0 * scale))
+                            .text_size(px(15.5 * scale))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(palette.text_primary)
                             .child("Albums"),
@@ -469,19 +475,22 @@ pub fn render_search_view(
         })
         .child(
             div()
+                .flex_1()
+                .min_h_0()
+                .w_full()
                 .flex()
                 .flex_col()
-                .gap(px(10.0))
+                .gap(px(8.0))
                 .child(
                     div()
-                        .text_size(px(16.0 * scale))
+                        .text_size(px(15.5 * scale))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(palette.text_primary)
                         .child("Morceaux"),
                 )
-                .child(render_track_list(
-                    app,
-                    &matched_tracks,
+                .child(render_virtualized_track_list(
+                    "search-virtual-list",
+                    Rc::clone(&queue),
                     TrackRowOptions {
                         show_rank: false,
                         playlist_id: None,

@@ -6,41 +6,39 @@ use crate::ui::components::button::{glass_button, icon_svg, primary_button};
 use crate::ui::components::glass_panel::{format_badge, glass_card};
 use crate::ui::components::track_row::{render_track_list, TrackRowOptions};
 use crate::ui::layout::LayoutMode;
-use gpui::{div, prelude::*, px, Context, IntoElement};
+use gpui::{div, prelude::*, px, uniform_list, Context, IntoElement};
+use std::rc::Rc;
 
+/// Grille d'albums virtualisée (`uniform_list` par rangée de cartes) :
+/// même avec 500+ albums, seules les ~4 rangées visibles sont rendues en mémoire.
 pub fn render_albums_view(
     app: &SonydyApp,
     layout: LayoutMode,
+    content_width_px: f32,
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
     let scale = app.font_scale();
     let is_mobile = layout == LayoutMode::Mobile;
-
-    let mut grid = div()
-        .flex()
-        .flex_wrap()
-        .gap(px(if is_mobile { 12.0 } else { 16.0 }));
-    for (idx, album) in app.albums.iter().enumerate() {
-        grid = grid.child(render_album_card(album, idx, layout, palette, scale, cx));
-    }
+    let gap = if is_mobile { 12.0 } else { 16.0 };
+    let card_w = if is_mobile { 156.0 } else { 184.0 };
+    let cols = (((content_width_px.min(1020.0) + gap) / (card_w + gap)).floor() as usize).clamp(2, 5);
+    let total_albums = app.albums.len();
+    let row_count = total_albums.div_ceil(cols);
+    let palette_copy = palette.clone();
 
     div()
+        .flex_1()
+        .min_h_0()
+        .w_full()
         .flex()
         .flex_col()
-        .gap(px(20.0))
+        .gap(px(18.0))
         .child(
             div()
                 .flex()
                 .flex_col()
                 .gap(px(4.0))
-                .child(
-                    div()
-                        .text_size(px(11.0))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(palette.accent)
-                        .child("COLLECTION"),
-                )
                 .child(
                     div()
                         .text_size(px((if is_mobile { 22.0 } else { 28.0 }) * scale))
@@ -53,8 +51,7 @@ pub fn render_albums_view(
                         .text_size(px(13.4 * scale))
                         .text_color(palette.text_secondary)
                         .child(format!(
-                            "{} albums · Pochettes extraites automatiquement",
-                            app.albums.len()
+                            "{total_albums} albums · Pochettes extraites automatiquement"
                         )),
                 ),
         )
@@ -74,7 +71,40 @@ pub fn render_albums_view(
                 )
                 .into_any_element()
         } else {
-            grid.into_any_element()
+            uniform_list(
+                "albums-virtual-grid",
+                row_count,
+                cx.processor(move |this, range: std::ops::Range<usize>, _window, cx| {
+                    let mut rows = Vec::with_capacity(range.len());
+                    for row_idx in range {
+                        let start = row_idx * cols;
+                        let end = (start + cols).min(this.albums.len());
+                        let mut row = div()
+                            .w_full()
+                            .pb(px(gap))
+                            .flex()
+                            .flex_row()
+                            .gap(px(gap));
+                        for idx in start..end {
+                            let alb = this.albums[idx].clone();
+                            row = row.child(render_album_card(
+                                &alb,
+                                idx,
+                                layout,
+                                &palette_copy,
+                                scale,
+                                cx,
+                            ));
+                        }
+                        rows.push(row.into_any_element());
+                    }
+                    rows
+                }),
+            )
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .into_any_element()
         })
 }
 
@@ -88,7 +118,7 @@ pub fn render_album_detail_view(
     let scale = app.font_scale();
     let is_mobile = layout == LayoutMode::Mobile;
     let Some(album) = app.albums.iter().find(|a| a.key == album_key).cloned() else {
-        return render_albums_view(app, layout, palette, cx).into_any_element();
+        return render_albums_view(app, layout, 960.0, palette, cx).into_any_element();
     };
 
     let tracks: Vec<_> = album
@@ -98,7 +128,7 @@ pub fn render_album_detail_view(
         .collect();
     let first_id = tracks.first().map(|t| t.id);
     let queue = album.track_ids.clone();
-    let queue_list = album.track_ids.clone();
+    let queue_list = Rc::new(album.track_ids.clone());
 
     let eyebrow = match (&album.genre, album.year) {
         (Some(g), Some(y)) => format!("{} · {y}", g.to_uppercase()),

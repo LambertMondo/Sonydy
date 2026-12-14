@@ -3,9 +3,10 @@ use crate::models::track::format_total_minutes;
 use crate::theme::ThemePalette;
 use crate::ui::components::button::{glass_button, icon_svg, primary_button};
 use crate::ui::components::glass_panel::glass_card;
-use crate::ui::components::track_row::{render_track_list, TrackRowOptions};
+use crate::ui::components::track_row::{render_virtualized_track_list, TrackRowOptions};
 use crate::ui::layout::LayoutMode;
 use gpui::{div, prelude::*, px, Context, IntoElement};
+use std::rc::Rc;
 
 pub fn render_favorites_view(
     app: &SonydyApp,
@@ -15,17 +16,23 @@ pub fn render_favorites_view(
 ) -> impl IntoElement {
     let scale = app.font_scale();
     let is_mobile = layout == LayoutMode::Mobile;
-    let favs = app.favorite_tracks();
-    let total_secs: f64 = favs.iter().map(|t| t.duration_secs).sum();
-    let queue: Vec<i64> = favs.iter().map(|t| t.id).collect();
-    let first_id = queue.first().copied();
-    let queue_play = queue.clone();
-    let queue_shuffle = queue.clone();
+    let fav_ids = Rc::new(app.favorite_track_ids());
+    let total_secs: f64 = fav_ids
+        .iter()
+        .filter_map(|&id| app.track_by_id(id))
+        .map(|t| t.duration_secs)
+        .sum();
+    let first_id = fav_ids.first().copied();
+    let queue_play = Rc::clone(&fav_ids);
+    let queue_shuffle = Rc::clone(&fav_ids);
 
     div()
+        .flex_1()
+        .min_h_0()
+        .w_full()
         .flex()
         .flex_col()
-        .gap(px(20.0))
+        .gap(px(18.0))
         .child(
             div()
                 .flex()
@@ -40,13 +47,6 @@ pub fn render_favorites_view(
                         .gap(px(4.0))
                         .child(
                             div()
-                                .text_size(px(11.0))
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .text_color(palette.accent)
-                                .child("SÉLECTION PERSONNELLE"),
-                        )
-                        .child(
-                            div()
                                 .text_size(px((if is_mobile { 22.0 } else { 28.0 }) * scale))
                                 .font_weight(gpui::FontWeight::BOLD)
                                 .text_color(palette.text_primary)
@@ -58,7 +58,7 @@ pub fn render_favorites_view(
                                 .text_color(palette.text_secondary)
                                 .child(format!(
                                     "{} morceaux aimés · {}",
-                                    favs.len(),
+                                    fav_ids.len(),
                                     format_total_minutes(total_secs)
                                 )),
                         ),
@@ -78,7 +78,7 @@ pub fn render_favorites_view(
                                 )
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.stop_propagation();
-                                    this.play_track(tid, Some(queue_play.clone()));
+                                    this.play_track(tid, Some((*queue_play).clone()));
                                     cx.notify();
                                 })),
                             )
@@ -93,7 +93,7 @@ pub fn render_favorites_view(
                                     cx.stop_propagation();
                                     this.settings.shuffle = true;
                                     this.persist_settings();
-                                    this.queue = queue_shuffle.clone();
+                                    this.queue = (*queue_shuffle).clone();
                                     this.next_track();
                                     cx.notify();
                                 })),
@@ -101,18 +101,18 @@ pub fn render_favorites_view(
                     )
                 }),
         )
-        .child(if favs.is_empty() {
+        .child(if fav_ids.is_empty() {
             glass_card(palette)
-                .p(px(36.0))
+                .p(px(42.0))
                 .flex()
                 .flex_col()
                 .items_center()
                 .gap(px(10.0))
-                .child(icon_svg("icons/heart.svg", 32.0, palette.text_muted))
+                .child(icon_svg("icons/heart.svg", 34.0, palette.heart))
                 .child(
                     div()
-                        .text_size(px(15.0))
-                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_size(px(15.5 * scale))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(palette.text_primary)
                         .child("Aucun favori pour l'instant"),
                 )
@@ -120,17 +120,19 @@ pub fn render_favorites_view(
                     div()
                         .text_size(px(13.2))
                         .text_color(palette.text_secondary)
-                        .child("Cliquez sur le cœur d'un morceau pour le retrouver instantanément ici."),
+                        .child(
+                            "Cliquez sur le cœur d'un morceau pour le retrouver instantanément ici.",
+                        ),
                 )
                 .into_any_element()
         } else {
-            render_track_list(
-                app,
-                &favs,
+            render_virtualized_track_list(
+                "favorites-virtual-list",
+                Rc::clone(&fav_ids),
                 TrackRowOptions {
                     show_rank: false,
                     playlist_id: None,
-                    context_queue: queue,
+                    context_queue: fav_ids,
                 },
                 layout,
                 palette,

@@ -3,17 +3,19 @@ use crate::models::track::format_seconds;
 use crate::models::RepeatMode;
 use crate::theme::ThemePalette;
 use crate::ui::components::artwork::artwork_box;
-use crate::ui::components::button::{glass_button, icon_button, play_circle_button};
+use crate::ui::components::button::{glass_button, icon_button, icon_svg, play_circle_button};
 use crate::ui::components::glass_panel::format_badge;
 use crate::ui::components::slider::interactive_slider;
 use crate::ui::layout::LayoutMode;
-use gpui::{div, prelude::*, px, Context, IntoElement};
+use gpui::{div, point, prelude::*, px, uniform_list, BoxShadow, Context, IntoElement};
+use std::rc::Rc;
 
 /// Vue immersive En cours de lecture (exclusive : aucune vue derrière, zéro clic parasite).
 /// Le fond est assuré par `blurred_backdrop_layer` (flou gaussien 100% opaque de la pochette).
 pub fn render_now_playing_view(
     app: &SonydyApp,
     layout: LayoutMode,
+    bottom_right_rounding: f32,
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
@@ -67,11 +69,12 @@ pub fn render_now_playing_view(
 
     let seek_handle = cx.entity().clone();
 
-    let queue_ids = if app.queue.is_empty() {
-        app.tracks.iter().map(|t| t.id).collect::<Vec<_>>()
+    let queue_ids: Rc<Vec<i64>> = Rc::new(if app.queue.is_empty() {
+        app.tracks.iter().map(|t| t.id).collect()
     } else {
         app.queue.clone()
-    };
+    });
+    let queue_len = queue_ids.len();
 
     let art_size = match layout {
         LayoutMode::Desktop => 340.0,
@@ -80,16 +83,7 @@ pub fn render_now_playing_view(
     };
 
     let showing_queue_instead = !show_side_queue && app.now_playing_mobile_queue;
-    let mut mobile_queue_opt = if showing_queue_instead {
-        Some(build_queue_list(app, &queue_ids, "np-mob-q", palette, cx))
-    } else {
-        None
-    };
-    let mut desktop_queue_opt = if show_side_queue {
-        Some(build_queue_list(app, &queue_ids, "np-desk-q", palette, cx))
-    } else {
-        None
-    };
+    let hover_bg = palette.surface_hover;
 
     div()
         .id("now-playing-view")
@@ -99,7 +93,7 @@ pub fn render_now_playing_view(
         .w_full()
         .flex()
         .flex_row()
-        // Scène principale : grande miniature arrondie + contrôles (ou file d'attente en mode compact)
+        // Scène principale : grande pochette arrondie + bouton cœur en haut à droite + contrôles centrés
         .child(
             div()
                 .relative()
@@ -111,7 +105,7 @@ pub fn render_now_playing_view(
                 .flex()
                 .flex_col()
                 .gap(px(16.0))
-                // Barre d'action haute (Retour + bascule File d'attente sur Mobile/Tablette)
+                // Barre d'action haute
                 .child(
                     div()
                         .w_full()
@@ -140,7 +134,7 @@ pub fn render_now_playing_view(
                                     if app.now_playing_mobile_queue {
                                         "Pochette".to_string()
                                     } else {
-                                        format!("File ({})", queue_ids.len())
+                                        format!("File ({queue_len})")
                                     },
                                     palette,
                                 )
@@ -152,15 +146,15 @@ pub fn render_now_playing_view(
                             )
                         }),
                 )
-                // Contenu central : soit la file d'attente mobile, soit la grande pochette arrondie
-                .child(if let Some(mob_q) = mobile_queue_opt.take() {
-                    div()
-                        .id("np-mob-queue-scroll")
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .child(mob_q)
-                        .into_any_element()
+                // Contenu central : file virtualisée mobile OU pochette + contrôles centrés
+                .child(if showing_queue_instead {
+                    build_virtualized_queue(
+                        "np-mob-queue-list",
+                        Rc::clone(&queue_ids),
+                        palette,
+                        cx,
+                    )
+                    .into_any_element()
                 } else {
                     div()
                         .flex_1()
@@ -170,13 +164,63 @@ pub fn render_now_playing_view(
                         .items_center()
                         .justify_center()
                         .gap(px(if is_mobile { 16.0 } else { 22.0 }))
-                        .child(artwork_box(
-                            current.as_ref().and_then(|t| t.artwork_path.as_ref()),
-                            &title,
-                            art_size,
-                            24.0,
-                            palette,
-                        ))
+                        // Grande pochette carrée 1:1 aux coins arrondis + bouton Cœur en haut à droite
+                        .child(
+                            div()
+                                .relative()
+                                .size(px(art_size))
+                                .child(artwork_box(
+                                    current.as_ref().and_then(|t| t.artwork_path.as_ref()),
+                                    &title,
+                                    art_size,
+                                    24.0,
+                                    palette,
+                                ))
+                                .when_some(current_id, |d, tid| {
+                                    d.child(
+                                        div()
+                                            .id("np-fav")
+                                            .absolute()
+                                            .top(px(12.0))
+                                            .right(px(12.0))
+                                            .size(px(38.0))
+                                            .rounded(px(999.0))
+                                            .bg(palette.surface_elevated)
+                                            .border_1()
+                                            .border_color(palette.border_strong)
+                                            .shadow(vec![BoxShadow {
+                                                color: palette.shadow_color,
+                                                offset: point(px(0.0), px(4.0)),
+                                                blur_radius: px(12.0),
+                                                spread_radius: px(0.0),
+                                            }])
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .cursor_pointer()
+                                            .hover(move |s| s.bg(hover_bg))
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.toggle_favorite(tid);
+                                                cx.notify();
+                                            }))
+                                            .child(icon_svg(
+                                                if is_fav {
+                                                    "icons/heart-filled.svg"
+                                                } else {
+                                                    "icons/heart.svg"
+                                                },
+                                                18.0,
+                                                if is_fav {
+                                                    palette.heart
+                                                } else {
+                                                    palette.text_primary
+                                                },
+                                            )),
+                                    )
+                                }),
+                        )
+                        // Métadonnées du morceau
                         .child(
                             div()
                                 .w_full()
@@ -204,6 +248,7 @@ pub fn render_now_playing_view(
                                         .child(subtitle),
                                 ),
                         )
+                        // Barre de progression + 5 boutons transport symétriques (Play strictement centré)
                         .child(
                             div()
                                 .w_full()
@@ -252,7 +297,8 @@ pub fn render_now_playing_view(
                                     div()
                                         .flex()
                                         .items_center()
-                                        .gap(px(if is_mobile { 8.0 } else { 14.0 }))
+                                        .justify_center()
+                                        .gap(px(if is_mobile { 10.0 } else { 16.0 }))
                                         .child(
                                             icon_button(
                                                 "np-shuffle",
@@ -325,45 +371,21 @@ pub fn render_now_playing_view(
                                                 this.cycle_repeat();
                                                 cx.notify();
                                             })),
-                                        )
-                                        .when_some(current_id, |d, tid| {
-                                            d.child(
-                                                icon_button(
-                                                    "np-fav",
-                                                    if is_fav {
-                                                        "icons/heart-filled.svg"
-                                                    } else {
-                                                        "icons/heart.svg"
-                                                    },
-                                                    18.0,
-                                                    38.0,
-                                                    if is_fav {
-                                                        palette.heart
-                                                    } else {
-                                                        palette.text_secondary
-                                                    },
-                                                    palette,
-                                                )
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                    this.toggle_favorite(tid);
-                                                    cx.notify();
-                                                })),
-                                            )
-                                        }),
+                                        ),
                                 ),
                         )
                         .into_any_element()
                 }),
         )
-        // Panneau droit File d'attente (Desktop)
-        .when_some(desktop_queue_opt.take(), |d, desk_q| {
+        // Panneau droit File d'attente virtualisé (Desktop) avec coin bas-droit arrondi
+        .when(show_side_queue, |d| {
             d.child(
                 div()
                     .relative()
                     .w(px(330.0))
                     .h_full()
                     .flex_shrink_0()
+                    .rounded_br(px(bottom_right_rounding))
                     .bg(palette.sidebar_bg)
                     .border_l_1()
                     .border_color(palette.border)
@@ -387,97 +409,116 @@ pub fn render_now_playing_view(
                                 div()
                                     .text_size(px(12.0))
                                     .text_color(palette.text_muted)
-                                    .child(format!("{} titres", queue_ids.len())),
+                                    .child(format!("{queue_len} titres")),
                             ),
                     )
-                    .child(
-                        div()
-                            .id("np-queue-scroll")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .child(desk_q),
-                    ),
+                    .child(build_virtualized_queue(
+                        "np-desk-queue-list",
+                        Rc::clone(&queue_ids),
+                        palette,
+                        cx,
+                    )),
             )
         })
 }
 
-fn build_queue_list(
-    app: &SonydyApp,
-    queue_ids: &[i64],
-    id_prefix: &'static str,
+/// File d'attente virtualisée (`uniform_list`) : ne monte que les ~14 éléments visibles.
+fn build_virtualized_queue(
+    id: &'static str,
+    queue_ids: Rc<Vec<i64>>,
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
-) -> gpui::Div {
-    let mut ql = div().flex().flex_col().gap(px(4.0));
-    for (idx, tid) in queue_ids.iter().copied().enumerate() {
-        if let Some(t) = app.track_by_id(tid) {
-            let is_cur = app.current_track_id == Some(tid);
-            let hover_bg = palette.surface_hover;
-            ql = ql.child(
-                div()
-                    .id((id_prefix, tid as usize + idx * 1009))
-                    .w_full()
-                    .px(px(10.0))
-                    .py(px(8.0))
-                    .rounded(px(12.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.0))
-                    .cursor_pointer()
-                    .when(is_cur, |d| d.bg(palette.accent_soft))
-                    .when(!is_cur, |d| d.hover(move |s| s.bg(hover_bg)))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.play_track(tid, None);
-                        cx.notify();
-                    }))
-                    .child(artwork_box(
-                        t.artwork_path.as_ref(),
-                        &t.album,
-                        40.0,
-                        10.0,
-                        palette,
-                    ))
-                    .child(
+) -> impl IntoElement {
+    let count = queue_ids.len();
+    let palette_copy = palette.clone();
+
+    uniform_list(
+        id,
+        count,
+        cx.processor(move |this, range: std::ops::Range<usize>, _window, cx| {
+            let mut items = Vec::with_capacity(range.len());
+            let hover_bg = palette_copy.surface_hover;
+            for idx in range {
+                if let Some(&tid) = queue_ids.get(idx)
+                    && let Some(t) = this.track_by_id(tid).cloned()
+                {
+                    let is_cur = this.current_track_id == Some(tid);
+                    let duration_str = t.duration_formatted();
+                    items.push(
                         div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(1.5))
+                            .w_full()
+                            .pb(px(4.0))
                             .child(
                                 div()
-                                    .text_size(px(13.2))
-                                    .font_weight(if is_cur {
-                                        gpui::FontWeight::SEMIBOLD
-                                    } else {
-                                        gpui::FontWeight::MEDIUM
-                                    })
-                                    .text_color(if is_cur {
-                                        palette.accent
-                                    } else {
-                                        palette.text_primary
-                                    })
-                                    .truncate()
-                                    .child(t.title.clone()),
+                                    .id((id, tid as usize + idx * 1009))
+                                    .w_full()
+                                    .px(px(10.0))
+                                    .py(px(8.0))
+                                    .rounded(px(12.0))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(10.0))
+                                    .cursor_pointer()
+                                    .when(is_cur, |d| d.bg(palette_copy.accent_soft))
+                                    .when(!is_cur, |d| d.hover(move |s| s.bg(hover_bg)))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.play_track(tid, None);
+                                        cx.notify();
+                                    }))
+                                    .child(artwork_box(
+                                        t.artwork_path.as_ref(),
+                                        &t.album,
+                                        40.0,
+                                        10.0,
+                                        &palette_copy,
+                                    ))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .flex()
+                                            .flex_col()
+                                            .gap(px(1.5))
+                                            .child(
+                                                div()
+                                                    .text_size(px(13.2))
+                                                    .font_weight(if is_cur {
+                                                        gpui::FontWeight::SEMIBOLD
+                                                    } else {
+                                                        gpui::FontWeight::MEDIUM
+                                                    })
+                                                    .text_color(if is_cur {
+                                                        palette_copy.accent
+                                                    } else {
+                                                        palette_copy.text_primary
+                                                    })
+                                                    .truncate()
+                                                    .child(t.title),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(px(11.8))
+                                                    .text_color(palette_copy.text_secondary)
+                                                    .truncate()
+                                                    .child(t.artist),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(11.8))
+                                            .text_color(palette_copy.text_muted)
+                                            .child(duration_str),
+                                    ),
                             )
-                            .child(
-                                div()
-                                    .text_size(px(11.8))
-                                    .text_color(palette.text_secondary)
-                                    .truncate()
-                                    .child(t.artist.clone()),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(11.8))
-                            .text_color(palette.text_muted)
-                            .child(t.duration_formatted()),
-                    ),
-            );
-        }
-    }
-    ql
+                            .into_any_element(),
+                    );
+                }
+            }
+            items
+        }),
+    )
+    .flex_1()
+    .min_h_0()
+    .w_full()
 }

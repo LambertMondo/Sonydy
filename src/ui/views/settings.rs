@@ -389,13 +389,6 @@ pub fn render_settings_view(
                 .gap(px(4.0))
                 .child(
                     div()
-                        .text_size(px(11.0))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(palette.accent)
-                        .child("PERSONNALISATION"),
-                )
-                .child(
-                    div()
                         .text_size(px((if is_mobile { 22.0 } else { 28.0 }) * scale))
                         .font_weight(gpui::FontWeight::BOLD)
                         .text_color(palette.text_primary)

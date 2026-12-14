@@ -7,6 +7,7 @@ use crate::ui::components::glass_panel::glass_card;
 use crate::ui::components::track_row::{render_track_list, TrackRowOptions};
 use crate::ui::layout::LayoutMode;
 use gpui::{div, point, prelude::*, px, BoxShadow, Context, IntoElement};
+use std::rc::Rc;
 
 pub fn render_playlists_view(
     app: &SonydyApp,
@@ -172,13 +173,6 @@ pub fn render_playlists_view(
                         .flex()
                         .flex_col()
                         .gap(px(4.0))
-                        .child(
-                            div()
-                                .text_size(px(11.0))
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .text_color(palette.accent)
-                                .child("VOS AMBIANCES"),
-                        )
                         .child(
                             div()
                                 .text_size(px((if is_mobile { 22.0 } else { 28.0 }) * scale))
@@ -360,7 +354,7 @@ pub fn render_playlist_detail_view(
             TrackRowOptions {
                 show_rank: false,
                 playlist_id: Some(playlist_id),
-                context_queue: queue_list,
+                context_queue: Rc::new(queue_list),
             },
             layout,
             palette,
