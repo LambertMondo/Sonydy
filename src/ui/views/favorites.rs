@@ -102,10 +102,7 @@ pub fn render_favorites_view(
                                 )
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.stop_propagation();
-                                    this.settings.shuffle = true;
-                                    this.persist_settings();
-                                    this.queue = (*queue_shuffle).clone();
-                                    this.next_track();
+                                    this.start_shuffled_playback((*queue_shuffle).clone());
                                     cx.notify();
                                 })),
                             ),

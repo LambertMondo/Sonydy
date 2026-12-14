@@ -379,3 +379,35 @@ fn test_theme_wcag_contrast_charter() {
     assert!(contrast_ratio_rgb([108, 101, 94], tinted) >= 4.5);
     assert!(contrast_ratio_rgb([164, 88, 49], tinted) >= 4.5);
 }
+
+#[test]
+fn test_shuffle_queue_reversible_back_and_next() {
+    let base: Vec<i64> = (1..=50).collect();
+    let shuffled = crate::app::build_shuffled_queue(&base, Some(17));
+
+    assert_eq!(shuffled.len(), base.len());
+    assert_eq!(shuffled[0], 17, "Le titre en cours doit rester en index 0");
+
+    let mut sorted = shuffled.clone();
+    sorted.sort_unstable();
+    assert_eq!(sorted, base, "La file mélangée doit être une permutation exacte");
+
+    // Navigation avant puis retour arrière déterministe sur la liste mélangée
+    let mut idx = 0usize;
+    let first = shuffled[idx];
+    idx = (idx + 1) % shuffled.len();
+    let second = shuffled[idx];
+    idx = (idx + 1) % shuffled.len();
+    let third = shuffled[idx];
+
+    // Retour arrière exact : third -> second -> first
+    idx = (idx + shuffled.len() - 1) % shuffled.len();
+    assert_eq!(shuffled[idx], second);
+    idx = (idx + shuffled.len() - 1) % shuffled.len();
+    assert_eq!(shuffled[idx], first);
+    // Retour avant exact : first -> second -> third
+    idx = (idx + 1) % shuffled.len();
+    assert_eq!(shuffled[idx], second);
+    idx = (idx + 1) % shuffled.len();
+    assert_eq!(shuffled[idx], third);
+}

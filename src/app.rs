@@ -19,6 +19,12 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HomeTab {
+    AllTracks,
+    MostPlayed,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ActiveView {
     Home,
@@ -33,7 +39,7 @@ pub enum ActiveView {
 impl ActiveView {
     pub fn title(&self) -> &'static str {
         match self {
-            ActiveView::Home => "Plus écoutés",
+            ActiveView::Home => "Accueil",
             ActiveView::Albums | ActiveView::AlbumDetail(_) => "Albums",
             ActiveView::Favorites => "Favoris",
             ActiveView::Playlists | ActiveView::PlaylistDetail(_) => "Playlists",
@@ -46,8 +52,34 @@ impl ActiveView {
 pub enum ActiveInput {
     None,
     Search,
+    QueueSearch,
     NewPlaylistName,
     NewPlaylistDesc,
+}
+
+/// Construit une liste aléatoire (Fisher-Yates) en plaçant `current_first` en tête (index 0)
+/// afin que Précédent et Suivant parcourent de façon déterministe et réversible l'ordre mélangé.
+pub fn build_shuffled_queue(base: &[i64], current_first: Option<i64>) -> Vec<i64> {
+    let mut out = base.to_vec();
+    if out.len() <= 1 {
+        return out;
+    }
+
+    let start = if let Some(cur) = current_first
+        && let Some(pos) = out.iter().position(|&id| id == cur)
+    {
+        out.swap(0, pos);
+        1
+    } else {
+        0
+    };
+
+    let mut rng = rand::rng();
+    for i in ((start + 1)..out.len()).rev() {
+        let j = rng.random_range(start..=i);
+        out.swap(i, j);
+    }
+    out
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,18 +101,24 @@ pub struct SonydyApp {
     pub playlists: Vec<Playlist>,
     pub output_devices: Vec<String>,
     pub track_index: HashMap<i64, usize>,
+    pub all_track_ids: Vec<i64>,
     pub most_played_ids: Vec<i64>,
     pub image_cache: Entity<LruImageCache>,
 
     // Playback & Queue
     pub playback: PlaybackSnapshot,
+    /// File ordonnée d'origine (contexte album / playlist / bibliothèque)
+    pub base_queue: Vec<i64>,
+    /// File active réellement jouée (identique à `base_queue` ou mélangée Fisher-Yates)
     pub queue: Vec<i64>,
     pub current_track_id: Option<i64>,
     pub blurred_backdrop: Option<PathBuf>,
 
     // UI Navigation & Interactive state
     pub active_view: ActiveView,
+    pub home_tab: HomeTab,
     pub search_query: String,
+    pub queue_search_query: String,
     pub active_input: ActiveInput,
     pub now_playing_open: bool,
     pub now_playing_mobile_queue: bool,
@@ -131,8 +169,13 @@ impl SonydyApp {
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window);
 
-        let initial_queue: Vec<i64> = tracks.iter().map(|t| t.id).collect();
+        let initial_base: Vec<i64> = tracks.iter().map(|t| t.id).collect();
         let initial_track = tracks.first().map(|t| t.id);
+        let initial_queue = if settings.shuffle {
+            build_shuffled_queue(&initial_base, initial_track)
+        } else {
+            initial_base.clone()
+        };
         let image_cache = LruImageCache::new(32, cx);
         db.shrink_memory();
 
@@ -147,14 +190,18 @@ impl SonydyApp {
             playlists,
             output_devices,
             track_index: HashMap::new(),
+            all_track_ids: Vec::new(),
             most_played_ids: Vec::new(),
             image_cache,
             playback: PlaybackSnapshot::default(),
+            base_queue: initial_base,
             queue: initial_queue,
             current_track_id: initial_track,
             blurred_backdrop: None,
             active_view: ActiveView::Home,
+            home_tab: HomeTab::AllTracks,
             search_query: String::new(),
+            queue_search_query: String::new(),
             active_input: ActiveInput::None,
             now_playing_open: false,
             now_playing_mobile_queue: false,
@@ -284,8 +331,11 @@ impl SonydyApp {
     pub fn rebuild_indexes(&mut self) {
         self.track_index.clear();
         self.track_index.reserve(self.tracks.len());
+        self.all_track_ids.clear();
+        self.all_track_ids.reserve(self.tracks.len());
         for (idx, t) in self.tracks.iter().enumerate() {
             self.track_index.insert(t.id, idx);
+            self.all_track_ids.push(t.id);
         }
 
         let mut order: Vec<usize> = (0..self.tracks.len()).collect();
@@ -334,8 +384,13 @@ impl SonydyApp {
         self.albums = Album::build_from_tracks(&self.tracks);
         self.playlists = self.db.list_playlists().unwrap_or_default();
         self.rebuild_indexes();
-        if self.queue.is_empty() && !self.tracks.is_empty() {
-            self.queue = self.tracks.iter().map(|t| t.id).collect();
+        if self.queue.is_empty() && !self.all_track_ids.is_empty() {
+            self.base_queue = self.all_track_ids.clone();
+            self.queue = if self.settings.shuffle {
+                build_shuffled_queue(&self.base_queue, self.current_track_id)
+            } else {
+                self.base_queue.clone()
+            };
         }
         if self.current_track_id.is_none() {
             self.current_track_id = self.tracks.first().map(|t| t.id);
@@ -470,15 +525,25 @@ impl SonydyApp {
     // =========================================================================
 
     pub fn play_track(&mut self, track_id: i64, context_queue: Option<Vec<i64>>) {
-        let Some(track) = self.tracks.iter().find(|t| t.id == track_id).cloned() else {
+        let Some(track) = self.track_by_id(track_id).cloned() else {
             return;
         };
         if let Some(q) = context_queue
             && !q.is_empty()
         {
-            self.queue = q;
+            self.base_queue = q;
+            self.queue = if self.settings.shuffle {
+                build_shuffled_queue(&self.base_queue, Some(track_id))
+            } else {
+                self.base_queue.clone()
+            };
         } else if !self.queue.contains(&track_id) {
-            self.queue = self.tracks.iter().map(|t| t.id).collect();
+            self.base_queue = self.all_track_ids.clone();
+            self.queue = if self.settings.shuffle {
+                build_shuffled_queue(&self.base_queue, Some(track_id))
+            } else {
+                self.base_queue.clone()
+            };
         }
 
         self.current_track_id = Some(track.id);
@@ -494,6 +559,26 @@ impl SonydyApp {
             duration_secs: track.duration_secs,
         });
         self.push_mpris_update();
+    }
+
+    /// Démarre une nouvelle liste aléatoire sur `context` (ou toute la bibliothèque si vide)
+    /// et lance son premier titre — Précédent et Suivant suivent ensuite cette liste exacte.
+    pub fn start_shuffled_playback(&mut self, context: Vec<i64>) {
+        let base = if context.is_empty() {
+            self.all_track_ids.clone()
+        } else {
+            context
+        };
+        if base.is_empty() {
+            return;
+        }
+        self.settings.shuffle = true;
+        self.persist_settings();
+        self.base_queue = base;
+        self.queue = build_shuffled_queue(&self.base_queue, None);
+        if let Some(&first_id) = self.queue.first() {
+            self.play_track(first_id, None);
+        }
     }
 
     pub fn play_or_resume(&mut self) {
@@ -516,22 +601,14 @@ impl SonydyApp {
 
     pub fn next_track(&mut self) {
         if self.queue.is_empty() {
-            self.queue = self.tracks.iter().map(|t| t.id).collect();
+            self.base_queue = self.all_track_ids.clone();
+            self.queue = if self.settings.shuffle {
+                build_shuffled_queue(&self.base_queue, self.current_track_id)
+            } else {
+                self.base_queue.clone()
+            };
         }
         if self.queue.is_empty() {
-            return;
-        }
-        if self.settings.shuffle && self.queue.len() > 1 {
-            let mut rng = rand::rng();
-            let current = self.current_track_id;
-            let candidates: Vec<i64> = self
-                .queue
-                .iter()
-                .copied()
-                .filter(|&id| Some(id) != current)
-                .collect();
-            let chosen = candidates[rng.random_range(0..candidates.len())];
-            self.play_track(chosen, None);
             return;
         }
         let idx = self
@@ -549,7 +626,12 @@ impl SonydyApp {
             return;
         }
         if self.queue.is_empty() {
-            self.queue = self.tracks.iter().map(|t| t.id).collect();
+            self.base_queue = self.all_track_ids.clone();
+            self.queue = if self.settings.shuffle {
+                build_shuffled_queue(&self.base_queue, self.current_track_id)
+            } else {
+                self.base_queue.clone()
+            };
         }
         if self.queue.is_empty() {
             return;
@@ -572,9 +654,7 @@ impl SonydyApp {
                 self.next_track();
             }
             RepeatMode::Off => {
-                if self.settings.shuffle {
-                    self.next_track();
-                } else if let Some(pos) = self.queue.iter().position(|&id| id == finished_id)
+                if let Some(pos) = self.queue.iter().position(|&id| id == finished_id)
                     && pos + 1 < self.queue.len()
                 {
                     let next_id = self.queue[pos + 1];
@@ -616,10 +696,22 @@ impl SonydyApp {
     pub fn toggle_shuffle(&mut self) {
         self.settings.shuffle = !self.settings.shuffle;
         self.persist_settings();
-        self.show_toast(if self.settings.shuffle {
-            "Lecture aléatoire activée"
+        if self.base_queue.is_empty() {
+            self.base_queue = if self.queue.is_empty() {
+                self.all_track_ids.clone()
+            } else {
+                self.queue.clone()
+            };
+        }
+        if self.settings.shuffle {
+            self.queue = build_shuffled_queue(&self.base_queue, self.current_track_id);
         } else {
-            "Lecture aléatoire désactivée"
+            self.queue = self.base_queue.clone();
+        }
+        self.show_toast(if self.settings.shuffle {
+            "File mélangée (aléatoire activé)"
+        } else {
+            "Ordre d'origine rétabli"
         });
     }
 
@@ -926,9 +1018,18 @@ impl SonydyApp {
             if self.modal != ModalState::None {
                 self.modal = ModalState::None;
                 self.active_input = ActiveInput::None;
+            } else if self.active_input == ActiveInput::QueueSearch {
+                self.active_input = ActiveInput::None;
+                if self.queue_search_query.is_empty() {
+                    self.now_playing_mobile_queue = false;
+                }
+            } else if self.now_playing_mobile_queue {
+                self.now_playing_mobile_queue = false;
+                self.queue_search_query.clear();
             } else if self.now_playing_open {
                 self.now_playing_open = false;
                 self.now_playing_mobile_queue = false;
+                self.queue_search_query.clear();
             } else if self.active_input != ActiveInput::None {
                 self.active_input = ActiveInput::None;
                 if self.search_query.is_empty() {
@@ -1015,6 +1116,7 @@ impl SonydyApp {
     fn push_text_to_active_input(&mut self, text: &str) {
         match self.active_input {
             ActiveInput::Search => self.search_query.push_str(text),
+            ActiveInput::QueueSearch => self.queue_search_query.push_str(text),
             ActiveInput::NewPlaylistName => {
                 if let ModalState::CreatePlaylist { name, .. } = &mut self.modal {
                     name.push_str(text);
@@ -1033,6 +1135,9 @@ impl SonydyApp {
         match self.active_input {
             ActiveInput::Search => {
                 self.search_query.pop();
+            }
+            ActiveInput::QueueSearch => {
+                self.queue_search_query.pop();
             }
             ActiveInput::NewPlaylistName => {
                 if let ModalState::CreatePlaylist { name, .. } = &mut self.modal {
