@@ -10,3 +10,5 @@
 .vscode/
 .idea/
 tmp/
+showcase/build/
+showcase/*.mp4
