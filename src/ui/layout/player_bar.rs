@@ -2,7 +2,7 @@ use crate::app::SonydyApp;
 use crate::models::track::format_seconds;
 use crate::models::RepeatMode;
 use crate::theme::{Radii, ThemePalette};
-use crate::ui::components::artwork::artwork_box;
+use crate::ui::components::artwork::{ambient_chrome_layer, artwork_box};
 use crate::ui::components::button::{icon_button, play_circle_button};
 use crate::ui::components::glass_panel::{format_badge, glass_elevated};
 use crate::ui::components::slider::interactive_slider;
@@ -56,13 +56,24 @@ pub fn render_player_bar(
             .pb(px(8.0))
             .child(
                 glass_elevated(palette)
+                    .relative()
                     .block_mouse_except_scroll()
                     .rounded(px(16.0))
                     .overflow_hidden()
                     .flex()
                     .flex_col()
+                    .when_some(
+                        ambient_chrome_layer(
+                            app.blurred_backdrop.as_ref(),
+                            15.0,
+                            app.settings.ambient_glow,
+                            palette,
+                        ),
+                        |d, bg| d.child(bg),
+                    )
                     .child(
                         div()
+                            .relative()
                             .px(px(10.0))
                             .py(px(8.0))
                             .flex()
@@ -167,6 +178,7 @@ pub fn render_player_bar(
                     // Fine ligne de progression arrondie et rentrée dans la courbe de la pilule
                     .child(
                         div()
+                            .relative()
                             .w_full()
                             .px(px(12.0))
                             .pb(px(7.0))
@@ -255,6 +267,7 @@ pub fn render_player_bar(
         .justify_center()
         .child(
             glass_elevated(palette)
+                .relative()
                 .block_mouse_except_scroll()
                 .w_full()
                 .max_w(px(1020.0))
@@ -263,9 +276,19 @@ pub fn render_player_bar(
                 .flex()
                 .items_center()
                 .gap(px(col_gap))
+                .when_some(
+                    ambient_chrome_layer(
+                        app.blurred_backdrop.as_ref(),
+                        Radii::PANEL - 1.0,
+                        app.settings.ambient_glow,
+                        palette,
+                    ),
+                    |d, bg| d.child(bg),
+                )
                 // Gauche : Pochette cliquable + Titre / Artiste (sans bouton cœur qui coupait le titre)
                 .child(
                     div()
+                        .relative()
                         .w(px(side_w))
                         .flex_shrink_0()
                         .overflow_hidden()

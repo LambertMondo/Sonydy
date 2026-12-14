@@ -1,5 +1,6 @@
 use crate::app::{ActiveInput, ActiveView, SonydyApp};
 use crate::theme::{PageFamily, Radii, ThemePalette};
+use crate::ui::components::artwork::ambient_chrome_layer;
 use crate::ui::components::button::{icon_button, icon_svg};
 use crate::ui::components::glass_panel::glass_elevated;
 use crate::ui::layout::LayoutMode;
@@ -562,9 +563,19 @@ pub fn render_mobile_bottom_nav(
                     .w_full()
                     .child(
                         glass_elevated(palette)
+                            .relative()
                             .block_mouse_except_scroll()
-                            .rounded(px(Radii::PILL))
+                            .rounded(px(26.0))
                             .p(px(5.0))
+                            .when_some(
+                                ambient_chrome_layer(
+                                    app.blurred_backdrop.as_ref(),
+                                    25.0,
+                                    app.settings.ambient_glow,
+                                    palette,
+                                ),
+                                |d, bg| d.child(bg),
+                            )
                             .child(render_search_field(app, palette, true, cx)),
                     )
                     .with_animation(
@@ -623,9 +634,10 @@ pub fn render_mobile_bottom_nav(
         .flex()
         .items_center()
         .gap(px(8.0))
-        // Pilule flottante des 4 destinations musicales (60 px de haut, rayon capsule)
+        // Pilule flottante des 4 destinations musicales (60 px de haut, même teinte floutée que le lecteur)
         .child(
             glass_elevated(palette)
+                .relative()
                 .block_mouse_except_scroll()
                 .flex_1()
                 .h(px(60.0))
@@ -634,6 +646,15 @@ pub fn render_mobile_bottom_nav(
                 .flex()
                 .items_center()
                 .gap(px(2.0))
+                .when_some(
+                    ambient_chrome_layer(
+                        app.blurred_backdrop.as_ref(),
+                        29.0,
+                        app.settings.ambient_glow,
+                        palette,
+                    ),
+                    |d, bg| d.child(bg),
+                )
                 .child(tab(
                     "mob-home",
                     "icons/music-note.svg",
@@ -679,17 +700,27 @@ pub fn render_mobile_bottom_nav(
                     cx,
                 )),
         )
-        // Rond de loupe séparé (52×52 px) centré sur la pilule — s'ouvre en champ recherche au clic
+        // Rond de loupe séparé (52×52 px) centré sur la pilule — même teinte floutée que le lecteur
         .child(
             glass_elevated(palette)
                 .id("mob-search-orb")
+                .relative()
                 .block_mouse_except_scroll()
                 .size(px(52.0))
-                .rounded(px(Radii::PILL))
+                .rounded(px(26.0))
                 .flex_shrink_0()
                 .flex()
                 .items_center()
                 .justify_center()
+                .when_some(
+                    ambient_chrome_layer(
+                        app.blurred_backdrop.as_ref(),
+                        25.0,
+                        app.settings.ambient_glow,
+                        palette,
+                    ),
+                    |d, bg| d.child(bg),
+                )
                 .cursor_pointer()
                 .on_click(cx.listener(|this, _, window, cx| {
                     cx.stop_propagation();

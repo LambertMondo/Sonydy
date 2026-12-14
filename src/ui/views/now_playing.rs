@@ -122,8 +122,8 @@ pub fn render_now_playing_view(
     } else {
         stage_w
     };
-    // Marge interne réservée au rebond (+2.6 % max) afin qu'aucun contrôle autour ne bouge jamais
-    let bounce_margin = 12.0;
+    // Marge verticale réservée au soulèvement rigide (+9 px max) afin qu'aucun contrôle autour ne bouge
+    let lift_reserve = 12.0;
     let overhead_v = if show_side_queue {
         (if tight_v { 312.0 } else { 334.0 }) + (if show_specs { 30.0 } else { 0.0 })
     } else {
@@ -156,7 +156,7 @@ pub fn render_now_playing_view(
         0.0
     };
     let ambient_rgb = current.as_ref().and_then(|t| t.ambient_rgb);
-    let art_slot_size = art_size + bounce_margin;
+    let art_slot_h = art_size + lift_reserve;
 
     let sheet_open = !show_side_queue && app.now_playing_mobile_queue;
     let border_hover = palette.border_hover;
@@ -341,8 +341,8 @@ pub fn render_now_playing_view(
                         }))
                         .child(
                             div()
-                                .w(px(art_slot_size))
-                                .h(px(art_slot_size))
+                                .w(px(art_size))
+                                .h(px(art_slot_h))
                                 .flex_shrink_0()
                                 .flex()
                                 .items_center()
@@ -352,20 +352,28 @@ pub fn render_now_playing_view(
                                     Animation::new(Duration::from_millis(340))
                                         .with_easing(ease_out_quint()),
                                     move |el, t| {
-                                        // Amplitude subtile identique à la vidéo showcase (+2,6 % max, sous-pixel fluide)
-                                        let beat_scale = 1.0 + beat * 0.026 * t;
-                                        let cur_sz = art_size * (0.68 + 0.32 * t) * beat_scale;
+                                        // Une fois ouverte (t=1), la taille reste 100 % fixe et rigide
+                                        // (zéro déformation gélatine) : seules la lévitation verticale
+                                        // uniforme (`pb`) et l'ombre colorée pulsante répondent aux basses.
+                                        let cur_sz = if t >= 0.999 {
+                                            art_size
+                                        } else {
+                                            (art_size * (0.68 + 0.32 * t)).round()
+                                        };
                                         let cur_r = art_radius * (0.72 + 0.28 * t);
-                                        el.opacity(0.20 + 0.80 * t).child(artwork_box_pulsing(
-                                            art_path_anim.as_ref(),
-                                            &art_title_anim,
-                                            cur_sz,
-                                            cur_r,
-                                            art_use_large,
-                                            ambient_rgb,
-                                            beat * t,
-                                            &art_palette_anim,
-                                        ))
+                                        let lift_px = beat * 9.0 * t;
+                                        el.opacity(0.20 + 0.80 * t)
+                                            .pb(px(lift_px))
+                                            .child(artwork_box_pulsing(
+                                                art_path_anim.as_ref(),
+                                                &art_title_anim,
+                                                cur_sz,
+                                                cur_r,
+                                                art_use_large,
+                                                ambient_rgb,
+                                                beat * t,
+                                                &art_palette_anim,
+                                            ))
                                     },
                                 ),
                         )

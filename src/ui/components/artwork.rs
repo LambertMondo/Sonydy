@@ -87,17 +87,18 @@ pub fn artwork_box_pulsing(
         .border_color(palette.border);
 
     if let Some([ar, ag, ab]) = ambient_rgb {
-        // Ombre colorée pulsante calibrée exactement comme la vidéo showcase (douce et veloutée)
+        // Ombre colorée pulsante liée à la lévitation rigide de la pochette :
+        // plus la carte se soulève sur les basses, plus le halo coloré s'approfondit et s'élargit.
         let glow_alpha = if palette.is_dark {
-            0.28 + p * 0.34
+            0.28 + p * 0.38
         } else {
-            0.20 + p * 0.28
+            0.20 + p * 0.32
         };
-        let glow_blur = 22.0 + p * 24.0;
-        let glow_spread = p * 6.0;
+        let glow_blur = 20.0 + p * 30.0;
+        let glow_spread = p * 7.0;
         let mut shadows = vec![BoxShadow {
             color: rgba_u8(ar, ag, ab, glow_alpha),
-            offset: point(px(0.0), px(12.0 + p * 8.0)),
+            offset: point(px(0.0), px(10.0 + p * 12.0)),
             blur_radius: px(glow_blur),
             spread_radius: px(glow_spread),
         }];
@@ -107,10 +108,10 @@ pub fn artwork_box_pulsing(
                     0,
                     0,
                     0,
-                    if palette.is_dark { 0.32 } else { 0.15 + p * 0.08 },
+                    if palette.is_dark { 0.30 } else { 0.14 + p * 0.10 },
                 ),
-                offset: point(px(0.0), px(14.0 + p * 6.0)),
-                blur_radius: px(30.0 + p * 12.0),
+                offset: point(px(0.0), px(12.0 + p * 10.0)),
+                blur_radius: px(26.0 + p * 16.0),
                 spread_radius: px(0.0),
             });
         }
@@ -148,6 +149,27 @@ pub fn artwork_box_pulsing(
         "icons/music-note.svg",
         (size_px * 0.34).clamp(16.0, 56.0),
         rgba_u8(255, 252, 246, 0.85),
+    ))
+}
+
+/// Couche floutée identique à la vue *En cours de lecture* (`_blur2.jpg` + `now_playing_veil`),
+/// réutilisée sur le lecteur flottant et la barre basse afin d'offrir exactement la même
+/// répartition chromatique sans aucune texture supplémentaire en mémoire.
+pub fn ambient_chrome_layer(
+    blurred_path: Option<&PathBuf>,
+    inner_radius: f32,
+    enabled: bool,
+    palette: &ThemePalette,
+) -> Option<Div> {
+    if !enabled {
+        return None;
+    }
+    Some(blurred_backdrop_layer(
+        blurred_path,
+        palette,
+        palette.now_playing_veil,
+        true,
+        inner_radius.max(0.0),
     ))
 }
 
