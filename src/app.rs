@@ -917,7 +917,7 @@ impl SonydyApp {
         })
         .detach();
 
-        // Boucle rythmique 30 Hz dédiée au rebond de la pochette :
+        // Boucle rythmique 60 Hz calibrée sur la vidéo showcase :
         // strictement dormante (220 ms, 0 redessin, 0 % CPU) hors lecteur ouvert ou en pause.
         cx.spawn(async move |this, cx| {
             loop {
@@ -929,9 +929,10 @@ impl SonydyApp {
                         if pulse_on {
                             let target = app.audio.beat_energy();
                             let prev = app.visual_beat;
-                            let next = prev + (target - prev) * if target > prev { 0.62 } else { 0.28 };
-                            app.visual_beat = if next < 0.004 { 0.0 } else { next };
-                            if (app.visual_beat - prev).abs() >= 0.004 {
+                            let next =
+                                prev + (target - prev) * if target > prev { 0.55 } else { 0.18 };
+                            app.visual_beat = if next < 0.003 { 0.0 } else { next };
+                            if (app.visual_beat - prev).abs() >= 0.0025 {
                                 cx.notify();
                             }
                             true
@@ -948,7 +949,7 @@ impl SonydyApp {
                 let Some(active) = is_active else {
                     break;
                 };
-                let sleep_ms = if active { 33 } else { 220 };
+                let sleep_ms = if active { 16 } else { 220 };
                 cx.background_executor()
                     .timer(Duration::from_millis(sleep_ms))
                     .await;
@@ -1032,8 +1033,8 @@ impl SonydyApp {
 
     fn prepare_hide_to_background(&mut self, window: &Window) {
         let vp = window.viewport_size();
-        let w = f32::from(vp.width).clamp(360.0, 3840.0);
-        let h = f32::from(vp.height).clamp(560.0, 2160.0);
+        let w = f32::from(vp.width).clamp(380.0, 3840.0);
+        let h = f32::from(vp.height).clamp(620.0, 2160.0);
         if let Some(session) = self.session.as_mut() {
             session.saved_window_size = (w, h);
             session.push_tray_update(false);

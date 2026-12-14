@@ -500,3 +500,40 @@ fn test_close_behavior_and_tray_icon_pixmap() {
         );
     }
 }
+
+#[test]
+fn test_sub_bass_detector_selectivity_and_vocal_rejection() {
+    use crate::audio::output::SubBassDetector;
+
+    let sr = 48_000u32;
+    let measure = |freq_hz: f32| -> f32 {
+        let mut det = SubBassDetector::new(sr);
+        let mut last_env = 0.0f32;
+        let block = 960usize; // 20 ms
+        for b in 0..18 {
+            let mut sq = 0.0f32;
+            for i in 0..block {
+                let n = (b * block + i) as f32;
+                let s = (n * freq_hz * std::f32::consts::TAU / sr as f32).sin() * 0.5;
+                let y = det.filter_sample(s);
+                sq += y * y;
+            }
+            last_env = det.finish_block(sq, block as u64, false);
+        }
+        last_env
+    };
+
+    // Un kick/sous-basse à 75 Hz doit provoquer un rebond net
+    let kick_env = measure(75.0);
+    // Une voix/mélodie aiguë à 1500 Hz doit être quasi totalement ignorée (0 rebond)
+    let vocal_env = measure(1_500.0);
+
+    assert!(
+        kick_env > 0.55,
+        "Les sous-basses (75 Hz) doivent déclencher un rebond net : got {kick_env:.3}"
+    );
+    assert!(
+        vocal_env < 0.02,
+        "Les médiums/voix (1500 Hz) ne doivent pas faire rebondir la pochette : got {vocal_env:.4}"
+    );
+}

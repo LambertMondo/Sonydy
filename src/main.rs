@@ -53,7 +53,7 @@ fn main() {
                 let bounds = Bounds::centered(None, size(px(win_w), px(win_h)), cx);
                 let options = WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    window_min_size: Some(size(px(360.0), px(560.0))),
+                    window_min_size: Some(size(px(380.0), px(620.0))),
                     titlebar: Some(TitlebarOptions {
                         title: Some("Sonydy".into()),
                         appears_transparent: true,

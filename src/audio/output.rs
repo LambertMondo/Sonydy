@@ -137,6 +137,102 @@ impl AudioOutput {
     }
 }
 
+/// Analyseur temps réel strictement calibré sur la bande sous-basses / kick (`35–135 Hz`,
+/// pente 24 dB/octave) avec normalisation adaptative de crête — identique au comportement
+/// de la vidéo showcase (ignore les voix, guitares et aigus, réagit uniquement aux basses).
+pub struct SubBassDetector {
+    hp_coeff: f32,
+    lp_alpha: f32,
+    hp_prev_in: f32,
+    hp_state: f32,
+    lp1: f32,
+    lp2: f32,
+    lp3: f32,
+    lp4: f32,
+    peak_ref: f32,
+    env: f32,
+}
+
+impl SubBassDetector {
+    pub fn new(sample_rate: u32) -> Self {
+        let sr = sample_rate.max(8_000) as f32;
+        // Passe-haut 32 Hz (supprime le DC et les infrasons)
+        let rc_hp = 1.0 / (std::f32::consts::TAU * 32.0);
+        let dt = 1.0 / sr;
+        let hp_coeff = (rc_hp / (rc_hp + dt)).clamp(0.90, 0.999);
+        // Passe-bas 4 pôles en cascade (24 dB/oct) avec fc effective ~135 Hz
+        // Pour N=4 étages identiques : f_stage = f_eff / sqrt(2^(1/4) - 1) ≈ 135 / 0.435 ≈ 310 Hz
+        let rc_lp = 1.0 / (std::f32::consts::TAU * 310.0);
+        let lp_alpha = (dt / (rc_lp + dt)).clamp(0.005, 0.45);
+        Self {
+            hp_coeff,
+            lp_alpha,
+            hp_prev_in: 0.0,
+            hp_state: 0.0,
+            lp1: 0.0,
+            lp2: 0.0,
+            lp3: 0.0,
+            lp4: 0.0,
+            peak_ref: 0.18,
+            env: 0.0,
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.hp_prev_in = 0.0;
+        self.hp_state = 0.0;
+        self.lp1 = 0.0;
+        self.lp2 = 0.0;
+        self.lp3 = 0.0;
+        self.lp4 = 0.0;
+        self.peak_ref = 0.18;
+        self.env = 0.0;
+    }
+
+    #[inline]
+    pub fn filter_sample(&mut self, mono: f32) -> f32 {
+        let hp = self.hp_coeff * (self.hp_state + mono - self.hp_prev_in);
+        self.hp_prev_in = mono;
+        self.hp_state = hp;
+
+        let a = self.lp_alpha;
+        self.lp1 += a * (hp - self.lp1);
+        self.lp2 += a * (self.lp1 - self.lp2);
+        self.lp3 += a * (self.lp2 - self.lp3);
+        self.lp4 += a * (self.lp3 - self.lp4);
+        self.lp4
+    }
+
+    /// Met à jour l'enveloppe à partir de la somme des carrés filtrés sur un bloc audio.
+    pub fn finish_block(&mut self, bass_sq_sum: f32, frames: u64, muted: bool) -> f32 {
+        if muted || frames == 0 {
+            self.env *= 0.78;
+            return self.env;
+        }
+        let bass_rms = (bass_sq_sum / frames as f32).sqrt();
+        // Suivi adaptatif du niveau de basses du morceau (équivalent temps réel de p98.5)
+        if bass_rms > self.peak_ref {
+            self.peak_ref += (bass_rms - self.peak_ref) * 0.10;
+        } else {
+            self.peak_ref = (self.peak_ref * 0.9975).max(0.08);
+        }
+        let norm = (bass_rms / self.peak_ref.max(0.08)).clamp(0.0, 1.15);
+        // Courbe de contraste douce : calme sous les basses faibles, ressort proprement les kicks
+        let shaped = ((norm - 0.18).max(0.0) / 0.88).powf(1.35).clamp(0.0, 1.0);
+        let coeff = if shaped > self.env { 0.58 } else { 0.15 };
+        self.env += (shaped - self.env) * coeff;
+        self.env.clamp(0.0, 1.0)
+    }
+
+    pub fn decay_paused(&mut self) -> f32 {
+        self.env *= 0.75;
+        if self.env < 0.002 {
+            self.env = 0.0;
+        }
+        self.env
+    }
+}
+
 fn build_typed_stream<T>(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
@@ -149,18 +245,14 @@ where
 {
     let err_fn = |err| log::error!("Erreur du flux audio CPAL : {err}");
     let ch = out_channels.max(1);
-    // Filtre passe-bas 1 pôle (~150 Hz) + enveloppe attaque/relâchement zéro-allocation
-    let lp_alpha = (950.0 / config.sample_rate.max(8000) as f32).clamp(0.005, 0.12);
-    let mut lp_state: f32 = 0.0;
-    let mut env_state: f32 = 0.0;
+    let mut detector = SubBassDetector::new(config.sample_rate);
 
     let stream = device.build_output_stream(
         *config,
         move |data: &mut [T], _| {
             if shared.flush_requested.swap(false, Ordering::AcqRel) {
                 consumer.clear();
-                lp_state = 0.0;
-                env_state = 0.0;
+                detector.reset();
                 shared
                     .beat_energy_bits
                     .store(0.0f32.to_bits(), Ordering::Relaxed);
@@ -170,12 +262,10 @@ where
                 for sample in data.iter_mut() {
                     *sample = T::EQUILIBRIUM;
                 }
-                if env_state > 0.001 {
-                    env_state *= 0.72;
-                    shared
-                        .beat_energy_bits
-                        .store(env_state.to_bits(), Ordering::Relaxed);
-                }
+                let next = detector.decay_paused();
+                shared
+                    .beat_energy_bits
+                    .store(next.to_bits(), Ordering::Relaxed);
                 return;
             }
 
@@ -183,7 +273,6 @@ where
             let gain = shared.gain();
             let mut frames_consumed: u64 = 0;
             let mut bass_sq: f32 = 0.0;
-            let mut full_sq: f32 = 0.0;
 
             for frame in data.chunks_mut(ch) {
                 let left = consumer.try_pop();
@@ -191,10 +280,8 @@ where
                 match (left, right) {
                     (Some(l), Some(r)) => {
                         frames_consumed += 1;
-                        let mono = (l + r) * 0.5;
-                        lp_state += lp_alpha * (mono - lp_state);
-                        bass_sq += lp_state * lp_state;
-                        full_sq += mono * mono;
+                        let sub = detector.filter_sample((l + r) * 0.5);
+                        bass_sq += sub * sub;
 
                         let lg = (l * gain).clamp(-1.0, 1.0);
                         let rg = (r * gain).clamp(-1.0, 1.0);
@@ -220,20 +307,10 @@ where
                 shared
                     .frames_played
                     .fetch_add(frames_consumed, Ordering::Relaxed);
-                let raw = if muted {
-                    0.0
-                } else {
-                    let inv = 1.0 / frames_consumed as f32;
-                    let bass_rms = (bass_sq * inv).sqrt();
-                    let full_rms = (full_sq * inv).sqrt();
-                    // Accentue les transitoires de basses/kicks pour un rebond organique
-                    ((bass_rms * 2.9 + full_rms * 0.85) - 0.04).clamp(0.0, 1.0)
-                };
-                let coeff = if raw > env_state { 0.58 } else { 0.16 };
-                env_state += (raw - env_state) * coeff;
+                let env = detector.finish_block(bass_sq, frames_consumed, muted);
                 shared
                     .beat_energy_bits
-                    .store(env_state.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+                    .store(env.to_bits(), Ordering::Relaxed);
             }
         },
         err_fn,

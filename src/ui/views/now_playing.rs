@@ -110,7 +110,7 @@ pub fn render_now_playing_view(
     };
     let filtered_len = filtered_queue.len();
 
-    // Adaptation verticale et horizontale stricte : zéro chevauchement quelle que soit la hauteur
+    // Adaptation verticale et horizontale stricte : zéro chevauchement même à la taille minimale (380×620)
     let tight_v = stage_h < 630.0;
     let queue_w = if show_side_queue {
         app.effective_queue_panel_width(stage_w)
@@ -122,23 +122,31 @@ pub fn render_now_playing_view(
     } else {
         stage_w
     };
+    // Marge interne réservée au rebond (+2.6 % max) afin qu'aucun contrôle autour ne bouge jamais
+    let bounce_margin = 12.0;
     let overhead_v = if show_side_queue {
-        (if tight_v { 286.0 } else { 314.0 }) + (if show_specs { 30.0 } else { 0.0 })
+        (if tight_v { 312.0 } else { 334.0 }) + (if show_specs { 30.0 } else { 0.0 })
     } else {
-        // En mode Mini, [+], [∧ File] et [♥] sont regroupés en bas et Bibliothèque est centré
-        // en haut : moins de hauteur verticale consommée → pochette nettement plus grande !
-        (if tight_v { 244.0 } else { 268.0 }) + (if show_specs { 28.0 } else { 0.0 })
+        // Hauteur réelle cumulée en mode Mini :
+        // paddings (24) + Bibliothèque (38+10) + barre basse File (38+10) + titres (48) +
+        // slider & transport (86) + gaps (28) + marge rebond (12) + respiration (20) = 314 px
+        (if tight_v { 302.0 } else { 318.0 }) + (if show_specs { 28.0 } else { 0.0 })
     };
     let max_art = match layout {
         LayoutMode::Desktop => 356.0,
         LayoutMode::Tablet => 340.0,
-        LayoutMode::Mobile => 324.0,
+        LayoutMode::Mobile => 316.0,
     };
-    let art_size = (stage_h - overhead_v)
-        .min(left_stage_w - if is_mobile { 32.0 } else { 80.0 })
-        .clamp(112.0, max_art)
-        .floor();
-    let art_radius = if art_size < 160.0 { 18.0 } else { 24.0 };
+    // Taille fixe dédiée au plus petit format (fenêtre compacte minimale) pour garantir un cadrage
+    // équilibré sans jamais toucher Bibliothèque ni la barre basse [+ / File / ♥]
+    let avail_h = (stage_h - overhead_v).max(120.0);
+    let avail_w = (left_stage_w - if is_mobile { 36.0 } else { 80.0 }).max(120.0);
+    let art_size = if !show_side_queue && stage_h <= 585.0 && stage_w <= 420.0 {
+        228.0f32.min(avail_h).min(avail_w).floor()
+    } else {
+        avail_h.min(avail_w).clamp(120.0, max_art).floor()
+    };
+    let art_radius = if art_size < 160.0 { 16.0 } else { 22.0 };
     let art_use_large = art_size > 190.0;
     let play_btn_sz = if tight_v { 48.0 } else { 56.0 };
 
@@ -148,7 +156,7 @@ pub fn render_now_playing_view(
         0.0
     };
     let ambient_rgb = current.as_ref().and_then(|t| t.ambient_rgb);
-    let art_slot_size = art_size + 18.0;
+    let art_slot_size = art_size + bounce_margin;
 
     let sheet_open = !show_side_queue && app.now_playing_mobile_queue;
     let border_hover = palette.border_hover;
@@ -344,9 +352,9 @@ pub fn render_now_playing_view(
                                     Animation::new(Duration::from_millis(340))
                                         .with_easing(ease_out_quint()),
                                     move |el, t| {
-                                        let beat_scale = 1.0 + beat * 0.042 * t;
-                                        let cur_sz =
-                                            (art_size * (0.68 + 0.32 * t) * beat_scale).round();
+                                        // Amplitude subtile identique à la vidéo showcase (+2,6 % max, sous-pixel fluide)
+                                        let beat_scale = 1.0 + beat * 0.026 * t;
+                                        let cur_sz = art_size * (0.68 + 0.32 * t) * beat_scale;
                                         let cur_r = art_radius * (0.72 + 0.28 * t);
                                         el.opacity(0.20 + 0.80 * t).child(artwork_box_pulsing(
                                             art_path_anim.as_ref(),

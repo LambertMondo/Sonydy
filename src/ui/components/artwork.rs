@@ -87,25 +87,30 @@ pub fn artwork_box_pulsing(
         .border_color(palette.border);
 
     if let Some([ar, ag, ab]) = ambient_rgb {
-        // Ombre colorée pulsante tirée de la teinte dominante de la pochette
+        // Ombre colorée pulsante calibrée exactement comme la vidéo showcase (douce et veloutée)
         let glow_alpha = if palette.is_dark {
-            0.30 + p * 0.44
+            0.28 + p * 0.34
         } else {
-            0.24 + p * 0.36
+            0.20 + p * 0.28
         };
-        let glow_blur = 20.0 + p * 30.0;
-        let glow_spread = 1.0 + p * 9.0;
+        let glow_blur = 22.0 + p * 24.0;
+        let glow_spread = p * 6.0;
         let mut shadows = vec![BoxShadow {
             color: rgba_u8(ar, ag, ab, glow_alpha),
-            offset: point(px(0.0), px(8.0 + p * 4.0)),
+            offset: point(px(0.0), px(12.0 + p * 8.0)),
             blur_radius: px(glow_blur),
             spread_radius: px(glow_spread),
         }];
         if !palette.no_shadows {
             shadows.push(BoxShadow {
-                color: rgba_u8(0, 0, 0, if palette.is_dark { 0.36 } else { 0.18 + p * 0.10 }),
-                offset: point(px(0.0), px(12.0)),
-                blur_radius: px(26.0 + p * 8.0),
+                color: rgba_u8(
+                    0,
+                    0,
+                    0,
+                    if palette.is_dark { 0.32 } else { 0.15 + p * 0.08 },
+                ),
+                offset: point(px(0.0), px(14.0 + p * 6.0)),
+                blur_radius: px(30.0 + p * 12.0),
                 spread_radius: px(0.0),
             });
         }
