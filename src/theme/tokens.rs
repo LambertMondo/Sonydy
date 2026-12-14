@@ -1,6 +1,6 @@
 use crate::models::{AccentPreset, AppSettings, ThemeId};
 use crate::theme::{creamy_darcula, creamy_white, deep_black};
-use gpui::{Hsla, Rgba};
+use gpui::{linear_color_stop, linear_gradient, Background, Hsla, Rgba};
 
 /// Échelle canonique de rayons (« The Clean Aperture » — CamerInd AppRadii).
 pub struct Radii;
@@ -37,6 +37,16 @@ pub fn rgba_u8(r: u8, g: u8, b: u8, a: f32) -> Hsla {
         a: a.clamp(0.0, 1.0),
     }
     .into()
+}
+
+#[inline]
+pub fn mix_rgb(base: [u8; 3], tint: [u8; 3], factor: f32) -> [u8; 3] {
+    let t = factor.clamp(0.0, 1.0);
+    [
+        (base[0] as f32 * (1.0 - t) + tint[0] as f32 * t).round() as u8,
+        (base[1] as f32 * (1.0 - t) + tint[1] as f32 * t).round() as u8,
+        (base[2] as f32 * (1.0 - t) + tint[2] as f32 * t).round() as u8,
+    ]
 }
 
 /// Luminance relative WCAG 2.1 d'un triplet sRGB `[r, g, b]`.
@@ -130,9 +140,15 @@ pub struct ThemePalette {
     pub heart: Hsla,
     pub slider_track: Hsla,
     pub shadow_color: Hsla,
+    /// Couleur unique dominante issue de la pochette active (base de tous les fonds atmosphériques).
+    pub ambient_rgb: [u8; 3],
+    /// Opacité utilisateur `[0.55 ..= 0.96]` des surfaces flottantes.
+    pub glass_alpha: f32,
+    #[allow(dead_code)]
     pub ambient_primary: Hsla,
+    #[allow(dead_code)]
     pub ambient_secondary: Hsla,
-    /// Voile coloré au-dessus de la pochette floutée en vue *En cours de lecture*.
+    #[allow(dead_code)]
     pub now_playing_veil: Hsla,
 
     // Valeurs sRGB de référence pour tests WCAG automatisés
@@ -170,13 +186,33 @@ impl ThemePalette {
             palette.tinted_border = accent.opacity(0.38);
         }
 
+        palette.glass_alpha = glass_alpha;
+        if let Some((c1, _)) = track_ambient {
+            palette.ambient_rgb = c1;
+        }
+
         if settings.ambient_glow {
             if let Some((c1, c2)) = track_ambient {
                 let strength = if palette.is_dark { 0.24 } else { 0.18 };
                 palette.ambient_primary = rgba_u8(c1[0], c1[1], c1[2], strength);
                 palette.ambient_secondary = rgba_u8(c2[0], c2[1], c2[2], strength * 0.78);
 
-                // En thème clair Blanc Crème : papier teinté WCAG AA >= 4.5:1 (règle CamerInd)
+                // Cadre barre haute + rail : une seule couleur unifiée 100 % opaque légèrement
+                // nuancée par la teinte unique du morceau (zéro calques empilés = zéro bordure parasite)
+                let chrome_base = if !palette.is_dark {
+                    [248, 245, 239]
+                } else if settings.theme == ThemeId::DeepBlack {
+                    [10, 10, 10]
+                } else {
+                    [31, 29, 36]
+                };
+                let chrome_tinted =
+                    mix_rgb(chrome_base, c1, if palette.is_dark { 0.08 } else { 0.10 });
+                let chrome_col = rgba_u8(chrome_tinted[0], chrome_tinted[1], chrome_tinted[2], 1.0);
+                palette.titlebar_bg = chrome_col;
+                palette.sidebar_bg = chrome_col;
+
+                // En thème clair Blanc Crème : papier teinté WCAG AA >= 4.5:1
                 if !palette.is_dark {
                     let tinted = paper_tint_for(
                         palette.window_bg_rgb,
@@ -187,8 +223,6 @@ impl ThemePalette {
                     );
                     palette.window_bg_rgb = tinted;
                     palette.window_bg = rgba_u8(tinted[0], tinted[1], tinted[2], 1.0);
-                    // `titlebar_bg` et `sidebar_bg` restent intentionnellement dans la même teinte
-                    // par défaut translucide (cohérence barre haute + rail sur fond flouté).
                 }
             }
         } else {
@@ -197,6 +231,85 @@ impl ThemePalette {
         }
 
         palette
+    }
+
+    /// Fond atmosphérique mono-couleur à variation d'opacité pour le lecteur agrandi :
+    /// un seul quad GPU (dégradé doux d'une seule couleur sur le fond du thème) ->
+    /// zéro superposition, zéro parasite sur les bordures arrondies.
+    pub fn now_playing_background(&self) -> Background {
+        let base = if self.is_dark {
+            self.window_bg_rgb
+        } else {
+            [253, 251, 247]
+        };
+        let (hi, lo) = if self.is_dark {
+            (0.34, 0.08)
+        } else {
+            (0.32, 0.09)
+        };
+        let c_top = mix_rgb(base, self.ambient_rgb, hi);
+        let c_bot = mix_rgb(base, self.ambient_rgb, lo);
+        linear_gradient(
+            140.0,
+            linear_color_stop(rgba_u8(c_top[0], c_top[1], c_top[2], 1.0), 0.0),
+            linear_color_stop(rgba_u8(c_bot[0], c_bot[1], c_bot[2], 1.0), 1.0),
+        )
+    }
+
+    /// Fond mono-couleur à opacité variable pour le lecteur flottant (dock bureau, mini-lecteur
+    /// mobile et carte lecteur grand écran) — peint directement sur le conteneur (1 seul quad).
+    pub fn floating_player_background(&self, ambient_enabled: bool) -> Background {
+        if !ambient_enabled {
+            return self.surface_elevated.into();
+        }
+        let base = if !self.is_dark {
+            [255, 254, 251]
+        } else if self.no_shadows {
+            [24, 24, 24]
+        } else {
+            [48, 44, 56]
+        };
+        let alpha = (self.glass_alpha + 0.12).clamp(0.84, 0.96);
+        let (hi, lo) = if self.is_dark {
+            (0.24, 0.10)
+        } else {
+            (0.26, 0.12)
+        };
+        let c1 = mix_rgb(base, self.ambient_rgb, hi);
+        let c2 = mix_rgb(base, self.ambient_rgb, lo);
+        linear_gradient(
+            135.0,
+            linear_color_stop(rgba_u8(c1[0], c1[1], c1[2], alpha), 0.0),
+            linear_color_stop(rgba_u8(c2[0], c2[1], c2[2], alpha), 1.0),
+        )
+    }
+
+    /// Variante plus claire et aérienne pour la barre de navigation basse mobile (capsule + loupe) :
+    /// 1 seul quad GPU, légère nuance mono-couleur et bordures 100 % uniformes.
+    pub fn floating_nav_background(&self, ambient_enabled: bool) -> Background {
+        if !ambient_enabled {
+            return self.surface_elevated.into();
+        }
+        let base = if !self.is_dark {
+            [255, 254, 252]
+        } else if self.no_shadows {
+            [28, 28, 28]
+        } else {
+            [52, 48, 60]
+        };
+        let alpha = (self.glass_alpha + 0.16).clamp(0.88, 0.97);
+        let (hi, lo) = if self.is_dark {
+            (0.14, 0.05)
+        } else {
+            (0.12, 0.05)
+        };
+        let c1 = mix_rgb(base, self.ambient_rgb, hi);
+        let c2 = mix_rgb(base, self.ambient_rgb, lo);
+        linear_gradient(
+            135.0,
+            linear_color_stop(rgba_u8(c1[0], c1[1], c1[2], alpha), 0.0),
+            linear_color_stop(rgba_u8(c2[0], c2[1], c2[2], alpha), 1.0),
+        )
     }
 
     /// Renvoie `(couleur_icône_et_texte, fond_pastille_douce)` pour une famille de page

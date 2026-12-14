@@ -17,8 +17,8 @@ pub fn palette(glass_alpha: f32) -> ThemePalette {
         window_bg: rgba_u8(window_bg_rgb[0], window_bg_rgb[1], window_bg_rgb[2], 1.0),
         // Barre haute & rail latéral unifiés : même porcelaine par défaut légèrement translucide
         // laissant affleurer le flou velouté de la pochette active de façon homogène.
-        titlebar_bg: rgba_u8(248, 245, 239, 0.84),
-        sidebar_bg: rgba_u8(248, 245, 239, 0.84),
+        titlebar_bg: rgba_u8(248, 245, 239, 1.0),
+        sidebar_bg: rgba_u8(248, 245, 239, 1.0),
         surface: rgba_u8(surface_rgb[0], surface_rgb[1], surface_rgb[2], 1.0), // Cartes blanches propres
         surface_elevated: rgba_u8(255, 254, 251, (glass_alpha + 0.14).clamp(0.86, 0.97)), // Chrome flottante
         surface_subtle: rgba_u8(244, 241, 235, 1.0),
@@ -38,6 +38,8 @@ pub fn palette(glass_alpha: f32) -> ThemePalette {
         heart: rgba_u8(184, 54, 68, 1.0),
         slider_track: rgba_u8(120, 108, 96, 0.22),
         shadow_color: rgba_u8(48, 36, 24, 0.10),
+        ambient_rgb: [212, 150, 106],
+        glass_alpha,
         ambient_primary: rgba_u8(212, 150, 106, 0.18),
         ambient_secondary: rgba_u8(154, 178, 162, 0.14),
         now_playing_veil: rgba_u8(253, 251, 247, 0.56),

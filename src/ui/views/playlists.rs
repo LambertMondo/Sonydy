@@ -86,10 +86,11 @@ pub fn render_playlists_view(
 ) -> impl IntoElement {
     let scale = app.font_scale();
     let is_mobile = layout == LayoutMode::Mobile;
-    let avail_w = content_width_px.min(1020.0).max(280.0);
+    let max_w = if layout.is_wide() { 1240.0 } else { 1020.0 };
+    let avail_w = content_width_px.min(max_w).max(280.0);
     let gap = if is_mobile { 12.0 } else { 16.0 };
     let min_card_w = if is_mobile { 154.0 } else { 205.0 };
-    let cols = (((avail_w + gap) / (min_card_w + gap)).floor() as usize).clamp(2, 4);
+    let cols = (((avail_w + gap) / (min_card_w + gap)).floor() as usize).clamp(2, 5);
     let card_w = ((avail_w - gap * (cols as f32 - 1.0)) / cols as f32)
         .floor()
         .max(140.0);

@@ -2,7 +2,7 @@ use crate::app::{SettingsTab, SonydyApp};
 use crate::audio::SUPPORTED_FORMAT_BADGES;
 use crate::models::{AccentPreset, CloseBehavior, FontScale, ListDensity, ThemeId};
 use crate::theme::{Radii, ThemePalette};
-use crate::ui::components::artwork::{ambient_chrome_layer, artwork_box};
+use crate::ui::components::artwork::artwork_box;
 use crate::ui::components::button::{
     glass_button, icon_button, icon_svg, play_circle_button, tinted_button, toggle_switch,
 };
@@ -219,20 +219,11 @@ pub fn render_settings_view(
                         .px(px(11.0))
                         .py(px(8.0))
                         .rounded(px(Radii::CARD))
-                        .overflow_hidden()
+                        .bg(palette.floating_player_background(s.ambient_glow))
                         .flex()
                         .items_center()
                         .justify_between()
                         .gap(px(10.0))
-                        .when_some(
-                            ambient_chrome_layer(
-                                app.blurred_backdrop.as_ref(),
-                                Radii::CARD - 1.0,
-                                s.ambient_glow,
-                                palette,
-                            ),
-                            |d, bg| d.child(bg),
-                        )
                         .child(
                             div()
                                 .relative()

@@ -15,8 +15,8 @@ pub fn palette(glass_alpha: f32) -> ThemePalette {
         is_dark: true,
         no_shadows: true,
         window_bg: rgba_u8(0, 0, 0, 1.0),
-        titlebar_bg: rgba_u8(10, 10, 10, 0.86),
-        sidebar_bg: rgba_u8(10, 10, 10, 0.86), // Barre haute & rail neutres unifiés sur flou ambiant
+        titlebar_bg: rgba_u8(10, 10, 10, 1.0),
+        sidebar_bg: rgba_u8(10, 10, 10, 1.0),
         surface: rgba_u8(17, 17, 17, 1.0),    // #111111 carte solide neutre
         surface_elevated: rgba_u8(24, 24, 24, (glass_alpha + 0.14).clamp(0.86, 0.96)), // Verre fumé neutre
         surface_subtle: rgba_u8(26, 26, 26, 1.0), // #1A1A1A contrôle neutre
@@ -36,6 +36,8 @@ pub fn palette(glass_alpha: f32) -> ThemePalette {
         heart: rgba_u8(244, 120, 126, 1.0),
         slider_track: rgba_u8(255, 255, 255, 0.20),
         shadow_color: rgba_u8(0, 0, 0, 0.0), // Zéro ombre sur le noir OLED
+        ambient_rgb: [229, 192, 137],
+        glass_alpha,
         ambient_primary: rgba_u8(229, 192, 137, 0.20),
         ambient_secondary: rgba_u8(120, 120, 120, 0.14),
         now_playing_veil: rgba_u8(8, 8, 10, 0.54),

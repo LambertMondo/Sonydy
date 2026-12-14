@@ -24,6 +24,7 @@ pub struct TrackRowOptions {
 fn table_col_widths(layout: LayoutMode) -> (f32, f32, f32, f32, f32, f32) {
     // (row_px, col_gap, num_w, artist_w, plays_w, dur_w)
     match layout {
+        LayoutMode::Wide => (10.0, 12.0, 28.0, 180.0, 124.0, 54.0),
         LayoutMode::Desktop => (10.0, 12.0, 28.0, 196.0, 124.0, 54.0),
         LayoutMode::Tablet => (10.0, 10.0, 26.0, 132.0, 118.0, 52.0),
         LayoutMode::Mobile => (6.0, 6.0, 20.0, 0.0, 82.0, 42.0),

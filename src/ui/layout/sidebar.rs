@@ -1,6 +1,5 @@
 use crate::app::{ActiveInput, ActiveView, SonydyApp};
 use crate::theme::{PageFamily, Radii, ThemePalette};
-use crate::ui::components::artwork::ambient_nav_chrome_layer;
 use crate::ui::components::button::{icon_button, icon_svg};
 use crate::ui::components::glass_panel::glass_elevated;
 use crate::ui::layout::LayoutMode;
@@ -265,7 +264,7 @@ pub fn render_sidebar(
     let on_settings = !app.now_playing_open
         && app.search_query.is_empty()
         && app.active_view == ActiveView::Settings;
-    let can_toggle_rail = layout == LayoutMode::Desktop;
+    let can_toggle_rail = layout.is_desktop_like();
     let target_w = if is_rail { 68.0 } else { 240.0 };
     let from_w = if app.sidebar_anim_epoch == 0 || layout == LayoutMode::Tablet {
         target_w
@@ -638,15 +637,7 @@ pub fn render_mobile_bottom_nav(
                             .block_mouse_except_scroll()
                             .rounded(px(26.0))
                             .p(px(5.0))
-                            .when_some(
-                                ambient_nav_chrome_layer(
-                                    app.blurred_backdrop.as_ref(),
-                                    25.0,
-                                    app.settings.ambient_glow,
-                                    palette,
-                                ),
-                                |d, bg| d.child(bg),
-                            )
+                            .bg(palette.floating_nav_background(app.settings.ambient_glow))
                             .child(render_search_field(app, palette, true, cx)),
                     )
                     .with_animation(
@@ -714,18 +705,10 @@ pub fn render_mobile_bottom_nav(
                 .h(px(60.0))
                 .px(px(5.0))
                 .rounded(px(30.0))
+                .bg(palette.floating_nav_background(app.settings.ambient_glow))
                 .flex()
                 .items_center()
                 .gap(px(2.0))
-                .when_some(
-                    ambient_nav_chrome_layer(
-                        app.blurred_backdrop.as_ref(),
-                        29.0,
-                        app.settings.ambient_glow,
-                        palette,
-                    ),
-                    |d, bg| d.child(bg),
-                )
                 .child(tab(
                     "mob-home",
                     "icons/music-note.svg",
@@ -779,19 +762,11 @@ pub fn render_mobile_bottom_nav(
                 .block_mouse_except_scroll()
                 .size(px(52.0))
                 .rounded(px(26.0))
+                .bg(palette.floating_nav_background(app.settings.ambient_glow))
                 .flex_shrink_0()
                 .flex()
                 .items_center()
                 .justify_center()
-                .when_some(
-                    ambient_nav_chrome_layer(
-                        app.blurred_backdrop.as_ref(),
-                        25.0,
-                        app.settings.ambient_glow,
-                        palette,
-                    ),
-                    |d, bg| d.child(bg),
-                )
                 .cursor_pointer()
                 .on_click(cx.listener(|this, _, window, cx| {
                     cx.stop_propagation();

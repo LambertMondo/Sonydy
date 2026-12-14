@@ -32,7 +32,7 @@ pub fn render_now_playing_view(
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
     let is_mobile = layout == LayoutMode::Mobile;
-    let is_desktop = layout == LayoutMode::Desktop;
+    let is_desktop = layout.is_desktop_like();
     let show_side_queue = is_desktop && !app.queue_panel_hidden;
     let show_specs = app.settings.show_format_badges;
 
@@ -140,6 +140,7 @@ pub fn render_now_playing_view(
         (if tight_v { 290.0 } else { 306.0 }) + (if show_specs { 28.0 } else { 0.0 })
     };
     let max_art = match layout {
+        LayoutMode::Wide => 372.0,
         LayoutMode::Desktop => 348.0,
         LayoutMode::Tablet => 340.0,
         LayoutMode::Mobile => 316.0,
@@ -1188,7 +1189,7 @@ fn queue_scroll_ratio(
 
 /// File d'attente virtualisée numérotée (`1..N`) avec séparateurs fins, apparition fluide
 /// des éléments au défilement et petit indicateur qui roule verticalement sur un trait fin.
-fn build_virtualized_queue(
+pub fn build_virtualized_queue(
     id: &'static str,
     queue_ids: Rc<Vec<i64>>,
     scroll_handle: &UniformListScrollHandle,

@@ -1,10 +1,9 @@
 use crate::app::{ActiveInput, ActiveView, SonydyApp};
 use crate::assets::BRAND_FONT_FAMILY;
 use crate::theme::Radii;
-use crate::ui::components::artwork::blurred_backdrop_layer;
 use crate::ui::components::glass_panel::glass_elevated;
 use crate::ui::components::modal::render_modals;
-use crate::ui::layout::player_bar::render_player_bar;
+use crate::ui::layout::player_bar::{render_player_bar, render_wide_player_queue_panel};
 use crate::ui::layout::sidebar::{
     render_mobile_bottom_nav, render_search_field, render_sidebar,
 };
@@ -15,8 +14,7 @@ use crate::ui::layout::window_frame::{
 use crate::ui::views;
 use crate::ui::views::home::VIRTUALIZE_THRESHOLD;
 use gpui::{
-    div, ease_out_quint, prelude::*, px, transparent_black, Animation, AnimationExt, Context,
-    IntoElement, Window,
+    div, ease_out_quint, prelude::*, px, Animation, AnimationExt, Context, IntoElement, Window,
 };
 use std::time::Duration;
 
@@ -50,9 +48,14 @@ pub fn render_shell(
         )
         .into_any_element()
     } else {
+        let is_wide = layout.is_wide();
         let is_collapsed_rail = layout == LayoutMode::Tablet
-            || (layout == LayoutMode::Desktop && (app.sidebar_collapsed || app.now_playing_open));
+            || (layout.is_desktop_like() && (app.sidebar_collapsed || app.now_playing_open));
+        let on_settings_page =
+            app.active_view == ActiveView::Settings && app.search_query.trim().is_empty();
+        let show_wide_side_player = is_wide && !app.now_playing_open && !on_settings_page;
         let pad_x = match layout {
+            LayoutMode::Wide => 24.0,
             LayoutMode::Desktop => 28.0,
             LayoutMode::Tablet => 20.0,
             LayoutMode::Mobile => 16.0,
@@ -64,24 +67,22 @@ pub fn render_shell(
         } else {
             240.0
         };
+        let wide_panel_w = if show_wide_side_player { 324.0 } else { 0.0 };
         let frame_right_inset = if is_mobile { 0.0 } else { 10.0 };
-        let pane_width_px = (viewport_w - csd_inset - sidebar_w - frame_right_inset).max(320.0);
+        let pane_width_px =
+            (viewport_w - csd_inset - sidebar_w - wide_panel_w - frame_right_inset).max(320.0);
         let content_width_px = (pane_width_px - pad_x * 2.0).max(280.0);
+        let content_max_w = if is_wide { 1240.0 } else { 1020.0 };
 
-        let frame_chrome_bg = if app.settings.ambient_glow {
-            palette.sidebar_bg
-        } else {
-            palette.sidebar_bg.opacity(1.0)
-        };
+        let frame_chrome_bg = palette.sidebar_bg;
 
-        // Mode Desktop / Tablette : lecteur ouvert DANS le shell à côté du rail replié 68 px
-        // → [Rail fermé 68px | Lecteur ouvert | Panneau File d'attente flottant]
+        // Mode Desktop / Tablette / Grand écran : lecteur ouvert DANS le shell à côté du rail replié 68 px
+        // → [Rail fermé 68px | Lecteur ouvert (1 seul fond mono-couleur sans parasites) | File flottante]
         // Rayon concentrique exact : fenêtre 20 px − gouttière 8 px = panneau incrusté 12 px.
         if app.now_playing_open {
-            let np_stage_w = pane_width_px;
+            let np_stage_w = (viewport_w - csd_inset - sidebar_w - frame_right_inset).max(320.0);
             let np_stage_h = (viewport_h - csd_inset - 40.0 - 10.0).max(360.0);
             let inset_pane_r = Radii::CARD;
-            let pane_inner_r = (inset_pane_r - 1.0).max(0.0);
 
             div()
                 .relative()
@@ -103,35 +104,28 @@ pub fn render_shell(
                         .h_full()
                         .overflow_hidden()
                         .rounded(px(inset_pane_r))
+                        .bg(palette.now_playing_background())
                         .border_1()
                         .border_color(palette.border)
                         .flex()
                         .flex_col()
-                        .child(blurred_backdrop_layer(
-                            app.blurred_backdrop.as_ref(),
-                            &palette,
-                            palette.now_playing_veil,
-                            true,
-                            pane_inner_r,
-                        ))
                         .child(views::now_playing::render_now_playing_view(
                             app,
                             layout,
                             np_stage_w,
                             np_stage_h,
-                            pane_inner_r,
+                            inset_pane_r,
                             &palette,
                             cx,
                         )),
                 )
                 .into_any_element()
         } else {
-        // Masquer le lecteur flottant en recherche mobile (mode mini) ET sur la page Paramètres
+        // Masquer le lecteur flottant bas en mode Grand Écran (remplacé par le panneau gauche),
+        // en recherche mobile ET sur la page Paramètres
         let mobile_search_active =
             is_mobile && (app.mobile_search_open || !app.search_query.trim().is_empty());
-        let on_settings_page =
-            app.active_view == ActiveView::Settings && app.search_query.trim().is_empty();
-        let show_player_bar = !mobile_search_active && !on_settings_page;
+        let show_player_bar = !show_wide_side_player && !mobile_search_active && !on_settings_page;
 
         // Dégagement bas adapté selon les barres réellement visibles
         let bottom_scroll_clearance = if is_mobile {
@@ -143,7 +137,7 @@ pub fn render_shell(
         } else if show_player_bar {
             104.0
         } else {
-            28.0
+            22.0
         };
 
         let is_home_scrollable = app.search_query.trim().is_empty()
@@ -256,7 +250,7 @@ pub fn render_shell(
                         .flex_1()
                         .min_h_0()
                         .w_full()
-                        .max_w(px(1020.0))
+                        .max_w(px(content_max_w))
                         .mx_auto()
                         .flex()
                         .flex_col()
@@ -282,7 +276,7 @@ pub fn render_shell(
                 .child(
                     div()
                         .w_full()
-                        .max_w(px(1020.0))
+                        .max_w(px(content_max_w))
                         .mx_auto()
                         .pb(px(bottom_scroll_clearance))
                         .child(active_content)
@@ -296,14 +290,9 @@ pub fn render_shell(
                 .into_any_element()
         };
 
-        // Fond de la zone de contenu : teinté WCAG AA en laissant filtrer légèrement
-        // le flou velouté de la pochette active. Sur Bureau/Tablette, la zone de contenu
-        // s'incruste dans le cadre unifié barre haute + rail avec 4 coins circulaires nets (16 px).
-        let content_pane_bg = if app.settings.ambient_glow {
-            palette.window_bg.opacity(0.86)
-        } else {
-            palette.window_bg
-        };
+        // Fond de la zone de contenu : aplat 100 % propre (papier teinté WCAG en clair,
+        // noir OLED ou ardoise en sombre), zéro empilement de calques -> bordures nettes.
+        let content_pane_bg = palette.window_bg;
 
         div()
             .relative()
@@ -320,6 +309,17 @@ pub fn render_shell(
             .flex_row()
             .when(!is_mobile, |d| {
                 d.child(render_sidebar(app, layout, inner_r, &palette, cx))
+            })
+            // Sur très grand écran (`LayoutMode::Wide >= 1340 px`) : lecteur compact en coin gauche
+            // + file d'attente en lecture juste en dessous !
+            .when(show_wide_side_player, |d| {
+                d.child(
+                    div()
+                        .h_full()
+                        .pr(px(8.0))
+                        .flex_shrink_0()
+                        .child(render_wide_player_queue_panel(app, &palette, cx)),
+                )
             })
             .child(
                 div()
@@ -419,15 +419,10 @@ pub fn render_shell(
         }
     };
 
-    // Flou velouté véritable façon Gapless :
-    // - Sur Mobile lecteur ouvert : flou plein cadre + voile léger (barre haute transparente fusionnée).
-    // - En bibliothèque & lecteur dans le shell (si ambient_glow actif) : flou sous-jacent homogène
-    //   sous le rail et la barre haute, tandis que la zone de contenu/lecteur incrustée a sa propre couche.
-    let show_blur = (app.now_playing_open && is_mobile) || app.settings.ambient_glow;
-    let backdrop_veil = if app.now_playing_open && is_mobile {
-        palette.now_playing_veil
+    let root_bg = if app.now_playing_open && is_mobile {
+        palette.now_playing_background()
     } else {
-        transparent_black()
+        palette.window_bg.into()
     };
 
     let inner_root = div()
@@ -436,6 +431,7 @@ pub fn render_shell(
         .relative()
         .size_full()
         .rounded(px(inner_r))
+        .bg(root_bg)
         .font_family(BRAND_FONT_FAMILY)
         .flex()
         .flex_col()
@@ -455,13 +451,6 @@ pub fn render_shell(
                 cx.notify();
             }
         }))
-        .child(blurred_backdrop_layer(
-            app.blurred_backdrop.as_ref(),
-            &palette,
-            backdrop_veil,
-            show_blur,
-            inner_r,
-        ))
         .child(render_titlebar(app, layout, inner_r, &palette, cx))
         .child(content_body)
         .when_some(modal_layer, |d, modal| d.child(modal))

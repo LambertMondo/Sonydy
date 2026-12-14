@@ -2,12 +2,14 @@ use crate::app::SonydyApp;
 use crate::models::track::format_seconds;
 use crate::models::RepeatMode;
 use crate::theme::{rgba_u8, Radii, ThemePalette};
-use crate::ui::components::artwork::{ambient_chrome_layer, artwork_box};
+use crate::ui::components::artwork::artwork_box;
 use crate::ui::components::button::{icon_button, icon_svg, play_circle_button};
 use crate::ui::components::glass_panel::{format_badge, glass_elevated};
 use crate::ui::components::slider::interactive_slider;
 use crate::ui::layout::LayoutMode;
+use crate::ui::views::now_playing::build_virtualized_queue;
 use gpui::{div, prelude::*, px, relative, Context, IntoElement};
+use std::rc::Rc;
 
 pub fn render_player_bar(
     app: &SonydyApp,
@@ -59,18 +61,9 @@ pub fn render_player_bar(
                     .relative()
                     .block_mouse_except_scroll()
                     .rounded(px(16.0))
-                    .overflow_hidden()
+                    .bg(palette.floating_player_background(app.settings.ambient_glow))
                     .flex()
                     .flex_col()
-                    .when_some(
-                        ambient_chrome_layer(
-                            app.blurred_backdrop.as_ref(),
-                            15.0,
-                            app.settings.ambient_glow,
-                            palette,
-                        ),
-                        |d, bg| d.child(bg),
-                    )
                     .child(
                         div()
                             .relative()
@@ -281,18 +274,10 @@ pub fn render_player_bar(
                 .max_w(px(1020.0))
                 .px(px(card_px))
                 .py(px(10.0))
+                .bg(palette.floating_player_background(app.settings.ambient_glow))
                 .flex()
                 .items_center()
                 .gap(px(col_gap))
-                .when_some(
-                    ambient_chrome_layer(
-                        app.blurred_backdrop.as_ref(),
-                        Radii::PANEL - 1.0,
-                        app.settings.ambient_glow,
-                        palette,
-                    ),
-                    |d, bg| d.child(bg),
-                )
                 // Gauche : Pochette cliquable (chevron ↑ au survol) + Titre / Artiste pleine largeur
                 .child(
                     div()
@@ -588,4 +573,331 @@ pub fn render_player_bar(
                 ),
         )
         .into_any_element()
+}
+
+/// Panneau latéral grand écran (`LayoutMode::Wide`, `>= 1340 px`) placé dans le coin gauche
+/// de l'espace de travail :
+/// - En haut : carte lecteur compacte épurée (vignette + titre + album/artiste + barre de
+///   progression + contrôles transport — et c'est tout).
+/// - En dessous : file d'attente active en lecture, virtualisée et scrollable.
+pub fn render_wide_player_queue_panel(
+    app: &SonydyApp,
+    palette: &ThemePalette,
+    cx: &mut Context<SonydyApp>,
+) -> impl IntoElement {
+    let current = app.current_track().cloned();
+    let title = current
+        .as_ref()
+        .map(|t| t.title.clone())
+        .unwrap_or_else(|| "Prêt à écouter".to_string());
+    let subtitle = current
+        .as_ref()
+        .map(|t| t.display_subtitle(true, " · "))
+        .unwrap_or_else(|| "Choisissez un morceau".to_string());
+
+    let duration = app
+        .playback
+        .duration_secs
+        .max(current.as_ref().map(|t| t.duration_secs).unwrap_or(0.0));
+    let position = app.playback.position_secs.min(duration.max(0.0));
+    let progress = if duration > 0.05 {
+        (position / duration) as f32
+    } else {
+        0.0
+    };
+
+    let repeat_icon = match app.settings.repeat {
+        RepeatMode::One => "icons/repeat-one.svg",
+        _ => "icons/repeat.svg",
+    };
+    let repeat_color = if app.settings.repeat == RepeatMode::Off {
+        palette.text_secondary
+    } else {
+        palette.accent
+    };
+    let shuffle_color = if app.settings.shuffle {
+        palette.accent
+    } else {
+        palette.text_secondary
+    };
+
+    let seek_handle = cx.entity().clone();
+    let active_queue: Rc<Vec<i64>> = if app.queue.is_empty() {
+        Rc::new(app.all_track_ids.clone())
+    } else {
+        Rc::new(app.queue.clone())
+    };
+    let queue_len = active_queue.len();
+
+    div()
+        .w(px(316.0))
+        .h_full()
+        .flex_shrink_0()
+        .rounded(px(Radii::CARD))
+        .border_1()
+        .border_color(palette.border)
+        .bg(palette.surface)
+        .overflow_hidden()
+        .flex()
+        .flex_col()
+        // Haut : Lecteur compact (vignette + titre + album + progression + contrôles)
+        .child(
+            div()
+                .w_full()
+                .flex_shrink_0()
+                .p(px(14.0))
+                .bg(palette.floating_player_background(app.settings.ambient_glow))
+                .border_b_1()
+                .border_color(palette.border)
+                .flex()
+                .flex_col()
+                .gap(px(12.0))
+                // Vignette cliquable + Titre + Album/Artiste
+                .child(
+                    div()
+                        .id("wide-player-open-np")
+                        .group("wide-cover")
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .gap(px(11.0))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.open_now_playing(window, cx);
+                            cx.notify();
+                        }))
+                        .child(
+                            div()
+                                .relative()
+                                .flex_shrink_0()
+                                .child(artwork_box(
+                                    current.as_ref().and_then(|t| t.artwork_path.as_ref()),
+                                    &title,
+                                    54.0,
+                                    Radii::CONTROL,
+                                    palette,
+                                ))
+                                .child(
+                                    div()
+                                        .absolute()
+                                        .inset_0()
+                                        .rounded(px(Radii::CONTROL))
+                                        .bg(rgba_u8(16, 14, 18, 0.50))
+                                        .opacity(0.0)
+                                        .group_hover("wide-cover", |s| s.opacity(1.0))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .child(icon_svg(
+                                            "icons/chevron-up.svg",
+                                            17.0,
+                                            rgba_u8(255, 252, 247, 1.0),
+                                        )),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.5))
+                                .child(
+                                    div()
+                                        .text_size(px(14.2))
+                                        .font_weight(gpui::FontWeight::BOLD)
+                                        .text_color(palette.text_primary)
+                                        .truncate()
+                                        .child(title),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.0))
+                                        .text_color(palette.text_secondary)
+                                        .truncate()
+                                        .child(subtitle),
+                                ),
+                        ),
+                )
+                // Barre de progression interactive + temps
+                .child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.0))
+                        .child(interactive_slider(
+                            "wide-seek-slider",
+                            progress,
+                            palette,
+                            move |r, _, cx| {
+                                seek_handle.update(cx, |this, cx| {
+                                    if duration > 0.05 {
+                                        this.seek_to(r as f64 * duration);
+                                        cx.notify();
+                                    }
+                                });
+                            },
+                        ))
+                        .child(
+                            div()
+                                .w_full()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .text_size(px(11.0))
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .text_color(palette.text_muted)
+                                .child(format_seconds(position))
+                                .child(format_seconds(duration)),
+                        ),
+                )
+                // Contrôles transport centrés (et c'est tout)
+                .child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(8.0))
+                        .child(
+                            icon_button(
+                                "wide-shuffle",
+                                "icons/shuffle.svg",
+                                15.0,
+                                30.0,
+                                shuffle_color,
+                                palette,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.toggle_shuffle();
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            icon_button(
+                                "wide-prev",
+                                "icons/prev.svg",
+                                17.0,
+                                34.0,
+                                palette.text_primary,
+                                palette,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.prev_track();
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            play_circle_button(
+                                "wide-play-toggle",
+                                app.playback.is_playing,
+                                42.0,
+                                palette,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.toggle_play();
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            icon_button(
+                                "wide-next",
+                                "icons/next.svg",
+                                17.0,
+                                34.0,
+                                palette.text_primary,
+                                palette,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.next_track();
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            icon_button(
+                                "wide-repeat",
+                                repeat_icon,
+                                15.0,
+                                30.0,
+                                repeat_color,
+                                palette,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.cycle_repeat();
+                                cx.notify();
+                            })),
+                        ),
+                ),
+        )
+        // Bas : File d'attente en cours de lecture
+        .child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .px(px(10.0))
+                .pt(px(12.0))
+                .pb(px(10.0))
+                .flex()
+                .flex_col()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .w_full()
+                        .px(px(4.0))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(6.0))
+                        .child(
+                            div()
+                                .text_size(px(13.2))
+                                .font_weight(gpui::FontWeight::BOLD)
+                                .text_color(palette.text_primary)
+                                .child("File d'attente"),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(4.0))
+                                .child(
+                                    div()
+                                        .text_size(px(11.4))
+                                        .text_color(palette.text_muted)
+                                        .child(format!("{queue_len} titres")),
+                                )
+                                .child(
+                                    icon_button(
+                                        "wide-queue-recenter",
+                                        "icons/recenter.svg",
+                                        13.5,
+                                        26.0,
+                                        palette.text_secondary,
+                                        palette,
+                                    )
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.scroll_wide_queue_to_current();
+                                        cx.notify();
+                                    })),
+                                ),
+                        ),
+                )
+                .child(build_virtualized_queue(
+                    "wide-side-queue-list",
+                    active_queue,
+                    &app.wide_queue_scroll_handle,
+                    Rc::clone(&app.wide_queue_visible_range),
+                    palette,
+                    cx,
+                )),
+        )
 }

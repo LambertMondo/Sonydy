@@ -8,7 +8,9 @@ use gpui::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LayoutMode {
-    /// Fenêtre bureau large (>= 880 px)
+    /// Très grand écran (>= 1340 px) : lecteur en coin gauche + file d'attente dessous
+    Wide,
+    /// Fenêtre bureau classique (880..1340 px)
     Desktop,
     /// Fenêtre intermédiaire / tablette (600..880 px)
     Tablet,
@@ -23,9 +25,21 @@ impl LayoutMode {
             LayoutMode::Mobile
         } else if w < 880.0 {
             LayoutMode::Tablet
-        } else {
+        } else if w < 1340.0 {
             LayoutMode::Desktop
+        } else {
+            LayoutMode::Wide
         }
+    }
+
+    #[inline]
+    pub fn is_desktop_like(self) -> bool {
+        matches!(self, Self::Desktop | Self::Wide)
+    }
+
+    #[inline]
+    pub fn is_wide(self) -> bool {
+        self == Self::Wide
     }
 }
 
@@ -373,7 +387,7 @@ pub fn render_titlebar(
                                 s.group_hover("tb-mini", move |st| st.text_color(text_primary))
                             }),
                         )
-                        .when(layout == LayoutMode::Desktop, |d| {
+                        .when(layout.is_desktop_like(), |d| {
                             d.child(
                                 div()
                                     .text_size(px(11.5))

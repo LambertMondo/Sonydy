@@ -629,7 +629,7 @@ fn render_quick_resume_strip(
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
-    let limit = if layout == LayoutMode::Desktop { 4 } else { 2 };
+    let limit = if layout.is_desktop_like() { 4 } else { 2 };
     let recent = app.recent_tracks(limit);
     let current_track_id = app.current_track_id;
     let is_playing = app.playback.is_playing;
@@ -1180,7 +1180,8 @@ pub fn render_search_view(
     };
 
     let albums_section = if show_albums {
-        let avail_w = content_width_px.min(1020.0).max(280.0);
+        let max_w = if layout.is_wide() { 1240.0 } else { 1020.0 };
+        let avail_w = content_width_px.min(max_w).max(280.0);
         let gap = if is_mobile { 12.0 } else { 16.0 };
         let min_card_w = if is_mobile { 148.0 } else { 168.0 };
         let cols = (((avail_w + gap) / (min_card_w + gap)).floor() as usize).clamp(2, 5);
