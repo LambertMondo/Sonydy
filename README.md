@@ -12,14 +12,15 @@ Lecteur de musique natif haute fluidité écrit en **Rust** avec **GPUI**, pens�
 - **Vues essentielles & épurées** :
   - **Plus écoutés** : mise en avant du titre #1 et classement persistant des morceaux les plus joués.
   - **Albums** — Le vinyle sort de sa pochette au survol. Un clic sur la pochette ouvre le détail de l’album.
-  - **Lecteur adaptatif** — Dès 1 340 px, la piste en cours et la file restent à gauche de la bibliothèque. En dessous, les commandes flottent au-dessus de la liste. Le compteur disparaît sur petit écran et peut être masqué dans Paramètres → Apparence → Nombre de lectures.
+  - **Lecteur adaptatif** — Dès 981 px, la piste en cours et la file restent à gauche de la bibliothèque. En dessous, les commandes flottent au-dessus de la liste. Le compteur disparaît sur petit écran et peut être masqué dans Paramètres → Apparence → Nombre de lectures.
   - **File d’attente** — Faites glisser une ligne vers la gauche ou cliquez sur la croix au survol pour retirer un morceau de la file. La piste active reste en place. La bibliothèque et les playlists sont conservées.
   - **Paroles locales** — Placez `Titre.lrc` ou `Titre.txt` en UTF-8 à côté de `Titre.mp3`, puis ouvrez le lecteur agrandi et sélectionnez **Paroles**. Les lignes horodatées au format `[01:23.45]` suivent la lecture. Cliquez sur une ligne pour rejoindre ce passage. Les fichiers sont limités à 128 Kio et 2 000 lignes affichées.
   - **Favoris** : accès immédiat à vos morceaux aimés.
   - **Playlists** : création, suppression, ajout/retrait de titres et mosaïques 2×2 de pochettes arrondies.
   - **Vue immersive (*En cours de lecture*)** : vue exclusive (aucune fuite de clic ni d'arrière-plan visible), grande pochette aux coins arrondis, fond 100 % opaque flouté par flou gaussien sur la pochette active et file d'attente.
   - **Paramètres** : personnalisation en direct (thèmes, accent, opacité des cartes, flou gaussien d'album, sortie audio, dossiers surveillés).
-- **3 thèmes glassy natifs opaques** : *Glassy Blanc Crème*, *Noir Profond*, *Darcula Crémeux*.
+- **Osmose** — Dès 981 px, les trois pastilles en haut de la fenêtre permettent de choisir Graphite, Argent ou Minuit. Les six thèmes restent accessibles dans Paramètres → Apparence, y compris Blanc Crème, Noir Profond et Darcula Crémeux. Sélectionnez « Natif du thème » pour retrouver les accents de la maquette.
+- **Halo et forme d’onde** — Pendant la lecture, la lumière autour de la pochette réagit aux basses. Dans la colonne de gauche et le lecteur agrandi, cliquez ou glissez sur la forme d’onde pour vous déplacer dans le morceau. Sonydy utilise le curseur classique si FFmpeg est indisponible, pendant l’analyse ou pour les pistes de plus de 20 minutes.
 - **Intégration bureau Linux** : logo officiel Sonydy associé au processus Wayland/GNOME (`io.github.LambertMondo.Sonydy`), raccourci `.desktop`, contrôle par touches multimédia via MPRIS D-Bus et surveillance automatique des dossiers musicaux.
 
 ## Installation rapide & lancement depuis le terminal
@@ -59,7 +60,7 @@ sonydy
 ├── install.sh         # Script d'installation rapide (`sonydy` + logo + .desktop)
 └── src/
     ├── models/        # Entités pures (Track, Album, Playlist, Settings)
-    ├── theme/         # 3 thèmes glassy natifs & tokens
+    ├── theme/         # 6 thèmes natifs & tokens
     ├── storage/       # Base SQLite (pistes, stats, favoris, playlists) & config JSON
     ├── audio/         # Décodeur universel, rééchantillonneur & sortie CPAL
     ├── library/       # Scanner récursif, cache pochettes + flou gaussien & surveillance dossiers
