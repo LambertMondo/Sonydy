@@ -9,6 +9,8 @@ use gpui::{
 use std::time::Duration;
 
 /// Barre de recherche interactive réutilisable (rail bureau & barre flottante mobile).
+pub const SIDEBAR_WIDTH: f32 = 192.0;
+
 pub fn render_search_field(
     app: &SonydyApp,
     palette: &ThemePalette,
@@ -97,20 +99,7 @@ pub fn render_search_field(
                 })),
             )
         })
-        .when(app.search_query.is_empty() && !pill_style, |d| {
-            d.child(
-                div()
-                    .px(px(5.0))
-                    .py(px(1.5))
-                    .rounded(px(Radii::CONTROL))
-                    .bg(palette.surface)
-                    .border_1()
-                    .border_color(palette.border)
-                    .text_size(px(10.0))
-                    .text_color(palette.text_muted)
-                    .child("Ctrl+K"),
-            )
-        })
+
 }
 
 /// Rail de navigation latéral repliable manuellement (« The Clean Aperture ») :
@@ -188,16 +177,12 @@ pub fn render_sidebar(
                     .text_color(text_col)
                     .child(label),
             );
-            if let Some(n) = count {
+            if active && let Some(n) = count {
                 btn = btn.child(
                     div()
                         .text_size(px(11.8))
-                        .font_weight(if active {
-                            gpui::FontWeight::SEMIBOLD
-                        } else {
-                            gpui::FontWeight::NORMAL
-                        })
-                        .text_color(if active { fam_fg } else { palette.text_muted })
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(fam_fg)
                         .child(format!("{n}")),
                 );
             }
@@ -265,11 +250,11 @@ pub fn render_sidebar(
         && app.search_query.is_empty()
         && app.active_view == ActiveView::Settings;
     let can_toggle_rail = layout.is_desktop_like();
-    let target_w = if is_rail { 68.0 } else { 240.0 };
+    let target_w = if is_rail { 68.0 } else { SIDEBAR_WIDTH };
     let from_w = if app.sidebar_anim_epoch == 0 || layout == LayoutMode::Tablet {
         target_w
     } else if is_rail {
-        240.0
+        SIDEBAR_WIDTH
     } else {
         68.0
     };

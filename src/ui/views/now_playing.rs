@@ -6,6 +6,7 @@ use crate::ui::components::artwork::{artwork_box, artwork_box_pulsing};
 use crate::ui::components::button::{eq_bars, glass_button, icon_button, icon_svg, play_circle_button};
 use crate::ui::components::glass_panel::format_badge;
 use crate::ui::components::slider::interactive_slider;
+use crate::ui::components::track_row::ellipsized_track_title;
 use crate::ui::layout::window_frame::effective_window_rounding;
 use crate::ui::layout::LayoutMode;
 use gpui::{
@@ -147,12 +148,12 @@ pub fn render_now_playing_view(
     };
     // Taille fixe dédiée au plus petit format (fenêtre compacte minimale) pour garantir un cadrage
     // équilibré sans jamais toucher Bibliothèque ni la barre basse [+ / File / ♥]
-    let avail_h = (stage_h - overhead_v).max(120.0);
+    let avail_h = (stage_h - overhead_v).max(96.0);
     let avail_w = (left_stage_w - if is_mobile { 36.0 } else { 80.0 }).max(120.0);
     let art_size = if !is_desktop && stage_h <= 585.0 && stage_w <= 420.0 {
         228.0f32.min(avail_h).min(avail_w).floor()
     } else {
-        avail_h.min(avail_w).clamp(120.0, max_art).floor()
+        avail_h.min(avail_w).clamp(96.0, max_art).floor()
     };
     let art_radius = if art_size < 160.0 { 16.0 } else { 22.0 };
     let art_use_large = art_size > 190.0;
@@ -241,7 +242,7 @@ pub fn render_now_playing_view(
                 .flex()
                 .flex_col()
                 .gap(px(if tight_v { 8.0 } else { 12.0 }))
-                // Barre d'action haute : centrée sur Mini/Tablette, sur Bureau : Bibliothèque · Contexte · File (Focus)
+                // Barre d'action haute : retour à la bibliothèque et accès à la file
                 .child(
                     div()
                         .w_full()
@@ -266,28 +267,6 @@ pub fn render_now_playing_view(
                         )
                         .when(is_desktop, |d| {
                             d.child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex()
-                                    .justify_center()
-                                    .child(
-                                        div()
-                                            .max_w(px(300.0))
-                                            .px(px(12.0))
-                                            .py(px(5.0))
-                                            .rounded(px(Radii::PILL))
-                                            .bg(palette.surface_elevated)
-                                            .border_1()
-                                            .border_color(palette.border)
-                                            .text_size(px(11.8))
-                                            .font_weight(gpui::FontWeight::MEDIUM)
-                                            .text_color(palette.text_secondary)
-                                            .truncate()
-                                            .child(context_label),
-                                    ),
-                            )
-                            .child(
                                 div()
                                     .id("np-toggle-queue-panel")
                                     .h(px(36.0))
@@ -847,10 +826,25 @@ pub fn render_now_playing_view(
                                     .gap(px(8.0))
                                     .child(
                                         div()
-                                            .text_size(px(16.0))
-                                            .font_weight(gpui::FontWeight::BOLD)
-                                            .text_color(palette.text_primary)
-                                            .child("File d'attente"),
+                                            .flex_1()
+                                            .min_w_0()
+                                            .flex()
+                                            .flex_col()
+                                            .child(
+                                                div()
+                                                    .text_size(px(16.0))
+                                                    .font_weight(gpui::FontWeight::BOLD)
+                                                    .text_color(palette.text_primary)
+                                                    .child("File d'attente"),
+                                            )
+                                            .child(
+                                                div()
+                                                    .w_full()
+                                                    .truncate()
+                                                    .text_size(px(11.8))
+                                                    .text_color(palette.text_secondary)
+                                                    .child(context_label),
+                                            ),
                                     )
                                     .child(
                                         div()
@@ -1335,8 +1329,11 @@ pub fn build_virtualized_queue(
                                                             } else {
                                                                 palette_copy.text_primary
                                                             })
-                                                            .truncate()
-                                                            .child(t.title),
+                                                            .child(ellipsized_track_title(
+                                                                &t.title,
+                                                                13.0,
+                                                                &palette_copy,
+                                                            )),
                                                     )
                                                     .child(
                                                         div()

@@ -6,8 +6,8 @@ use crate::ui::components::button::{eq_bars, icon_button, icon_svg};
 use crate::ui::components::glass_panel::{format_badge, glass_card};
 use crate::ui::layout::LayoutMode;
 use gpui::{
-    div, ease_out_quint, prelude::*, px, uniform_list, Animation, AnimationExt, Context, ElementId,
-    IntoElement,
+    canvas, div, ease_out_quint, prelude::*, px, uniform_list, Animation, AnimationExt, Context,
+    ElementId, IntoElement, Render, SharedString, Window,
 };
 use std::rc::Rc;
 use std::time::Duration;
@@ -19,15 +19,67 @@ pub struct TrackRowOptions {
     pub context_queue: Rc<Vec<i64>>,
 }
 
+struct TrackTitleTooltip(SharedString, ThemePalette);
+
+impl Render for TrackTitleTooltip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .max_w(px(360.0))
+            .px(px(10.0))
+            .py(px(6.0))
+            .rounded(px(Radii::CONTROL))
+            .border_1()
+            .border_color(self.1.border)
+            .bg(gpui::Hsla { a: 1.0, ..self.1.surface_elevated })
+            .text_size(px(12.0))
+            .text_color(self.1.text_primary)
+            .child(self.0.clone())
+    }
+}
+
+pub fn ellipsized_track_title(
+    title: &str,
+    font_size: f32,
+    palette: &ThemePalette,
+) -> impl IntoElement {
+    let title: SharedString = title.replace(['\n', '\r'], " ").into();
+    let full_title = title.clone();
+    let palette = *palette;
+    let font_size = px(font_size);
+    let line_height = font_size * 1.4;
+    div()
+        .id("track-title")
+        .w_full()
+        .h(line_height)
+        .overflow_hidden()
+        .tooltip(move |_, cx| cx.new(|_| TrackTitleTooltip(full_title.clone(), palette)).into())
+        .child(
+            canvas(
+                // Use the final cell width so flex measurement cannot clip the ellipsis.
+                move |bounds, window, cx| {
+                    let style = window.text_style();
+                    let mut runs = vec![style.to_run(title.len())];
+                    let text = cx.text_system().line_wrapper(style.font(), font_size)
+                        .truncate_line(title, bounds.size.width, "…", &mut runs);
+                    window.text_system().shape_line(text, font_size, &runs, None)
+                },
+                move |bounds, line, window, cx| {
+                    let _ = line.paint(bounds.origin, line_height, window, cx);
+                },
+            )
+            .size_full(),
+        )
+}
+
 /// Géométrie partagée des colonnes du tableau (`[# | Miniature+Nom | Artiste | Lecture | Durée]`)
 /// afin d'assurer un alignement vertical exact au pixel entre l'en-tête et chaque ligne.
 fn table_col_widths(layout: LayoutMode) -> (f32, f32, f32, f32, f32, f32) {
     // (row_px, col_gap, num_w, artist_w, plays_w, dur_w)
     match layout {
-        LayoutMode::Wide => (10.0, 12.0, 28.0, 180.0, 124.0, 54.0),
-        LayoutMode::Desktop => (10.0, 12.0, 28.0, 196.0, 124.0, 54.0),
-        LayoutMode::Tablet => (10.0, 10.0, 26.0, 132.0, 118.0, 52.0),
-        LayoutMode::Mobile => (6.0, 6.0, 20.0, 0.0, 82.0, 42.0),
+        LayoutMode::Wide => (10.0, 12.0, 28.0, 172.0, 46.0, 54.0),
+        LayoutMode::Desktop => (10.0, 12.0, 28.0, 166.0, 46.0, 54.0),
+        LayoutMode::Tablet => (10.0, 10.0, 26.0, 122.0, 46.0, 52.0),
+        LayoutMode::Mobile => (6.0, 6.0, 20.0, 0.0, 24.0, 42.0),
     }
 }
 
@@ -160,7 +212,9 @@ pub fn render_track_table_header(
                 })
                 .child(plays_label),
         )
-        // Col 5 : Durée (triable asc / desc)
+        // Espace des actions aligné avec les lignes.
+        .child(div().w(px(if is_mobile { 54.0 } else { 60.0 })).flex_shrink_0())
+        // Col 6 : Durée (triable asc / desc)
         .child(
             div()
                 .id("tbl-col-dur")
@@ -314,46 +368,40 @@ pub fn render_single_track_row(
         fav_color,
         palette,
     )
-    // Cœur favori rouge toujours 100 % net ; cœur vide atténué au repos sur bureau pour respirer
-    .when(!track.is_favorite && !is_mobile, |d| {
-        d.opacity(0.42).group_hover("track-row", |s| s.opacity(1.0))
-    })
     .on_click(cx.listener(move |this, _, _, cx| {
         cx.stop_propagation();
         this.toggle_favorite(track_id);
         cx.notify();
     }));
 
-    let mut lecture_cell = div()
+    let plays_cell = div()
         .w(px(plays_w))
         .flex_shrink_0()
         .flex()
         .items_center()
         .justify_end()
+        .gap(px(3.5))
+        .pr(px(if is_mobile { 0.0 } else { 4.0 }))
+        .text_size(px(if is_mobile { 11.2 } else { 11.8 }))
+        .text_color(if track.play_count > 0 {
+            palette.text_secondary
+        } else {
+            palette.text_muted
+        })
+        .when(!is_mobile && track.play_count > 0, |d| {
+            d.child(icon_svg("icons/headphones.svg", 11.5, palette.text_muted))
+        })
+        .child(play_count_text);
+
+    let mut actions = div()
+        .flex_shrink_0()
+        .flex()
+        .items_center()
         .gap(px(if is_mobile { 2.0 } else { 4.0 }))
-        .child(
-            div()
-                .w(px(if is_mobile { 24.0 } else { 46.0 }))
-                .flex_shrink_0()
-                .flex()
-                .items_center()
-                .justify_end()
-                .gap(px(3.5))
-                .text_size(px(if is_mobile { 11.2 } else { 11.8 }))
-                .text_color(if track.play_count > 0 {
-                    palette.text_secondary
-                } else {
-                    palette.text_muted
-                })
-                .when(!is_mobile && track.play_count > 0, |d| {
-                    d.child(icon_svg("icons/headphones.svg", 11.5, palette.text_muted))
-                })
-                .child(play_count_text),
-        )
         .child(fav_btn);
 
     if let Some(pl_id) = opts.playlist_id {
-        lecture_cell = lecture_cell.child(
+        actions = actions.child(
             icon_button(
                 ("track-rem-pl", track_id as usize + idx * 100_049),
                 "icons/trash.svg",
@@ -372,7 +420,7 @@ pub fn render_single_track_row(
             })),
         );
     } else {
-        lecture_cell = lecture_cell.child(
+        actions = actions.child(
             icon_button(
                 ("track-add-pl", track_id as usize + idx * 100_057),
                 "icons/plus.svg",
@@ -381,9 +429,20 @@ pub fn render_single_track_row(
                 palette.text_muted,
                 palette,
             )
+            .focusable()
+            .tab_stop(true)
             .when(!is_mobile, |d| {
-                d.opacity(0.42).group_hover("track-row", |s| s.opacity(1.0))
+                d.opacity(0.0)
+                    .group_hover("track-row", |s| s.opacity(1.0))
+                    .focus(|s| s.opacity(1.0))
             })
+            .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, _, cx| {
+                if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                    cx.stop_propagation();
+                    this.open_add_to_playlist_modal(track_id);
+                    cx.notify();
+                }
+            }))
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 this.open_add_to_playlist_modal(track_id);
@@ -470,8 +529,13 @@ pub fn render_single_track_row(
                                                 } else {
                                                     palette.text_primary
                                                 })
-                                                .truncate()
-                                                .child(track.title.clone()),
+                                                .child(
+                                                    ellipsized_track_title(
+                                                        &track.title,
+                                                        13.5 * scale,
+                                                        palette,
+                                                    ),
+                                                ),
                                         )
                                         .when(show_formats, |d| {
                                             d.child(format_badge(track.format.clone(), palette))
@@ -501,9 +565,9 @@ pub fn render_single_track_row(
                     )
                 }),
         )
-        // Col 4 : Lecture (écoutes + ♥ + +)
-        .child(lecture_cell)
-        // Col 5 : Durée
+        .child(plays_cell)
+        .child(actions)
+        // Durée
         .child(
             div()
                 .w(px(dur_w))

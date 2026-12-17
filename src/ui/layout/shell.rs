@@ -1,11 +1,11 @@
 use crate::app::{ActiveInput, ActiveView, SonydyApp};
 use crate::assets::BRAND_FONT_FAMILY;
-use crate::theme::Radii;
+use crate::theme::{rgba_u8, Radii, ThemePalette};
 use crate::ui::components::glass_panel::glass_elevated;
 use crate::ui::components::modal::render_modals;
-use crate::ui::layout::player_bar::{render_player_bar, render_wide_player_queue_panel};
+use crate::ui::layout::player_bar::{render_library_queue, render_player_bar};
 use crate::ui::layout::sidebar::{
-    render_mobile_bottom_nav, render_search_field, render_sidebar,
+    render_mobile_bottom_nav, render_search_field, render_sidebar, SIDEBAR_WIDTH,
 };
 use crate::ui::layout::window_frame::{
     effective_window_rounding, inner_window_rounding, render_titlebar, wrap_in_window_frame,
@@ -23,7 +23,12 @@ pub fn render_shell(
     window: &mut Window,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
-    let palette = app.palette();
+    let player_palette = app.palette();
+    let palette = if app.now_playing_open {
+        player_palette
+    } else {
+        ThemePalette::resolve(&app.settings, None)
+    };
     let vp = window.viewport_size();
     let viewport_w = f32::from(vp.width);
     let viewport_h = f32::from(vp.height);
@@ -53,7 +58,6 @@ pub fn render_shell(
             || (layout.is_desktop_like() && (app.sidebar_collapsed || app.now_playing_open));
         let on_settings_page =
             app.active_view == ActiveView::Settings && app.search_query.trim().is_empty();
-        let show_wide_side_player = is_wide && !app.now_playing_open && !on_settings_page;
         let pad_x = match layout {
             LayoutMode::Wide => 24.0,
             LayoutMode::Desktop => 28.0,
@@ -65,13 +69,16 @@ pub fn render_shell(
         } else if is_collapsed_rail {
             68.0
         } else {
-            240.0
+            SIDEBAR_WIDTH
         };
-        let wide_panel_w = if show_wide_side_player { 324.0 } else { 0.0 };
         let frame_right_inset = if is_mobile { 0.0 } else { 10.0 };
-        let pane_width_px =
-            (viewport_w - csd_inset - sidebar_w - wide_panel_w - frame_right_inset).max(320.0);
-        let content_width_px = (pane_width_px - pad_x * 2.0).max(280.0);
+        let pane_width_px = (viewport_w - csd_inset - sidebar_w - frame_right_inset).max(320.0);
+        let queue_open = app.library_queue_open && !on_settings_page;
+        let side_queue = queue_open && pane_width_px >= 1080.0;
+        let queue_width = 308.0;
+        let content_width_px =
+            (pane_width_px - pad_x * 2.0 - if side_queue { queue_width } else { 0.0 })
+                .max(280.0);
         let content_max_w = if is_wide { 1240.0 } else { 1020.0 };
 
         let frame_chrome_bg = palette.sidebar_bg;
@@ -121,24 +128,10 @@ pub fn render_shell(
                 )
                 .into_any_element()
         } else {
-        // Masquer le lecteur flottant bas en mode Grand Écran (remplacé par le panneau gauche),
-        // en recherche mobile ET sur la page Paramètres
         let mobile_search_active =
             is_mobile && (app.mobile_search_open || !app.search_query.trim().is_empty());
-        let show_player_bar = !show_wide_side_player && !mobile_search_active && !on_settings_page;
-
-        // Dégagement bas adapté selon les barres réellement visibles
-        let bottom_scroll_clearance = if is_mobile {
-            if show_player_bar {
-                164.0
-            } else {
-                88.0
-            }
-        } else if show_player_bar {
-            104.0
-        } else {
-            22.0
-        };
+        let show_player_bar = !mobile_search_active && !on_settings_page;
+        let bottom_scroll_clearance = 14.0;
 
         let is_home_scrollable = app.search_query.trim().is_empty()
             && matches!(app.active_view, ActiveView::Home | ActiveView::MostPlayed)
@@ -183,6 +176,7 @@ pub fn render_shell(
                     app,
                     layout,
                     base_pt,
+                    content_width_px,
                     bottom_scroll_clearance,
                     &palette,
                     cx,
@@ -310,17 +304,6 @@ pub fn render_shell(
             .when(!is_mobile, |d| {
                 d.child(render_sidebar(app, layout, inner_r, &palette, cx))
             })
-            // Sur très grand écran (`LayoutMode::Wide >= 1340 px`) : lecteur compact en coin gauche
-            // + file d'attente en lecture juste en dessous !
-            .when(show_wide_side_player, |d| {
-                d.child(
-                    div()
-                        .h_full()
-                        .pr(px(8.0))
-                        .flex_shrink_0()
-                        .child(render_wide_player_queue_panel(app, &palette, cx)),
-                )
-            })
             .child(
                 div()
                     .flex_1()
@@ -363,57 +346,79 @@ pub fn render_shell(
                             )
                         },
                     )
-                    // Scène étendue (`extendBody`) : la page défile en plein cadre jusque derrière
-                    // le dock lecteur et la barre basse mobile, dont les conteneurs restent 100 % transparents.
                     .child(
                         div()
                             .relative()
                             .flex_1()
                             .min_h_0()
                             .w_full()
-                            .child(body_slot)
-                            .when(show_player_bar || is_mobile, |d| {
+                            .overflow_hidden()
+                            .flex()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .min_h_0()
+                                    .overflow_hidden()
+                                    .child(body_slot),
+                            )
+                            .when(side_queue, |d| {
                                 d.child(
                                     div()
+                                        .w(px(queue_width))
+                                        .h_full()
+                                        .flex_shrink_0()
+                                        .p(px(8.0))
+                                        .child(render_library_queue(app, &palette, cx)),
+                                )
+                            })
+                            .when(queue_open && !side_queue, |d| {
+                                d.child(
+                                    div()
+                                        .id("library-queue-backdrop")
                                         .absolute()
-                                        .bottom_0()
-                                        .left_0()
-                                        .right_0()
+                                        .inset_0()
+                                        .occlude()
+                                        .bg(rgba_u8(0, 0, 0, 0.36))
                                         .flex()
                                         .flex_col()
-                                        .when(show_player_bar, |overlay| {
-                                            overlay.child(
-                                                div()
-                                                    .w_full()
-                                                    .child(render_player_bar(
-                                                        app,
-                                                        layout,
-                                                        pane_width_px,
-                                                        &palette,
-                                                        cx,
-                                                    ))
-                                                    .with_animation(
-                                                        (
-                                                            "dock-enter",
-                                                            usize::from(is_mobile),
-                                                        ),
-                                                        Animation::new(Duration::from_millis(200))
-                                                            .with_easing(ease_out_quint()),
-                                                        |el, t| {
-                                                            el.opacity(0.2 + 0.8 * t)
-                                                                .mb(px((1.0 - t) * -10.0))
-                                                        },
-                                                    ),
-                                            )
-                                        })
-                                        .when(is_mobile, |overlay| {
-                                            overlay.child(render_mobile_bottom_nav(
-                                                app, &palette, cx,
-                                            ))
-                                        }),
+                                        .justify_end()
+                                        .items_center()
+                                        .p(px(8.0))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.library_queue_open = false;
+                                            cx.notify();
+                                        }))
+                                        .child(
+                                            div()
+                                                .w_full()
+                                                .max_w(px(440.0))
+                                                .h(gpui::relative(0.86))
+                                                .child(render_library_queue(app, &palette, cx)),
+                                        ),
                                 )
                             }),
-                    ),
+                    )
+                    .when(show_player_bar, |d| {
+                        d.child(
+                            div()
+                                .w_full()
+                                .flex_shrink_0()
+                                .border_t_1()
+                                .border_color(palette.border)
+                                .child(render_player_bar(
+                                    app,
+                                    layout,
+                                    pane_width_px,
+                                    &player_palette,
+                                    cx,
+                                )),
+                        )
+                    })
+                    .when(is_mobile, |d| {
+                        d.child(render_mobile_bottom_nav(app, &palette, cx))
+                    }),
             )
             .into_any_element()
         }

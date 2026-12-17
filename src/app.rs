@@ -872,8 +872,9 @@ pub struct SonydyApp {
     /// Tranche réellement visible `(start, end)` dans la file virtualisée (mise à jour au rendu)
     pub queue_visible_range: Rc<Cell<(usize, usize)>>,
     /// Poignée dédiée à la file d'attente latérale en mode grand écran (`LayoutMode::Wide`)
-    pub wide_queue_scroll_handle: UniformListScrollHandle,
-    pub wide_queue_visible_range: Rc<Cell<(usize, usize)>>,
+    pub library_queue_open: bool,
+    pub library_queue_scroll_handle: UniformListScrollHandle,
+    pub library_queue_visible_range: Rc<Cell<(usize, usize)>>,
     /// Liste virtualisée à hauteur variable de l'Accueil (en-tête scrollable + pistes)
     pub home_list_state: ListState,
     /// Signature `(nb_items, onglet, tri, layout)` pour ne réinitialiser `home_list_state` qu'au besoin
@@ -974,8 +975,9 @@ impl SonydyApp {
             mobile_search_open: false,
             queue_scroll_handle: UniformListScrollHandle::new(),
             queue_visible_range: Rc::new(Cell::new((0, 0))),
-            wide_queue_scroll_handle: UniformListScrollHandle::new(),
-            wide_queue_visible_range: Rc::new(Cell::new((0, 0))),
+            library_queue_open: false,
+            library_queue_scroll_handle: UniformListScrollHandle::new(),
+            library_queue_visible_range: Rc::new(Cell::new((0, 0))),
             home_list_state: ListState::new(0, ListAlignment::Top, px(220.0)),
             home_list_sig: Cell::new((0, 255, 255, 255)),
             home_alpha_dragging: false,
@@ -1224,9 +1226,11 @@ impl SonydyApp {
         });
     }
 
-    pub fn open_now_playing_with_queue(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.queue_panel_hidden = false;
-        self.open_now_playing(window, cx);
+    pub fn toggle_library_queue(&mut self) {
+        self.library_queue_open = !self.library_queue_open;
+        if self.library_queue_open {
+            self.scroll_library_queue_to_current();
+        }
     }
 
     pub fn toggle_queue_panel_hidden(&mut self) {
@@ -1333,8 +1337,8 @@ impl SonydyApp {
         }
     }
 
-    /// Positionne la file d'attente latérale grand écran (`Wide`) sur le morceau actif.
-    pub fn scroll_wide_queue_to_current(&self) {
+    /// Positionne la file d'attente de la bibliothèque sur le morceau actif.
+    pub fn scroll_library_queue_to_current(&self) {
         let active_queue = if self.queue.is_empty() {
             &self.all_track_ids
         } else {
@@ -1343,7 +1347,7 @@ impl SonydyApp {
         if let Some(cur_id) = self.current_track_id
             && let Some(pos) = active_queue.iter().position(|&id| id == cur_id)
         {
-            self.wide_queue_scroll_handle
+            self.library_queue_scroll_handle
                 .scroll_to_item_strict(pos, ScrollStrategy::Top);
         }
     }
@@ -2098,6 +2102,8 @@ impl SonydyApp {
                 self.queue_search_query.clear();
             } else if self.now_playing_open {
                 self.close_now_playing();
+            } else if self.library_queue_open {
+                self.library_queue_open = false;
             } else if self.active_input != ActiveInput::None {
                 self.active_input = ActiveInput::None;
                 if self.search_query.is_empty() {
@@ -2106,6 +2112,16 @@ impl SonydyApp {
             } else if !self.search_query.is_empty() || self.mobile_search_open {
                 self.search_query.clear();
                 self.mobile_search_open = false;
+            }
+            cx.notify();
+            return;
+        }
+
+        if key == "tab" && self.active_input == ActiveInput::None && self.modal == ModalState::None {
+            if mods.shift {
+                window.focus_prev();
+            } else {
+                window.focus_next();
             }
             cx.notify();
             return;

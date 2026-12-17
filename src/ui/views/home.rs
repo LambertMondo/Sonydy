@@ -10,7 +10,7 @@ use crate::ui::components::button::{
 };
 use crate::ui::components::glass_panel::{format_badge, glass_card};
 use crate::ui::components::track_row::{
-    render_single_track_row, render_track_list, render_track_table_header,
+    ellipsized_track_title, render_single_track_row, render_track_list, render_track_table_header,
     render_virtualized_track_list, TrackRowOptions,
 };
 use crate::ui::layout::LayoutMode;
@@ -39,6 +39,7 @@ pub fn render_home_view(
     app: &SonydyApp,
     layout: LayoutMode,
     top_pad: f32,
+    content_width: f32,
     bottom_clearance: f32,
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
@@ -54,7 +55,12 @@ pub fn render_home_view(
         Rc::new(app.all_track_ids.clone()),
         false,
         true,
-        layout != LayoutMode::Mobile && !app.tracks.is_empty(),
+        match layout {
+            LayoutMode::Mobile => 0,
+            _ if content_width >= 850.0 => 4,
+            _ if content_width >= 600.0 => 3,
+            _ => 2,
+        },
         layout,
         top_pad,
         bottom_clearance,
@@ -84,7 +90,7 @@ pub fn render_most_played_view(
         Rc::new(app.most_played_ids.clone()),
         true,
         false,
-        false,
+        0,
         layout,
         top_pad,
         bottom_clearance,
@@ -100,7 +106,7 @@ fn render_scrollable_track_table(
     active_ids: Rc<Vec<i64>>,
     is_popular: bool,
     sortable: bool,
-    show_resume_strip: bool,
+    resume_count: usize,
     layout: LayoutMode,
     top_pad: f32,
     bottom_clearance: f32,
@@ -109,7 +115,8 @@ fn render_scrollable_track_table(
 ) -> gpui::AnyElement {
     let track_count = active_ids.len();
     let is_empty_played = is_popular && track_count == 0;
-    let resume_offset: usize = usize::from(show_resume_strip);
+    let show_resume_strip = resume_count > 0;
+    let resume_offset = usize::from(show_resume_strip);
     let table_header_slot = 1 + resume_offset;
     let first_row_slot = table_header_slot + 1;
 
@@ -124,7 +131,7 @@ fn render_scrollable_track_table(
     } else {
         0
     };
-    let layout_tag = ((layout as u8) << 1) | (show_resume_strip as u8);
+    let layout_tag = ((layout as u8) << 3) | resume_count as u8;
     let sig = (total_slots, view_tag, sort_tag, layout_tag);
     if app.home_list_sig.get() != sig {
         app.home_list_sig.set(sig);
@@ -197,7 +204,7 @@ fn render_scrollable_track_table(
 
             // Slot optionnel : Bandeau compact « Reprendre l'écoute » (morceaux récents distincts)
             if show_resume_strip && slot == 1 {
-                return render_quick_resume_strip(this, layout, &palette_copy, cx)
+                return render_quick_resume_strip(this, resume_count, &palette_copy, cx)
                     .into_any_element();
             }
 
@@ -625,11 +632,10 @@ fn letter_to_slot(ch: char) -> usize {
 /// strictement par `track.id` afin d'éviter toute confusion entre deux titres du même dossier).
 fn render_quick_resume_strip(
     app: &SonydyApp,
-    layout: LayoutMode,
+    limit: usize,
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
-    let limit = if layout.is_desktop_like() { 4 } else { 2 };
     let recent = app.recent_tracks(limit);
     let current_track_id = app.current_track_id;
     let is_playing = app.playback.is_playing;
@@ -752,8 +758,7 @@ fn render_quick_resume_strip(
                             } else {
                                 palette.text_primary
                             })
-                            .truncate()
-                            .child(track.title.clone()),
+                            .child(ellipsized_track_title(&track.title, 12.8 * scale, palette)),
                     )
                     .child(
                         div()
