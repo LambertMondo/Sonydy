@@ -269,7 +269,7 @@ impl ThemePalette {
         } else {
             [48, 44, 56]
         };
-        let alpha = (self.glass_alpha + 0.12).clamp(0.84, 0.96);
+        let alpha = (self.glass_alpha + 0.115).clamp(0.84, 0.96);
         let (hi, lo) = if self.is_dark {
             (0.24, 0.10)
         } else {
@@ -297,7 +297,7 @@ impl ThemePalette {
         } else {
             [52, 48, 60]
         };
-        let alpha = (self.glass_alpha + 0.16).clamp(0.88, 0.97);
+        let alpha = (self.glass_alpha + 0.14).clamp(0.86, 0.97);
         let (hi, lo) = if self.is_dark {
             (0.14, 0.05)
         } else {

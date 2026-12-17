@@ -22,7 +22,7 @@ pub fn palette(glass_alpha: f32) -> ThemePalette {
         surface_subtle: rgba_u8(46, 43, 53, 1.0),
         surface_hover: rgba_u8(245, 237, 224, 0.075),
         surface_active: rgba_u8(245, 237, 224, 0.13),
-        border: rgba_u8(245, 237, 224, 0.11),
+        border: rgba_u8(245, 237, 224, 0.068),
         border_strong: rgba_u8(245, 237, 224, 0.20),
         border_hover: accent.opacity(0.38),
         tinted_bg: accent.opacity(0.12),

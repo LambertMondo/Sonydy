@@ -17,12 +17,12 @@ pub fn palette(glass_alpha: f32) -> ThemePalette {
         window_bg: rgba_u8(0, 0, 0, 1.0),
         titlebar_bg: rgba_u8(10, 10, 10, 1.0),
         sidebar_bg: rgba_u8(10, 10, 10, 1.0),
-        surface: rgba_u8(17, 17, 17, 1.0),    // #111111 carte solide neutre
+        surface: rgba_u8(17, 17, 17, 1.0), // #111111 carte solide neutre
         surface_elevated: rgba_u8(24, 24, 24, (glass_alpha + 0.14).clamp(0.86, 0.96)), // Verre fumé neutre
         surface_subtle: rgba_u8(26, 26, 26, 1.0), // #1A1A1A contrôle neutre
         surface_hover: rgba_u8(255, 255, 255, 0.07),
         surface_active: rgba_u8(255, 255, 255, 0.12),
-        border: rgba_u8(42, 42, 42, 1.0),        // #2A2A2A contour net OLED
+        border: rgba_u8(255, 255, 255, 0.095),
         border_strong: rgba_u8(56, 56, 56, 1.0), // #383838 contour chrome
         border_hover: accent.opacity(0.38),
         tinted_bg: accent.opacity(0.12),

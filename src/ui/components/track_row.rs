@@ -42,6 +42,15 @@ pub fn ellipsized_track_title(
     font_size: f32,
     palette: &ThemePalette,
 ) -> impl IntoElement {
+    title_line(title, font_size, palette, false)
+}
+
+pub fn title_line(
+    title: &str,
+    font_size: f32,
+    palette: &ThemePalette,
+    centered: bool,
+) -> impl IntoElement {
     let title: SharedString = title.replace(['\n', '\r'], " ").into();
     let full_title = title.clone();
     let palette = *palette;
@@ -52,7 +61,10 @@ pub fn ellipsized_track_title(
         .w_full()
         .h(line_height)
         .overflow_hidden()
-        .tooltip(move |_, cx| cx.new(|_| TrackTitleTooltip(full_title.clone(), palette)).into())
+        .tooltip(move |_, cx| {
+            cx.new(|_| TrackTitleTooltip(full_title.clone(), palette))
+                .into()
+        })
         .child(
             canvas(
                 // Use the final cell width so flex measurement cannot clip the ellipsis.
@@ -64,11 +76,42 @@ pub fn ellipsized_track_title(
                     window.text_system().shape_line(text, font_size, &runs, None)
                 },
                 move |bounds, line, window, cx| {
-                    let _ = line.paint(bounds.origin, line_height, window, cx);
+                    let mut origin = bounds.origin;
+                    if centered {
+                        origin.x += ((bounds.size.width - line.width) / 2.0).max(px(0.));
+                    }
+                    let _ = line.paint(origin, line_height, window, cx);
                 },
             )
             .size_full(),
         )
+}
+
+struct Columns {
+    stacked: bool,
+    counts: bool,
+    formats: bool,
+}
+
+impl Columns {
+    fn for_width(width: f32, mobile: bool, counts: bool) -> Self {
+        Self {
+            stacked: mobile || width < 670.,
+            counts: !mobile && counts && width >= 540.,
+            formats: !mobile && width >= 800.,
+        }
+    }
+}
+
+#[test]
+fn title_has_priority_on_narrow_screens() {
+    let mobile = Columns::for_width(550., true, true);
+    assert!(mobile.stacked && !mobile.counts && !mobile.formats);
+    let compact = Columns::for_width(530., false, true);
+    assert!(compact.stacked && !compact.counts);
+    let wide = Columns::for_width(880., false, false);
+    assert!(!wide.stacked && !wide.counts && wide.formats);
+    assert!(Columns::for_width(680., false, true).counts);
 }
 
 /// Géométrie partagée des colonnes du tableau (`[# | Miniature+Nom | Artiste | Lecture | Durée]`)
@@ -76,9 +119,9 @@ pub fn ellipsized_track_title(
 fn table_col_widths(layout: LayoutMode) -> (f32, f32, f32, f32, f32, f32) {
     // (row_px, col_gap, num_w, artist_w, plays_w, dur_w)
     match layout {
-        LayoutMode::Wide => (10.0, 12.0, 28.0, 172.0, 46.0, 54.0),
-        LayoutMode::Desktop => (10.0, 12.0, 28.0, 166.0, 46.0, 54.0),
-        LayoutMode::Tablet => (10.0, 10.0, 26.0, 122.0, 46.0, 52.0),
+        LayoutMode::Wide => (10.0, 12.0, 28.0, 172.0, 72.0, 54.0),
+        LayoutMode::Desktop => (10.0, 12.0, 28.0, 166.0, 72.0, 54.0),
+        LayoutMode::Tablet => (10.0, 10.0, 26.0, 122.0, 72.0, 52.0),
         LayoutMode::Mobile => (6.0, 6.0, 20.0, 0.0, 24.0, 42.0),
     }
 }
@@ -86,6 +129,7 @@ fn table_col_widths(layout: LayoutMode) -> (f32, f32, f32, f32, f32, f32) {
 /// En-tête de tableau des morceaux :
 /// `[ # | Nom (triable) | Artiste | Lecture (triable) | Durée (triable) ]`.
 pub fn render_track_table_header(
+    app: &SonydyApp,
     sortable: bool,
     current_sort: AllTracksSort,
     layout: LayoutMode,
@@ -93,6 +137,13 @@ pub fn render_track_table_header(
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
     let is_mobile = layout == LayoutMode::Mobile;
+    let columns = Columns::for_width(
+        app.table_width.get() / app.font_scale(),
+        is_mobile,
+        app.settings.show_play_counts,
+    );
+    let stacked = columns.stacked;
+    let show_counts = columns.counts;
     let (row_px, col_gap, num_w, artist_w, plays_w, dur_w) = table_col_widths(layout);
     let hover_bg = palette.surface_hover;
 
@@ -171,7 +222,7 @@ pub fn render_track_table_header(
                 .child(name_label),
         )
         // Col 3 : Artiste (Desktop / Tablette)
-        .when(!is_mobile, |d| {
+        .when(!stacked, |d| {
             d.child(
                 div()
                     .w(px(artist_w))
@@ -183,37 +234,43 @@ pub fn render_track_table_header(
             )
         })
         // Col 4 : Lecture (écoutes + ♥ + +, triable asc / desc)
+        .when(show_counts, |d| {
+            d.child(
+                div()
+                    .id("tbl-col-plays")
+                    .w(px(plays_w))
+                    .flex_shrink_0()
+                    .h(px(26.0))
+                    .px(px(4.0))
+                    .rounded(px(6.0))
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .text_size(px(11.5))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(if plays_active {
+                        palette.accent
+                    } else {
+                        palette.text_muted
+                    })
+                    .when(sortable, |d| {
+                        d.cursor_pointer()
+                            .hover(move |s| s.bg(hover_bg))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.set_all_tracks_sort(next_plays);
+                                cx.notify();
+                            }))
+                    })
+                    .child(plays_label),
+            )
+        })
+        // Espace des actions aligné avec les lignes.
         .child(
             div()
-                .id("tbl-col-plays")
-                .w(px(plays_w))
-                .flex_shrink_0()
-                .h(px(26.0))
-                .px(px(4.0))
-                .rounded(px(6.0))
-                .flex()
-                .items_center()
-                .justify_end()
-                .text_size(px(11.5))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(if plays_active {
-                    palette.accent
-                } else {
-                    palette.text_muted
-                })
-                .when(sortable, |d| {
-                    d.cursor_pointer()
-                        .hover(move |s| s.bg(hover_bg))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.set_all_tracks_sort(next_plays);
-                            cx.notify();
-                        }))
-                })
-                .child(plays_label),
+                .w(px(if is_mobile { 54.0 } else { 60.0 }))
+                .flex_shrink_0(),
         )
-        // Espace des actions aligné avec les lignes.
-        .child(div().w(px(if is_mobile { 54.0 } else { 60.0 })).flex_shrink_0())
         // Col 6 : Durée (triable asc / desc)
         .child(
             div()
@@ -257,6 +314,13 @@ pub fn render_single_track_row(
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
     let is_mobile = layout == LayoutMode::Mobile;
+    let columns = Columns::for_width(
+        app.table_width.get() / app.font_scale(),
+        is_mobile,
+        app.settings.show_play_counts,
+    );
+    let stacked = columns.stacked;
+    let show_counts = columns.counts;
     let (row_px, col_gap, num_w, artist_w, plays_w, dur_w) = table_col_widths(layout);
     let row_py = match app.settings.density {
         ListDensity::Airy => {
@@ -268,7 +332,7 @@ pub fn render_single_track_row(
         }
         ListDensity::Compact => 5.5,
     };
-    let show_formats = app.settings.show_format_badges && !is_mobile;
+    let show_formats = app.settings.show_format_badges && columns.formats;
     let scale = app.font_scale();
 
     let track_id = track.id;
@@ -410,7 +474,7 @@ pub fn render_single_track_row(
                 palette.text_muted,
                 palette,
             )
-            .when(!is_mobile, |d| {
+            .when(!stacked, |d| {
                 d.opacity(0.42).group_hover("track-row", |s| s.opacity(1.0))
             })
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -431,7 +495,7 @@ pub fn render_single_track_row(
             )
             .focusable()
             .tab_stop(true)
-            .when(!is_mobile, |d| {
+            .when(!stacked, |d| {
                 d.opacity(0.0)
                     .group_hover("track-row", |s| s.opacity(1.0))
                     .focus(|s| s.opacity(1.0))
@@ -493,6 +557,7 @@ pub fn render_single_track_row(
                         .min_w_0()
                         .flex()
                         .items_center()
+                        .overflow_hidden()
                         .gap(px(if is_mobile { 8.0 } else { 11.0 }))
                         .child(artwork_box(
                             track.artwork_path.as_ref(),
@@ -541,7 +606,7 @@ pub fn render_single_track_row(
                                             d.child(format_badge(track.format.clone(), palette))
                                         }),
                                 )
-                                .when(is_mobile, |d| {
+                                .when(stacked, |d| {
                                     d.child(
                                         div()
                                             .text_size(px(11.6 * scale))
@@ -553,7 +618,7 @@ pub fn render_single_track_row(
                         ),
                 )
                 // Col 3 : Artiste dédiée (Desktop / Tablette)
-                .when(!is_mobile, |d| {
+                .when(!stacked, |d| {
                     d.child(
                         div()
                             .w(px(artist_w))
@@ -565,7 +630,7 @@ pub fn render_single_track_row(
                     )
                 }),
         )
-        .child(plays_cell)
+        .when(show_counts, |d| d.child(plays_cell))
         .child(actions)
         // Durée
         .child(
@@ -602,6 +667,7 @@ pub fn render_track_list(
         .flex()
         .flex_col()
         .child(render_track_table_header(
+            app,
             false,
             app.settings.all_tracks_sort,
             layout,
@@ -629,6 +695,7 @@ pub fn render_track_list(
 
 /// Tableau virtualisé (`uniform_list`) avec en-tête de colonnes fixe en haut de carte.
 pub fn render_virtualized_track_list(
+    app: &SonydyApp,
     id: impl Into<ElementId>,
     track_ids: Rc<Vec<i64>>,
     opts: TrackRowOptions,
@@ -675,6 +742,7 @@ pub fn render_virtualized_track_list(
 
     container
         .child(render_track_table_header(
+            app,
             false,
             AllTracksSort::AlphaAsc,
             layout,

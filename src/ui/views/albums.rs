@@ -34,7 +34,7 @@ pub fn render_albums_view(
         .floor()
         .max(120.0);
 
-    let sorted = Rc::new(app.sorted_albums());
+    let sorted = Rc::new(app.sorted_album_indices());
     let total_albums = sorted.len();
     let row_count = total_albums.div_ceil(cols);
     let total_secs: f64 = app.tracks.iter().map(|t| t.duration_secs).sum();
@@ -174,7 +174,7 @@ pub fn render_albums_view(
             uniform_list(
                 "albums-virtual-grid",
                 row_count + 1,
-                cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
+                cx.processor(move |this, range: std::ops::Range<usize>, _window, cx| {
                     let mut rows = Vec::with_capacity(range.len());
                     for row_idx in range {
                         if row_idx >= row_count {
@@ -190,9 +190,11 @@ pub fn render_albums_view(
                             .flex_row()
                             .gap(px(gap));
                         for idx in start..end {
-                            let alb = &sorted_grid[idx];
-                            let is_cur = current_track_id
-                                .is_some_and(|cid| alb.track_ids.contains(&cid));
+                            let Some(alb) = this.albums.get(sorted_grid[idx]) else {
+                                continue;
+                            };
+                            let is_cur =
+                                current_track_id.is_some_and(|cid| alb.track_ids.contains(&cid));
                             row = row.child(render_album_card(
                                 alb,
                                 idx,

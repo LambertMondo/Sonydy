@@ -94,19 +94,16 @@ pub fn render_now_playing_view(
     };
     let context_label = app.playback_context_label.clone();
 
-    let raw_queue: Vec<i64> = if app.queue.is_empty() {
-        app.all_track_ids.clone()
-    } else {
-        app.queue.clone()
-    };
+    let raw_queue = app.visible_queue();
     let total_queue_len = raw_queue.len();
     let q_filter = app.queue_search_query.trim().to_lowercase();
-    let filtered_queue: Rc<Vec<i64>> = if q_filter.is_empty() {
-        Rc::new(raw_queue)
+    let filtered_queue: Option<Rc<Vec<i64>>> = if q_filter.is_empty() {
+        None
     } else {
-        Rc::new(
+        Some(Rc::new(
             raw_queue
-                .into_iter()
+                .iter()
+                .copied()
                 .filter(|&tid| {
                     app.track_by_id(tid).is_some_and(|t| {
                         t.title.to_lowercase().contains(&q_filter)
@@ -115,9 +112,9 @@ pub fn render_now_playing_view(
                     })
                 })
                 .collect(),
-        )
+        ))
     };
-    let filtered_len = filtered_queue.len();
+    let filtered_len = filtered_queue.as_ref().map_or(total_queue_len, |v| v.len());
 
     // Adaptation verticale et horizontale stricte : zéro chevauchement même à la taille minimale (380×620)
     let tight_v = stage_h < 630.0;
@@ -265,6 +262,23 @@ pub fn render_now_playing_view(
                                 cx.notify();
                             })),
                         )
+                        .child(
+                            glass_button(
+                                "lyrics-toggle",
+                                None,
+                                if app.lyrics.open {
+                                    "Pochette"
+                                } else {
+                                    "Paroles"
+                                },
+                                palette,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.lyrics.open = !this.lyrics.open;
+                                cx.notify();
+                            })),
+                        )
                         .when(is_desktop, |d| {
                             d.child(
                                 div()
@@ -333,40 +347,45 @@ pub fn render_now_playing_view(
                         } else {
                             18.0
                         }))
-                        .child(
-                            div()
-                                .w(px(art_size))
-                                .h(px(art_size))
-                                .flex_shrink_0()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .with_animation(
-                                    ("np-cover-grow", art_anim_key),
-                                    Animation::new(Duration::from_millis(340))
-                                        .with_easing(ease_out_quint()),
-                                    move |el, t| {
-                                        // La carte pochette reste 100 % immobile et rigide une fois ouverte :
-                                        // seul le halo d'ombre coloré tout autour pulse sur les sous-basses.
-                                        let cur_sz = if t >= 0.999 {
-                                            art_size
-                                        } else {
-                                            (art_size * (0.68 + 0.32 * t)).round()
-                                        };
-                                        let cur_r = art_radius * (0.72 + 0.28 * t);
-                                        el.opacity(0.20 + 0.80 * t).child(artwork_box_pulsing(
-                                            art_path_anim.as_ref(),
-                                            &art_title_anim,
-                                            cur_sz,
-                                            cur_r,
-                                            art_use_large,
-                                            ambient_rgb,
-                                            beat * t,
-                                            &art_palette_anim,
-                                        ))
-                                    },
-                                ),
-                        )
+                        .when(app.lyrics.open, |d| {
+                            d.child(super::lyrics::view(app, art_size, palette, cx))
+                        })
+                        .when(!app.lyrics.open, |d| {
+                            d.child(
+                                div()
+                                    .w(px(art_size))
+                                    .h(px(art_size))
+                                    .flex_shrink_0()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .with_animation(
+                                        ("np-cover-grow", art_anim_key),
+                                        Animation::new(Duration::from_millis(340))
+                                            .with_easing(ease_out_quint()),
+                                        move |el, t| {
+                                            // La carte pochette reste 100 % immobile et rigide une fois ouverte :
+                                            // seul le halo d'ombre coloré tout autour pulse sur les sous-basses.
+                                            let cur_sz = if t >= 0.999 {
+                                                art_size
+                                            } else {
+                                                (art_size * (0.68 + 0.32 * t)).round()
+                                            };
+                                            let cur_r = art_radius * (0.72 + 0.28 * t);
+                                            el.opacity(0.20 + 0.80 * t).child(artwork_box_pulsing(
+                                                art_path_anim.as_ref(),
+                                                &art_title_anim,
+                                                cur_sz,
+                                                cur_r,
+                                                art_use_large,
+                                                ambient_rgb,
+                                                beat * t,
+                                                &art_palette_anim,
+                                            ))
+                                        },
+                                    ),
+                            )
+                        })
                         .child(
                             div()
                                 .w_full()
@@ -378,18 +397,21 @@ pub fn render_now_playing_view(
                                 .when(show_specs, |d| d.child(format_badge(specs, palette)))
                                 .child(
                                     div()
-                                        .max_w_full()
-                                        .text_size(px(if tight_v {
-                                            18.5
-                                        } else if is_mobile {
-                                            20.0
-                                        } else {
-                                            24.0
-                                        }))
+                                        .w_full()
                                         .font_weight(gpui::FontWeight::EXTRA_BOLD)
                                         .text_color(palette.text_primary)
-                                        .truncate()
-                                        .child(title),
+                                        .child(crate::ui::components::track_row::title_line(
+                                            &title,
+                                            if tight_v {
+                                                18.5
+                                            } else if is_mobile {
+                                                20.
+                                            } else {
+                                                24.
+                                            },
+                                            palette,
+                                            true,
+                                        )),
                                 )
                                 .child(
                                     div()
@@ -877,7 +899,8 @@ pub fn render_now_playing_view(
                             .child(render_queue_search_field(app, palette, cx))
                             .child(build_virtualized_queue(
                                 "np-desk-queue-list",
-                                Rc::clone(&filtered_queue),
+                                filtered_len,
+                                filtered_queue.clone(),
                                 &app.queue_scroll_handle,
                                 Rc::clone(&app.queue_visible_range),
                                 palette,
@@ -1020,6 +1043,7 @@ pub fn render_now_playing_view(
                             .child(render_queue_search_field(app, palette, cx))
                             .child(build_virtualized_queue(
                                 "np-mob-queue-list",
+                                filtered_len,
                                 filtered_queue,
                                 &app.queue_scroll_handle,
                                 Rc::clone(&app.queue_visible_range),
@@ -1185,13 +1209,13 @@ fn queue_scroll_ratio(
 /// des éléments au défilement et petit indicateur qui roule verticalement sur un trait fin.
 pub fn build_virtualized_queue(
     id: &'static str,
-    queue_ids: Rc<Vec<i64>>,
+    count: usize,
+    filtered: Option<Rc<Vec<i64>>>,
     scroll_handle: &UniformListScrollHandle,
     visible_range: Rc<Cell<(usize, usize)>>,
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
-    let count = queue_ids.len();
     let palette_copy = palette.clone();
     let sep_color = palette.border.opacity(0.60);
 
@@ -1248,9 +1272,12 @@ pub fn build_virtualized_queue(
 
                     let mut items = Vec::with_capacity(range.len());
                     let hover_bg = palette_copy.surface_hover;
+                    let queue_ids = filtered
+                        .as_ref()
+                        .map_or_else(|| this.visible_queue(), |ids| ids.as_slice());
                     for idx in range {
                         if let Some(&tid) = queue_ids.get(idx)
-                            && let Some(t) = this.track_by_id(tid).cloned()
+                            && let Some(t) = this.track_by_id(tid)
                         {
                             let is_cur = this.current_track_id == Some(tid);
                             let duration_str = t.duration_formatted();
@@ -1278,6 +1305,7 @@ pub fn build_virtualized_queue(
                                     .child(
                                         div()
                                             .id((id, tid as usize + idx * 1009))
+                                            .group("queue-action")
                                             .w_full()
                                             .px(px(8.0))
                                             .py(px(7.0))
@@ -1288,11 +1316,31 @@ pub fn build_virtualized_queue(
                                             .cursor_pointer()
                                             .when(is_cur, |d| d.bg(palette_copy.accent_soft))
                                             .when(!is_cur, |d| d.hover(move |s| s.bg(hover_bg)))
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                cx.stop_propagation();
-                                                this.play_track(tid, None);
-                                                cx.notify();
-                                            }))
+                                            .on_click(cx.listener(
+                                                move |this, event: &gpui::ClickEvent, _, cx| {
+                                                    cx.stop_propagation();
+                                                    if let gpui::ClickEvent::Mouse(click) = event {
+                                                        let dx = f32::from(
+                                                            click.up.position.x
+                                                                - click.down.position.x,
+                                                        );
+                                                        let dy = f32::from(
+                                                            click.up.position.y
+                                                                - click.down.position.y,
+                                                        );
+                                                        if dx < -64.0 && dy.abs() < 24.0 {
+                                                            this.remove_queued(tid);
+                                                            cx.notify();
+                                                            return;
+                                                        }
+                                                        if dx.abs() > 10.0 || dy.abs() > 10.0 {
+                                                            return;
+                                                        }
+                                                    }
+                                                    this.play_track(tid, None);
+                                                    cx.notify();
+                                                },
+                                            ))
                                             .child(
                                                 div()
                                                     .w(px(30.0))
@@ -1340,18 +1388,53 @@ pub fn build_virtualized_queue(
                                                             .text_size(px(11.6))
                                                             .text_color(palette_copy.text_secondary)
                                                             .truncate()
-                                                            .child(t.artist),
+                                                            .child(t.artist.clone()),
                                                     ),
                                             )
                                             .child(
                                                 div()
+                                                    .relative()
                                                     .w(px(40.0))
                                                     .flex_shrink_0()
                                                     .flex()
                                                     .justify_end()
                                                     .text_size(px(11.5))
                                                     .text_color(palette_copy.text_muted)
-                                                    .child(duration_str),
+                                                    .child(
+                                                        div()
+                                                            .when(!is_cur, |d| {
+                                                                d.group_hover("queue-action", |s| {
+                                                                    s.opacity(0.0)
+                                                                })
+                                                            })
+                                                            .child(duration_str),
+                                                    )
+                                                    .when(!is_cur, |d| {
+                                                        d.child(
+                                                            icon_button(
+                                                                ("remove-queued", idx),
+                                                                "icons/close.svg",
+                                                                13.,
+                                                                24.,
+                                                                palette_copy.text_secondary,
+                                                                &palette_copy,
+                                                            )
+                                                            .absolute()
+                                                            .right_0()
+                                                            .top(px(-4.))
+                                                            .opacity(0.)
+                                                            .group_hover("queue-action", |s| {
+                                                                s.opacity(1.)
+                                                            })
+                                                            .on_click(cx.listener(
+                                                                move |this, _, _, cx| {
+                                                                    cx.stop_propagation();
+                                                                    this.remove_queued(tid);
+                                                                    cx.notify();
+                                                                },
+                                                            )),
+                                                        )
+                                                    }),
                                             ),
                                     )
                                     .child(

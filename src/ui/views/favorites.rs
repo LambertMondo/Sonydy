@@ -138,6 +138,7 @@ pub fn render_favorites_view(
                 .into_any_element()
         } else if is_virtualized {
             render_virtualized_track_list(
+                app,
                 "favorites-virtual-list",
                 Rc::clone(&fav_ids),
                 TrackRowOptions {

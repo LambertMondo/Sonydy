@@ -13,9 +13,7 @@ use crate::ui::layout::window_frame::{
 };
 use crate::ui::views;
 use crate::ui::views::home::VIRTUALIZE_THRESHOLD;
-use gpui::{
-    div, ease_out_quint, prelude::*, px, Animation, AnimationExt, Context, IntoElement, Window,
-};
+use gpui::{div, ease_out_quint, prelude::*, px, Animation, AnimationExt, Context, IntoElement, Window};
 use std::time::Duration;
 
 pub fn render_shell(
@@ -72,14 +70,18 @@ pub fn render_shell(
             SIDEBAR_WIDTH
         };
         let frame_right_inset = if is_mobile { 0.0 } else { 10.0 };
-        let pane_width_px = (viewport_w - csd_inset - sidebar_w - frame_right_inset).max(320.0);
-        let queue_open = app.library_queue_open && !on_settings_page;
-        let side_queue = queue_open && pane_width_px >= 1080.0;
-        let queue_width = 308.0;
-        let content_width_px =
-            (pane_width_px - pad_x * 2.0 - if side_queue { queue_width } else { 0.0 })
-                .max(280.0);
+        let side_player = is_wide && !on_settings_page && !app.now_playing_open;
+        let queue_open = app.library_queue_open && !side_player && !on_settings_page;
+        let panel_width = if side_player {
+            (viewport_w * 0.235).clamp(316.0, 388.0)
+        } else {
+            0.0
+        };
+        let pane_width_px =
+            (viewport_w - csd_inset - sidebar_w - frame_right_inset - panel_width).max(320.0);
         let content_max_w = if is_wide { 1240.0 } else { 1020.0 };
+        let content_width_px = (pane_width_px - pad_x * 2.0).clamp(280.0, content_max_w);
+        app.table_width.set(content_width_px);
 
         let frame_chrome_bg = palette.sidebar_bg;
 
@@ -128,299 +130,315 @@ pub fn render_shell(
                 )
                 .into_any_element()
         } else {
-        let mobile_search_active =
-            is_mobile && (app.mobile_search_open || !app.search_query.trim().is_empty());
-        let show_player_bar = !mobile_search_active && !on_settings_page;
-        let bottom_scroll_clearance = 14.0;
+            let mobile_search_active =
+                is_mobile && (app.mobile_search_open || !app.search_query.trim().is_empty());
+            let show_player_bar = !side_player && !mobile_search_active && !on_settings_page;
+            let bottom_scroll_clearance = match (is_mobile, show_player_bar) {
+                (true, true) => 166.0,
+                (true, false) => 88.0,
+                (false, true) => 108.0,
+                _ => 16.0,
+            };
 
         let is_home_scrollable = app.search_query.trim().is_empty()
             && matches!(app.active_view, ActiveView::Home | ActiveView::MostPlayed)
             && !app.tracks.is_empty();
 
-        let is_virtualized_view = if !app.search_query.trim().is_empty() {
-            if app.search_filter != crate::app::SearchFilter::Tracks {
-                false
-            } else {
-                let q = app.search_query.trim().to_lowercase();
-                let count = app
-                    .tracks
-                    .iter()
-                    .filter(|t| {
-                        t.title.to_lowercase().contains(&q)
-                            || t.artist.to_lowercase().contains(&q)
-                            || t.album.to_lowercase().contains(&q)
-                            || t.format.to_lowercase().contains(&q)
-                    })
-                    .count();
-                count > VIRTUALIZE_THRESHOLD
-            }
-        } else {
-            match app.active_view {
-                ActiveView::Home | ActiveView::MostPlayed => !app.tracks.is_empty(),
-                ActiveView::Albums => !app.albums.is_empty(),
-                ActiveView::Favorites => {
-                    app.tracks.iter().filter(|t| t.is_favorite).count() > VIRTUALIZE_THRESHOLD
+            let is_virtualized_view = if !app.search_query.trim().is_empty() {
+                if app.search_filter != crate::app::SearchFilter::Tracks {
+                    false
+                } else {
+                    let q = app.search_query.trim().to_lowercase();
+                    let count = app
+                        .tracks
+                        .iter()
+                        .filter(|t| {
+                            t.title.to_lowercase().contains(&q)
+                                || t.artist.to_lowercase().contains(&q)
+                                || t.album.to_lowercase().contains(&q)
+                                || t.format.to_lowercase().contains(&q)
+                        })
+                        .take(VIRTUALIZE_THRESHOLD + 1)
+                        .count();
+                    count > VIRTUALIZE_THRESHOLD
                 }
-                _ => false,
-            }
-        };
+            } else {
+                match app.active_view {
+                    ActiveView::Home | ActiveView::MostPlayed => !app.tracks.is_empty(),
+                    ActiveView::Albums => !app.albums.is_empty(),
+                    ActiveView::Favorites => {
+                        app.tracks.iter().filter(|t| t.is_favorite).count() > VIRTUALIZE_THRESHOLD
+                    }
+                    _ => false,
+                }
+            };
 
         let base_pt = if is_mobile { 14.0 } else { 22.0 };
 
-        let active_content = if !app.search_query.trim().is_empty() {
-            views::home::render_search_view(app, layout, content_width_px, &palette, cx)
-                .into_any_element()
-        } else {
-            match &app.active_view {
-                ActiveView::Home => views::home::render_home_view(
-                    app,
-                    layout,
-                    base_pt,
-                    content_width_px,
-                    bottom_scroll_clearance,
-                    &palette,
-                    cx,
-                )
-                .into_any_element(),
-                ActiveView::MostPlayed => views::home::render_most_played_view(
-                    app,
-                    layout,
-                    base_pt,
-                    bottom_scroll_clearance,
-                    &palette,
-                    cx,
-                )
-                .into_any_element(),
-                ActiveView::Albums => views::albums::render_albums_view(
-                    app,
-                    layout,
-                    content_width_px,
-                    &palette,
-                    cx,
-                )
-                .into_any_element(),
-                ActiveView::AlbumDetail(key) => {
-                    views::albums::render_album_detail_view(app, key, layout, &palette, cx)
-                        .into_any_element()
-                }
-                ActiveView::Favorites => {
-                    views::favorites::render_favorites_view(app, layout, &palette, cx)
-                        .into_any_element()
-                }
-                ActiveView::Playlists => {
-                    views::playlists::render_playlists_view(
+            let active_content = if !app.search_query.trim().is_empty() {
+                views::home::render_search_view(app, layout, content_width_px, &palette, cx)
+                    .into_any_element()
+            } else {
+                match &app.active_view {
+                    ActiveView::Home => views::home::render_home_view(
+                        app,
+                        layout,
+                        base_pt,
+                        content_width_px,
+                        bottom_scroll_clearance,
+                        &palette,
+                        cx,
+                    )
+                    .into_any_element(),
+                    ActiveView::MostPlayed => views::home::render_most_played_view(
+                        app,
+                        layout,
+                        base_pt,
+                        bottom_scroll_clearance,
+                        &palette,
+                        cx,
+                    )
+                    .into_any_element(),
+                    ActiveView::Albums => views::albums::render_albums_view(
                         app,
                         layout,
                         content_width_px,
                         &palette,
                         cx,
                     )
-                    .into_any_element()
-                }
-                ActiveView::PlaylistDetail(id) => {
-                    views::playlists::render_playlist_detail_view(app, *id, layout, &palette, cx)
+                    .into_any_element(),
+                    ActiveView::AlbumDetail(key) => {
+                        views::albums::render_album_detail_view(app, key, layout, &palette, cx)
+                            .into_any_element()
+                    }
+                    ActiveView::Favorites => {
+                        views::favorites::render_favorites_view(app, layout, &palette, cx)
+                            .into_any_element()
+                    }
+                    ActiveView::Playlists => views::playlists::render_playlists_view(
+                        app,
+                        layout,
+                        content_width_px,
+                        &palette,
+                        cx,
+                    )
+                    .into_any_element(),
+                    ActiveView::PlaylistDetail(id) => {
+                        views::playlists::render_playlist_detail_view(
+                            app, *id, layout, &palette, cx,
+                        )
                         .into_any_element()
+                    }
+                    ActiveView::Settings => {
+                        views::settings::render_settings_view(app, layout, &palette, cx)
+                            .into_any_element()
+                    }
                 }
-                ActiveView::Settings => {
-                    views::settings::render_settings_view(app, layout, &palette, cx)
-                        .into_any_element()
-                }
-            }
-        };
+            };
 
-        let page_anim_key = app.page_anim_epoch;
-        let outer_top_pad = if is_home_scrollable { 0.0 } else { base_pt };
+            let page_anim_key = app.page_anim_epoch;
+            let outer_top_pad = if is_home_scrollable { 0.0 } else { base_pt };
 
-        let body_slot = if is_virtualized_view {
-            div()
-                .size_full()
-                .px(px(pad_x))
-                .pt(px(outer_top_pad))
-                .pb_0()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .w_full()
-                        .max_w(px(content_max_w))
-                        .mx_auto()
-                        .flex()
-                        .flex_col()
-                        .child(active_content),
-                )
-                .with_animation(
-                    ("page-enter-v", page_anim_key),
-                    Animation::new(Duration::from_millis(220)).with_easing(ease_out_quint()),
-                    move |el, t| {
-                        el.opacity(0.22 + 0.78 * t)
-                            .pt(px(outer_top_pad + (1.0 - t) * 10.0))
-                    },
-                )
-                .into_any_element()
-        } else {
-            div()
-                .id("main-view-scroll")
-                .size_full()
-                .overflow_y_scroll()
-                .px(px(pad_x))
-                .pt(px(base_pt))
-                .pb_0()
-                .child(
-                    div()
-                        .w_full()
-                        .max_w(px(content_max_w))
-                        .mx_auto()
-                        .pb(px(bottom_scroll_clearance))
-                        .child(active_content)
-                        .with_animation(
-                            ("page-enter-s", page_anim_key),
-                            Animation::new(Duration::from_millis(220))
-                                .with_easing(ease_out_quint()),
-                            |el, t| el.opacity(0.22 + 0.78 * t).pt(px((1.0 - t) * 10.0)),
-                        ),
-                )
-                .into_any_element()
-        };
-
-        // Fond de la zone de contenu : aplat 100 % propre (papier teinté WCAG en clair,
-        // noir OLED ou ardoise en sombre), zéro empilement de calques -> bordures nettes.
-        let content_pane_bg = palette.window_bg;
-
-        div()
-            .relative()
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .when(!is_mobile, |d| {
-                d.rounded_b(px(inner_r))
-                    .bg(frame_chrome_bg)
-                    .pr(px(8.0))
-                    .pb(px(8.0))
-            })
-            .flex()
-            .flex_row()
-            .when(!is_mobile, |d| {
-                d.child(render_sidebar(app, layout, inner_r, &palette, cx))
-            })
-            .child(
+            let body_slot = if is_virtualized_view {
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .overflow_hidden()
-                    .when(!is_mobile, |d| {
-                        d.rounded(px(Radii::CARD))
-                            .border_1()
-                            .border_color(palette.border)
-                    })
-                    .when(is_mobile, |d| d.rounded_b(px(inner_r)))
-                    .bg(content_pane_bg)
+                    .size_full()
+                    .px(px(pad_x))
+                    .pt(px(outer_top_pad))
+                    .pb_0()
                     .flex()
                     .flex_col()
-                    // En mode rail replié (Tablette ou Desktop replié), afficher le champ de recherche
-                    // en haut uniquement quand la recherche est activée ; sur Mobile, c'est le rond loupe bas !
-                    .when(
-                        !is_mobile
-                            && is_collapsed_rail
-                            && (app.active_input == ActiveInput::Search
-                                || !app.search_query.is_empty()),
-                        |d| {
-                            d.child(
-                                div()
-                                    .px(px(pad_x))
-                                    .pt(px(12.0))
-                                    .pb(px(4.0))
-                                    .child(render_search_field(app, &palette, true, cx))
-                                    .with_animation(
-                                        ("rail-search-appear", app.search_anim_epoch),
-                                        Animation::new(Duration::from_millis(220))
-                                            .with_easing(ease_out_quint()),
-                                        move |el, t| {
-                                            el.opacity(0.15 + 0.85 * t)
-                                                .pt(px(12.0 * t))
-                                                .pr(px(pad_x + (1.0 - t) * 120.0))
-                                        },
-                                    ),
-                            )
-                        },
-                    )
                     .child(
                         div()
-                            .relative()
                             .flex_1()
                             .min_h_0()
                             .w_full()
-                            .overflow_hidden()
+                            .max_w(px(content_max_w))
+                            .mx_auto()
                             .flex()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .min_h_0()
-                                    .overflow_hidden()
-                                    .child(body_slot),
-                            )
-                            .when(side_queue, |d| {
+                            .flex_col()
+                            .child(active_content),
+                    )
+                    .with_animation(
+                        ("page-enter-v", page_anim_key),
+                        Animation::new(Duration::from_millis(220)).with_easing(ease_out_quint()),
+                        move |el, t| {
+                            el.opacity(0.22 + 0.78 * t)
+                                .pt(px(outer_top_pad + (1.0 - t) * 10.0))
+                        },
+                    )
+                    .into_any_element()
+            } else {
+                div()
+                    .id("main-view-scroll")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .px(px(pad_x))
+                    .pt(px(base_pt))
+                    .pb_0()
+                    .child(
+                        div()
+                            .w_full()
+                            .max_w(px(content_max_w))
+                            .mx_auto()
+                            .pb(px(bottom_scroll_clearance))
+                            .child(active_content)
+                            .with_animation(
+                                ("page-enter-s", page_anim_key),
+                                Animation::new(Duration::from_millis(220))
+                                    .with_easing(ease_out_quint()),
+                                |el, t| el.opacity(0.22 + 0.78 * t).pt(px((1.0 - t) * 10.0)),
+                            ),
+                    )
+                    .into_any_element()
+            };
+
+            // Fond de la zone de contenu : aplat 100 % propre (papier teinté WCAG en clair,
+            // noir OLED ou ardoise en sombre), zéro empilement de calques -> bordures nettes.
+            let content_pane_bg = palette.window_bg;
+
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .when(!is_mobile, |d| {
+                    d.rounded_b(px(inner_r))
+                        .bg(frame_chrome_bg)
+                        .pr(px(8.0))
+                        .pb(px(8.0))
+                })
+                .flex()
+                .flex_row()
+                .when(!is_mobile, |d| {
+                    d.child(render_sidebar(app, layout, inner_r, &palette, cx))
+                })
+                .when(side_player, |d| {
+                    d.child(
+                        div()
+                            .w(px(panel_width))
+                            .pr(px(10.0))
+                            .h_full()
+                            .flex_shrink_0()
+                            .child(render_library_queue(app, true, &player_palette, cx)),
+                    )
+                })
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .overflow_hidden()
+                        .when(!is_mobile, |d| {
+                            d.rounded(px(Radii::CARD))
+                                .border_1()
+                                .border_color(palette.border)
+                        })
+                        .when(is_mobile, |d| d.rounded_b(px(inner_r)))
+                        .bg(content_pane_bg)
+                        .flex()
+                        .flex_col()
+                        // En mode rail replié (Tablette ou Desktop replié), afficher le champ de recherche
+                        // en haut uniquement quand la recherche est activée ; sur Mobile, c'est le rond loupe bas !
+                        .when(
+                            !is_mobile
+                                && is_collapsed_rail
+                                && (app.active_input == ActiveInput::Search
+                                    || !app.search_query.is_empty()),
+                            |d| {
                                 d.child(
                                     div()
-                                        .w(px(queue_width))
-                                        .h_full()
-                                        .flex_shrink_0()
-                                        .p(px(8.0))
-                                        .child(render_library_queue(app, &palette, cx)),
-                                )
-                            })
-                            .when(queue_open && !side_queue, |d| {
-                                d.child(
-                                    div()
-                                        .id("library-queue-backdrop")
-                                        .absolute()
-                                        .inset_0()
-                                        .occlude()
-                                        .bg(rgba_u8(0, 0, 0, 0.36))
-                                        .flex()
-                                        .flex_col()
-                                        .justify_end()
-                                        .items_center()
-                                        .p(px(8.0))
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            cx.stop_propagation();
-                                            this.library_queue_open = false;
-                                            cx.notify();
-                                        }))
-                                        .child(
-                                            div()
-                                                .w_full()
-                                                .max_w(px(440.0))
-                                                .h(gpui::relative(0.86))
-                                                .child(render_library_queue(app, &palette, cx)),
+                                        .px(px(pad_x))
+                                        .pt(px(12.0))
+                                        .pb(px(4.0))
+                                        .child(render_search_field(app, &palette, true, cx))
+                                        .with_animation(
+                                            ("rail-search-appear", app.search_anim_epoch),
+                                            Animation::new(Duration::from_millis(220))
+                                                .with_easing(ease_out_quint()),
+                                            move |el, t| {
+                                                el.opacity(0.15 + 0.85 * t)
+                                                    .pt(px(12.0 * t))
+                                                    .pr(px(pad_x + (1.0 - t) * 120.0))
+                                            },
                                         ),
                                 )
-                            }),
-                    )
-                    .when(show_player_bar, |d| {
-                        d.child(
-                            div()
-                                .w_full()
-                                .flex_shrink_0()
-                                .border_t_1()
-                                .border_color(palette.border)
-                                .child(render_player_bar(
-                                    app,
-                                    layout,
-                                    pane_width_px,
-                                    &player_palette,
-                                    cx,
-                                )),
+                            },
                         )
-                    })
-                    .when(is_mobile, |d| {
-                        d.child(render_mobile_bottom_nav(app, &palette, cx))
-                    }),
-            )
-            .into_any_element()
+                        .child(
+                            div()
+                                .relative()
+                                .flex_1()
+                                .min_h_0()
+                                .w_full()
+                                .overflow_hidden()
+                                .flex()
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .min_h_0()
+                                        .overflow_hidden()
+                                        .child(body_slot),
+                                )
+                                .when(show_player_bar || is_mobile, |d| {
+                                    d.child(
+                                        div()
+                                            .absolute()
+                                            .bottom_0()
+                                            .left_0()
+                                            .right_0()
+                                            .flex()
+                                            .flex_col()
+                                            .when(show_player_bar, |d| {
+                                                d.child(render_player_bar(
+                                                    app,
+                                                    layout,
+                                                    pane_width_px,
+                                                    &player_palette,
+                                                    cx,
+                                                ))
+                                            })
+                                            .when(is_mobile, |d| {
+                                                d.child(render_mobile_bottom_nav(
+                                                    app,
+                                                    &player_palette,
+                                                    cx,
+                                                ))
+                                            }),
+                                    )
+                                })
+                                .when(queue_open, |d| {
+                                    d.child(
+                                        div()
+                                            .id("library-queue-backdrop")
+                                            .absolute()
+                                            .inset_0()
+                                            .occlude()
+                                            .bg(rgba_u8(0, 0, 0, 0.36))
+                                            .flex()
+                                            .flex_col()
+                                            .justify_end()
+                                            .items_center()
+                                            .p(px(8.0))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.library_queue_open = false;
+                                                cx.notify();
+                                            }))
+                                            .child(
+                                                div()
+                                                    .w_full()
+                                                    .max_w(px(440.0))
+                                                    .h(gpui::relative(0.86))
+                                                    .child(render_library_queue(
+                                                        app, false, &palette, cx,
+                                                    )),
+                                            ),
+                                    )
+                                }),
+                        ),
+                )
+                .into_any_element()
         }
     };
 

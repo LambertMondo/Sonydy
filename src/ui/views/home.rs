@@ -221,6 +221,7 @@ fn render_scrollable_track_table(
                     .px(px(6.0))
                     .pt(px(2.0))
                     .child(render_track_table_header(
+                        this,
                         sortable,
                         this.settings.all_tracks_sort,
                         layout,
@@ -642,7 +643,6 @@ fn render_quick_resume_strip(
     let hover_border = palette.border_hover;
     let link_hover = palette.surface_hover;
     let scale = app.font_scale();
-    let resume_queue: Vec<i64> = app.all_track_ids.clone();
 
     let mut row = div().w_full().flex().items_center().gap(px(10.0));
     for (idx, track) in recent.into_iter().enumerate() {
@@ -654,7 +654,6 @@ fn render_quick_resume_strip(
         } else {
             "icons/play.svg"
         };
-        let queue_for_click = resume_queue.clone();
 
         let mut tile = div()
             .id(("quick-resume-tile", idx))
@@ -685,11 +684,8 @@ fn render_quick_resume_strip(
                 if this.current_track_id == Some(tid) && this.playback.track_id == Some(tid) {
                     this.toggle_play();
                 } else {
-                    this.play_track_with_context(
-                        tid,
-                        Some(queue_for_click.clone()),
-                        "Depuis « Reprendre l'écoute »",
-                    );
+                    let queue = this.all_track_ids.clone();
+                    this.play_track_with_context(tid, Some(queue), "Depuis « Reprendre l'écoute »");
                 }
                 cx.notify();
             }));
@@ -827,8 +823,11 @@ fn render_view_header(
     let played_count = app.most_played_ids.len();
     let first_id = active_ids.first().copied();
 
+    let compact_title = app.table_width.get() / scale < if is_mobile { 345.0 } else { 560.0 };
     let title = if is_popular {
         "Populaires"
+    } else if compact_title {
+        "Morceaux"
     } else {
         "Tous les morceaux"
     };
@@ -902,7 +901,7 @@ fn render_view_header(
                         .gap(px(2.0))
                         .child(
                             div()
-                                .text_size(px((if is_mobile { 21.0 } else { 25.0 }) * scale))
+                                .text_size(px((if is_mobile || compact_title { 21.0 } else { 25.0 }) * scale))
                                 .font_weight(gpui::FontWeight::EXTRA_BOLD)
                                 .text_color(palette.text_primary)
                                 .truncate()
@@ -1149,6 +1148,7 @@ pub fn render_search_view(
     } else if is_virtualized {
         Some(
             render_virtualized_track_list(
+                app,
                 "search-virtual-list",
                 Rc::clone(&queue),
                 TrackRowOptions {

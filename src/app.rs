@@ -877,6 +877,8 @@ pub struct SonydyApp {
     pub library_queue_visible_range: Rc<Cell<(usize, usize)>>,
     /// Liste virtualisée à hauteur variable de l'Accueil (en-tête scrollable + pistes)
     pub home_list_state: ListState,
+    pub lyrics: crate::ui::views::lyrics::Lyrics,
+    pub table_width: Cell<f32>,
     /// Signature `(nb_items, onglet, tri, layout)` pour ne réinitialiser `home_list_state` qu'au besoin
     pub home_list_sig: Cell<(usize, u8, u8, u8)>,
     /// État du rail alphabétique A–Z (actif uniquement pendant glisser/clic ou défilement en cours)
@@ -979,6 +981,8 @@ impl SonydyApp {
             library_queue_scroll_handle: UniformListScrollHandle::new(),
             library_queue_visible_range: Rc::new(Cell::new((0, 0))),
             home_list_state: ListState::new(0, ListAlignment::Top, px(220.0)),
+            lyrics: Default::default(),
+            table_width: Cell::new(0.0),
             home_list_sig: Cell::new((0, 255, 255, 255)),
             home_alpha_dragging: false,
             home_alpha_active_letter: None,
@@ -1226,6 +1230,28 @@ impl SonydyApp {
         });
     }
 
+    pub fn visible_queue(&self) -> &[i64] {
+        if self.queue.is_empty() {
+            &self.all_track_ids
+        } else {
+            &self.queue
+        }
+    }
+
+    pub fn remove_queued(&mut self, id: i64) {
+        if self.current_track_id == Some(id) || self.visible_queue().len() <= 1 {
+            self.show_toast("Le morceau en cours reste dans la file");
+            return;
+        }
+        if self.queue.is_empty() {
+            self.queue = self.all_track_ids.clone();
+            self.base_queue = self.queue.clone();
+        }
+        self.queue.retain(|&tid| tid != id);
+        self.base_queue.retain(|&tid| tid != id);
+        self.show_toast("Morceau retiré de la file");
+    }
+
     pub fn toggle_library_queue(&mut self) {
         self.library_queue_open = !self.library_queue_open;
         if self.library_queue_open {
@@ -1275,28 +1301,21 @@ impl SonydyApp {
     }
 
     /// Albums triés selon `album_sort` (A–Z, Artiste ou Année décroissante).
-    pub fn sorted_albums(&self) -> Vec<Album> {
-        let mut out = self.albums.clone();
+    pub fn sorted_album_indices(&self) -> Vec<usize> {
+        let mut out: Vec<_> = (0..self.albums.len()).collect();
         match self.album_sort {
-            AlbumSort::Alpha => {
-                out.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
-            }
-            AlbumSort::Artist => {
-                out.sort_by(|a, b| {
-                    a.artist
-                        .to_lowercase()
-                        .cmp(&b.artist.to_lowercase())
-                        .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
-                });
-            }
-            AlbumSort::Year => {
-                out.sort_by(|a, b| {
-                    b.year
-                        .unwrap_or(0)
-                        .cmp(&a.year.unwrap_or(0))
-                        .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
-                });
-            }
+            AlbumSort::Alpha => out.sort_by_cached_key(|&i| self.albums[i].title.to_lowercase()),
+            AlbumSort::Artist => out.sort_by_cached_key(|&i| {
+                let album = &self.albums[i];
+                (album.artist.to_lowercase(), album.title.to_lowercase())
+            }),
+            AlbumSort::Year => out.sort_by_cached_key(|&i| {
+                let album = &self.albums[i];
+                (
+                    std::cmp::Reverse(album.year.unwrap_or(0)),
+                    album.title.to_lowercase(),
+                )
+            }),
         }
         out
     }
@@ -1932,6 +1951,11 @@ impl SonydyApp {
         self.persist_settings();
     }
 
+    pub fn toggle_play_counts(&mut self) {
+        self.settings.show_play_counts = !self.settings.show_play_counts;
+        self.persist_settings();
+    }
+
     pub fn toggle_format_badges(&mut self) {
         self.settings.show_format_badges = !self.settings.show_format_badges;
         self.persist_settings();
@@ -2236,8 +2260,9 @@ impl SonydyApp {
             ActiveInput::Search => self.search_query.push_str(text),
             ActiveInput::QueueSearch => self.queue_search_query.push_str(text),
             ActiveInput::NewPlaylistName => match &mut self.modal {
-                ModalState::CreatePlaylist { name, .. }
-                | ModalState::EditPlaylist { name, .. } => name.push_str(text),
+                ModalState::CreatePlaylist { name, .. } | ModalState::EditPlaylist { name, .. } => {
+                    name.push_str(text)
+                }
                 _ => {}
             },
             ActiveInput::NewPlaylistDesc => match &mut self.modal {
@@ -2295,6 +2320,7 @@ impl Drop for SonydyApp {
 
 impl Render for SonydyApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.refresh_lyrics(cx);
         render_shell(self, window, cx)
     }
 }

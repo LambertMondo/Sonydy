@@ -50,7 +50,9 @@ pub fn render_settings_view(
                 } else {
                     gpui::transparent_black()
                 })
-                .when(selected, |d| d.border_1().border_color(palette.border_strong))
+                .when(selected, |d| {
+                    d.border_1().border_color(palette.border_strong)
+                })
                 .flex()
                 .items_center()
                 .text_size(px(12.6))
@@ -621,6 +623,18 @@ pub fn render_settings_view(
                                                 cx.notify();
                                             })),
                                         )
+                                        .into_any_element(),
+                                ))
+                                .child(setting_row(
+                                    false,
+                                    "Nombre de lectures",
+                                    "Afficher le compteur lorsque la largeur le permet",
+                                    toggle_switch("opt-counts", s.show_play_counts, palette)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.toggle_play_counts();
+                                            cx.notify();
+                                        }))
                                         .into_any_element(),
                                 ))
                                 .child(setting_row(
