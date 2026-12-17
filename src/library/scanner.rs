@@ -173,16 +173,26 @@ pub fn scan_track_file(path: &Path) -> Result<Track> {
 pub fn scan_folders(folders: &[PathBuf], db: &Database) -> ScanReport {
     let mut report = ScanReport::default();
     let mut found_paths = HashSet::new();
+    let mut scanned_roots = Vec::new();
+    let mut protected_roots = Vec::new();
 
     for root in folders {
-        if !root.exists() {
+        if !root.is_dir() {
+            protected_roots.push(root.as_path());
             continue;
         }
-        for entry in WalkDir::new(root)
-            .follow_links(true)
-            .into_iter()
-            .filter_map(|e| e.ok())
-        {
+        let previously_scanned = report.scanned;
+        let mut traversal_failed = false;
+        for entry in WalkDir::new(root).follow_links(true) {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(err) => {
+                    log::warn!("Parcours incomplet de {} : {err}", root.display());
+                    report.errors += 1;
+                    traversal_failed = true;
+                    continue;
+                }
+            };
             if !entry.file_type().is_file() {
                 continue;
             }
@@ -214,10 +224,22 @@ pub fn scan_folders(folders: &[PathBuf], db: &Database) -> ScanReport {
                 }
             }
         }
+        // Un point de montage peut rester visible sans ses fichiers audio après démontage.
+        if traversal_failed || report.scanned == previously_scanned {
+            protected_roots.push(root.as_path());
+        } else {
+            scanned_roots.push(root.as_path());
+        }
     }
 
-    if let Ok(removed) = db.remove_missing_under_roots(&found_paths, folders) {
-        report.removed = removed;
+    if !scanned_roots.is_empty() {
+        match db.remove_missing_under_roots(&found_paths, &scanned_roots, &protected_roots) {
+            Ok(removed) => report.removed = removed,
+            Err(err) => {
+                log::warn!("Impossible de retirer les pistes manquantes : {err}");
+                report.errors += 1;
+            }
+        }
     }
 
     log::info!(

@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 pub struct OutputShared {
     pub is_playing: AtomicBool,
+    pub output_failed: AtomicBool,
     pub muted: AtomicBool,
     pub volume_bits: AtomicU32,
     pub flush_requested: AtomicBool,
@@ -20,6 +21,7 @@ impl OutputShared {
     pub fn new(volume: f32) -> Self {
         Self {
             is_playing: AtomicBool::new(false),
+            output_failed: AtomicBool::new(false),
             muted: AtomicBool::new(false),
             volume_bits: AtomicU32::new(volume.clamp(0.0, 1.0).to_bits()),
             flush_requested: AtomicBool::new(false),
@@ -243,7 +245,15 @@ fn build_typed_stream<T>(
 where
     T: SizedSample + FromSample<f32>,
 {
-    let err_fn = |err| log::error!("Erreur du flux audio CPAL : {err}");
+    let error_shared = Arc::clone(&shared);
+    let err_fn = move |err: cpal::Error| {
+        match err.kind() {
+            cpal::ErrorKind::DeviceChanged => return,
+            cpal::ErrorKind::Xrun | cpal::ErrorKind::RealtimeDenied => {}
+            _ => error_shared.output_failed.store(true, Ordering::Release),
+        }
+        log::error!("Erreur du flux audio CPAL : {err}");
+    };
     let ch = out_channels.max(1);
     let mut detector = SubBassDetector::new(config.sample_rate);
 

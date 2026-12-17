@@ -766,18 +766,6 @@ pub fn render_settings_view(
                         )
                         .child(setting_row(
                             false,
-                            "Lecture sans coupure (Gapless)",
-                            "Enchaîne les pistes d'un album sans silence parasite",
-                            toggle_switch("opt-gapless", s.gapless, palette)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.toggle_gapless();
-                                    cx.notify();
-                                }))
-                                .into_any_element(),
-                        ))
-                        .child(setting_row(
-                            false,
                             "Rééchantillonnage haute fidélité",
                             "Préserve la clarté des fichiers 44.1 / 48 / 96 / 192 kHz",
                             toggle_switch("opt-resample", s.high_precision_resampling, palette)

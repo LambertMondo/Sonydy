@@ -532,6 +532,7 @@ impl SonydySession {
         let (finished_id, counted_id, err_msg) = self.audio.take_events();
 
         if snap.is_playing != self.playback.is_playing
+            || snap.active_device != self.playback.active_device
             || (snap.position_secs - self.playback.position_secs).abs() >= 0.25
             || (snap.duration_secs - self.playback.duration_secs).abs() >= 0.1
             || snap.track_id != self.playback.track_id
@@ -691,7 +692,6 @@ impl SonydySession {
         self.playback.track_id = Some(track.id);
         self.playback.duration_secs = track.duration_secs;
         self.playback.position_secs = 0.0;
-        self.playback.is_playing = true;
         self.refresh_blurred_backdrop();
 
         self.audio.send(AudioCommand::LoadAndPlay {
@@ -1933,11 +1933,6 @@ impl SonydyApp {
         self.persist_settings();
     }
 
-    pub fn toggle_gapless(&mut self) {
-        self.settings.gapless = !self.settings.gapless;
-        self.persist_settings();
-    }
-
     pub fn toggle_resampling(&mut self) {
         let next = !self.settings.high_precision_resampling;
         self.settings.high_precision_resampling = next;
@@ -1950,7 +1945,6 @@ impl SonydyApp {
         self.settings.output_device = device.clone();
         self.audio.send(AudioCommand::SetOutputDevice(device));
         self.persist_settings();
-        self.show_toast("Périphérique audio mis à jour");
     }
 
     pub fn refresh_output_devices(&mut self) {

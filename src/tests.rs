@@ -2,7 +2,7 @@ use crate::audio::decoder::DecodedSource;
 use crate::audio::resampler::StereoResampler;
 use crate::integrations::desktop;
 use crate::library::artwork::{cache_artwork_bytes, ensure_blurred_artwork, resolve_display_artwork};
-use crate::library::scanner::scan_track_file;
+use crate::library::scanner::{scan_folders, scan_track_file};
 use crate::models::{AccentPreset, Album, AppSettings, ThemeId, Track};
 use crate::storage::Database;
 use crate::theme::tokens::{contrast_ratio_rgb, paper_tint_for};
@@ -104,6 +104,56 @@ fn test_sqlite_tracks_favorites_play_counts_and_playlists() {
 
     db.delete_playlist(pl.id).unwrap();
     assert!(db.list_playlists().unwrap().is_empty());
+}
+
+#[test]
+fn test_rescan_preserves_tracks_from_an_unavailable_folder() {
+    let db = Database::open_in_memory().expect("open in-memory db");
+    let dir = temp_test_dir("unavailable-music-folder");
+    let external = dir.join("external");
+    let local = dir.join("local");
+    let detached = dir.join("detached");
+    std::fs::create_dir(&external).unwrap();
+    std::fs::create_dir(&local).unwrap();
+    let favorite = external.join("favorite.wav");
+    let deleted = local.join("deleted.wav");
+    let remaining = local.join("remaining.wav");
+    for path in [&favorite, &deleted, &remaining] {
+        std::fs::File::create(path).unwrap();
+    }
+    let folders = [external.clone(), local];
+    assert_eq!(scan_folders(&folders, &db).added_or_updated, 3);
+
+    let track = db
+        .list_all_tracks()
+        .unwrap()
+        .into_iter()
+        .find(|track| track.path == favorite)
+        .unwrap();
+    db.set_favorite(track.id, true).unwrap();
+    db.increment_play_count(track.id).unwrap();
+    let playlist = db.create_playlist("Voyage", "").unwrap();
+    db.add_track_to_playlist(playlist.id, track.id).unwrap();
+
+    std::fs::rename(&external, &detached).unwrap();
+    std::fs::remove_file(&deleted).unwrap();
+    assert_eq!(scan_folders(&folders, &db).removed, 1);
+    std::fs::create_dir(&external).unwrap();
+    assert_eq!(scan_folders(&folders, &db).removed, 0);
+    std::fs::remove_dir(&external).unwrap();
+    std::fs::rename(&detached, &external).unwrap();
+    assert_eq!(scan_folders(&folders, &db).added_or_updated, 0);
+
+    let tracks = db.list_all_tracks().unwrap();
+    assert_eq!(tracks.len(), 2);
+    let restored = tracks.iter().find(|item| item.path == favorite).unwrap();
+    assert_eq!(restored.id, track.id);
+    assert!(restored.is_favorite);
+    assert_eq!(restored.play_count, 1);
+    assert!(restored.last_played_at.is_some());
+    assert_eq!(db.list_playlists().unwrap()[0].track_ids, vec![track.id]);
+
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -564,6 +614,20 @@ fn test_track_table_sort_cycling_and_most_played_family() {
         assert!(fg.a > 0.99);
         assert!(bg.a > 0.05 && bg.a < 0.5);
     }
+}
+
+#[test]
+fn test_settings_load_with_legacy_gapless_field() {
+    let settings: AppSettings = serde_json::from_str(
+        r#"{"settings_schema_version":2,"gapless":true,"volume":0.25,
+            "high_precision_resampling":false,"output_device":"DAC USB"}"#,
+    )
+    .unwrap();
+
+    assert_eq!(settings.volume, 0.25);
+    assert!(!settings.high_precision_resampling);
+    assert_eq!(settings.output_device.as_deref(), Some("DAC USB"));
+    assert!(serde_json::to_value(settings).unwrap().get("gapless").is_none());
 }
 
 #[test]

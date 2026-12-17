@@ -2,7 +2,7 @@ use crate::audio::decoder::DecodedSource;
 use crate::audio::output::{AudioOutput, OutputShared};
 use crate::audio::resampler::StereoResampler;
 use ringbuf::traits::{Observer, Producer, Split};
-use ringbuf::{HeapProd, HeapRb};
+use ringbuf::{HeapCons, HeapRb};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -11,6 +11,7 @@ use std::thread;
 use std::time::Duration;
 
 const RING_CAPACITY_SAMPLES: usize = 48_000 * 2; // ~1 seconde stéréo @ 48 kHz (384 Ko)
+const NO_OUTPUT: &str = "Aucune sortie audio disponible";
 
 #[derive(Debug, Clone)]
 pub enum AudioCommand {
@@ -93,6 +94,12 @@ impl AudioEngine {
                     shared_clone,
                     output_device,
                     high_precision,
+                    |preferred, consumer, shared| {
+                        let output = AudioOutput::open(preferred, consumer, shared)?;
+                        let rate = output.sample_rate;
+                        let name = output.device_name.clone();
+                        Ok((output, rate, name))
+                    },
                 );
             })
             .expect("Impossible de lancer le thread audio");
@@ -143,44 +150,59 @@ struct ActiveTrack {
     last_observed_pos: f64,
 }
 
-fn open_output_with_ring(
-    preferred_device: Option<&str>,
-    shared: Arc<OutputShared>,
-) -> (Option<AudioOutput>, HeapProd<f32>, u32, String) {
-    let rb = HeapRb::<f32>::new(RING_CAPACITY_SAMPLES);
-    let (prod, cons) = rb.split();
-    match AudioOutput::open(preferred_device, cons, shared) {
-        Ok(out) => {
-            let sr = out.sample_rate;
-            let name = out.device_name.clone();
-            (Some(out), prod, sr, name)
-        }
-        Err(err) => {
-            log::error!("Impossible d'ouvrir la sortie audio CPAL : {err}");
-            (
-                None,
-                prod,
-                48_000,
-                "Aucune sortie audio détectée".to_string(),
-            )
-        }
+impl ActiveTrack {
+    fn restore_output(
+        &mut self,
+        position: f64,
+        rate: u32,
+        high_precision: bool,
+    ) -> anyhow::Result<()> {
+        let resampler = StereoResampler::new(self.source.sample_rate(), rate, high_precision)?;
+        let position = self.source.seek(position)?;
+        self.resampler = resampler;
+        self.base_position_secs = position;
+        self.last_observed_pos = position;
+        self.eof_reached = false;
+        Ok(())
     }
 }
 
-fn audio_thread_main(
+fn audio_thread_main<S>(
     rx: Receiver<AudioCommand>,
     snapshot: Arc<Mutex<PlaybackSnapshot>>,
     shared: Arc<OutputShared>,
     mut preferred_device: Option<String>,
     mut high_precision: bool,
+    mut open_device: impl FnMut(
+        Option<&str>,
+        HeapCons<f32>,
+        Arc<OutputShared>,
+    ) -> anyhow::Result<(S, u32, String)>,
 ) {
-    let (mut output, mut prod, mut out_rate, active_device) =
-        open_output_with_ring(preferred_device.as_deref(), Arc::clone(&shared));
-
-    {
+    let mut open_output = |preferred: Option<&str>, report_error: bool| {
+        shared.output_failed.store(false, Ordering::Release);
+        shared.flush_requested.store(false, Ordering::Release);
+        let (prod, cons) = HeapRb::<f32>::new(RING_CAPACITY_SAMPLES).split();
+        let result = open_device(preferred, cons, Arc::clone(&shared));
         let mut s = snapshot.lock().unwrap();
-        s.active_device = active_device;
-    }
+        match result {
+            Ok((stream, rate, name)) => {
+                s.active_device = name;
+                s.last_error = None;
+                Some((stream, prod, rate))
+            }
+            Err(err) => {
+                log::error!("Impossible d'ouvrir la sortie audio : {err}");
+                s.active_device = NO_OUTPUT.to_string();
+                s.is_playing = false;
+                if report_error {
+                    s.last_error = Some(format!("{NO_OUTPUT} : {err}"));
+                }
+                None
+            }
+        }
+    };
+    let mut output = open_output(preferred_device.as_deref(), false);
 
     let mut active: Option<ActiveTrack> = None;
     let mut decoded_scratch: Vec<f32> = Vec::with_capacity(8192);
@@ -189,6 +211,19 @@ fn audio_thread_main(
     let mut overflow_offset: usize = 0;
 
     loop {
+        if shared.output_failed.swap(false, Ordering::AcqRel) {
+            shared.is_playing.store(false, Ordering::Release);
+            drop(output.take());
+            overflow_queue.clear();
+            overflow_offset = 0;
+            shared.frames_played.store(0, Ordering::Release);
+            let mut s = snapshot.lock().unwrap();
+            s.is_playing = false;
+            s.active_device = NO_OUTPUT.to_string();
+            s.last_error =
+                Some("Sortie audio interrompue. Relancez la lecture pour réessayer.".into());
+        }
+
         // 1. Traiter toutes les commandes en attente sans bloquer
         while let Ok(cmd) = rx.try_recv() {
             match cmd {
@@ -202,15 +237,23 @@ fn audio_thread_main(
                     shared.frames_played.store(0, Ordering::Release);
                     overflow_queue.clear();
                     overflow_offset = 0;
+                    active = None;
+                    {
+                        let mut s = snapshot.lock().unwrap();
+                        s.track_id = None;
+                        s.is_playing = false;
+                        s.position_secs = 0.0;
+                        s.duration_secs = 0.0;
+                        s.finished_track_id = None;
+                    }
 
                     if output.is_none() {
-                        let (o, p, sr, name) =
-                            open_output_with_ring(preferred_device.as_deref(), Arc::clone(&shared));
-                        output = o;
-                        prod = p;
-                        out_rate = sr;
-                        snapshot.lock().unwrap().active_device = name;
+                        output = open_output(preferred_device.as_deref(), true);
                     }
+                    let Some((_, _, out_rate)) = output.as_ref() else {
+                        continue;
+                    };
+                    let out_rate = *out_rate;
 
                     match DecodedSource::open(&path, out_rate) {
                         Ok(source) => {
@@ -257,22 +300,53 @@ fn audio_thread_main(
                         }
                     }
                 }
-                AudioCommand::Play => {
-                    if active.is_some() {
-                        shared.is_playing.store(true, Ordering::Release);
-                        snapshot.lock().unwrap().is_playing = true;
+                AudioCommand::Play | AudioCommand::TogglePlay | AudioCommand::SetOutputDevice(_) => {
+                    let was_playing = shared.is_playing.load(Ordering::Acquire);
+                    let should_play = match cmd {
+                        AudioCommand::SetOutputDevice(device) => {
+                            preferred_device = device;
+                            shared.is_playing.store(false, Ordering::Release);
+                            drop(output.take());
+                            overflow_queue.clear();
+                            overflow_offset = 0;
+                            shared.frames_played.store(0, Ordering::Release);
+                            was_playing
+                        }
+                        _ if active.is_none() => continue,
+                        AudioCommand::TogglePlay => !was_playing,
+                        _ => true,
+                    };
+
+                    if output.is_none() {
+                        output = open_output(preferred_device.as_deref(), true);
+                        let Some((_, _, rate)) = output.as_ref() else {
+                            continue;
+                        };
+                        if let Some(track) = active.as_mut() {
+                            let position = snapshot.lock().unwrap().position_secs;
+                            let restored = track.restore_output(position, *rate, high_precision);
+                            let mut s = snapshot.lock().unwrap();
+                            match restored {
+                                Ok(()) => s.position_secs = track.base_position_secs,
+                                Err(err) => {
+                                    active = None;
+                                    s.track_id = None;
+                                    s.position_secs = 0.0;
+                                    s.duration_secs = 0.0;
+                                    s.is_playing = false;
+                                    s.last_error =
+                                        Some(format!("Impossible de reprendre la piste : {err}"));
+                                }
+                            }
+                        }
                     }
+                    let playing = should_play && active.is_some();
+                    shared.is_playing.store(playing, Ordering::Release);
+                    snapshot.lock().unwrap().is_playing = playing;
                 }
                 AudioCommand::Pause => {
                     shared.is_playing.store(false, Ordering::Release);
                     snapshot.lock().unwrap().is_playing = false;
-                }
-                AudioCommand::TogglePlay => {
-                    if active.is_some() {
-                        let next = !shared.is_playing.load(Ordering::Acquire);
-                        shared.is_playing.store(next, Ordering::Release);
-                        snapshot.lock().unwrap().is_playing = next;
-                    }
                 }
                 AudioCommand::Seek(target_secs) => {
                     if let Some(tr) = &mut active {
@@ -309,36 +383,12 @@ fn audio_thread_main(
                     shared.muted.store(muted, Ordering::Relaxed);
                     snapshot.lock().unwrap().muted = muted;
                 }
-                AudioCommand::SetOutputDevice(dev) => {
-                    preferred_device = dev;
-                    let was_playing = shared.is_playing.load(Ordering::Acquire);
-                    shared.is_playing.store(false, Ordering::Release);
-                    drop(output.take());
-                    overflow_queue.clear();
-                    overflow_offset = 0;
-
-                    let (o, p, sr, name) =
-                        open_output_with_ring(preferred_device.as_deref(), Arc::clone(&shared));
-                    output = o;
-                    prod = p;
-                    out_rate = sr;
-                    if let Some(tr) = &mut active {
-                        if let Ok(r) =
-                            StereoResampler::new(tr.source.sample_rate(), out_rate, high_precision)
-                        {
-                            tr.resampler = r;
-                        }
-                        tr.base_position_secs = snapshot.lock().unwrap().position_secs;
-                        shared.frames_played.store(0, Ordering::Release);
-                    }
-                    shared.is_playing.store(was_playing && active.is_some(), Ordering::Release);
-                    snapshot.lock().unwrap().active_device = name;
-                }
                 AudioCommand::SetHighPrecisionResampling(hp) => {
                     high_precision = hp;
                     if let Some(tr) = &mut active
+                        && let Some((_, _, rate)) = output.as_ref()
                         && let Ok(r) =
-                            StereoResampler::new(tr.source.sample_rate(), out_rate, high_precision)
+                            StereoResampler::new(tr.source.sample_rate(), *rate, high_precision)
                     {
                         tr.resampler = r;
                     }
@@ -363,7 +413,8 @@ fn audio_thread_main(
 
         // 2. Remplir le tampon lock-free si une piste est active
         let mut did_work = false;
-        if let Some(tr) = &mut active {
+        if let (Some(tr), Some((_, prod, out_rate))) = (&mut active, &mut output) {
+            let out_rate = *out_rate;
             // D'abord pousser le reliquat non écrit dans le ring buffer
             if overflow_offset < overflow_queue.len() && prod.vacant_len() >= 2 {
                 let remaining = &overflow_queue[overflow_offset..];
@@ -469,5 +520,112 @@ fn audio_thread_main(
         if !did_work {
             thread::sleep(Duration::from_millis(12));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicBool;
+    use std::time::Instant;
+
+    #[test]
+    fn playback_recovers_when_audio_output_returns() {
+        let dir = std::env::temp_dir().join(format!("sonydy-output-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("silence.wav");
+        let sample_rate = 48_000u32;
+        let data_len = sample_rate * 2 * 3;
+        let mut wav = b"RIFF".to_vec();
+        wav.extend((36 + data_len).to_le_bytes());
+        wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+        wav.extend(sample_rate.to_le_bytes());
+        wav.extend((sample_rate * 2).to_le_bytes());
+        wav.extend(b"\x02\0\x10\0data");
+        wav.extend(data_len.to_le_bytes());
+        wav.resize(44 + data_len as usize, 0);
+        std::fs::write(&path, wav).unwrap();
+
+        let (tx, rx) = mpsc::channel();
+        let snapshot = Arc::new(Mutex::new(PlaybackSnapshot::default()));
+        let shared = Arc::new(OutputShared::new(0.78));
+        let available = Arc::new(AtomicBool::new(false));
+        let worker = {
+            let snapshot = Arc::clone(&snapshot);
+            let shared = Arc::clone(&shared);
+            let available = Arc::clone(&available);
+            thread::spawn(move || {
+                audio_thread_main(rx, snapshot, shared, None, false, |_, consumer, _| {
+                    if !available.load(Ordering::Acquire) {
+                        anyhow::bail!("Sortie de test débranchée");
+                    }
+                    Ok((consumer, sample_rate, "Sortie de test".into()))
+                });
+            })
+        };
+        let wait_for = |predicate: &dyn Fn(&PlaybackSnapshot) -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            loop {
+                let state = snapshot.lock().unwrap().clone();
+                if predicate(&state) {
+                    return state;
+                }
+                assert!(Instant::now() < deadline, "État audio inattendu : {state:?}");
+                thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let load = AudioCommand::LoadAndPlay {
+            track_id: 42,
+            path,
+            duration_secs: 3.0,
+        };
+
+        tx.send(load.clone()).unwrap();
+        let unavailable = wait_for(&|s| s.last_error.is_some());
+        assert_eq!(unavailable.active_device, NO_OUTPUT);
+        assert_eq!(unavailable.track_id, None);
+        assert!(!unavailable.is_playing);
+        assert!(!shared.is_playing.load(Ordering::Acquire));
+
+        available.store(true, Ordering::Release);
+        tx.send(load).unwrap();
+        assert_eq!(wait_for(&|s| s.is_playing).track_id, Some(42));
+        tx.send(AudioCommand::Seek(0.5)).unwrap();
+        let position_before_loss = wait_for(&|s| (s.position_secs - 0.5).abs() < 0.05).position_secs;
+
+        available.store(false, Ordering::Release);
+        shared.output_failed.store(true, Ordering::Release);
+        let disconnected = wait_for(&|s| !s.is_playing && s.last_error.is_some());
+        assert_eq!(disconnected.position_secs, position_before_loss);
+        assert_eq!(disconnected.active_device, NO_OUTPUT);
+        assert_eq!(disconnected.track_id, Some(42));
+        assert!(disconnected.finished_track_id.is_none());
+
+        tx.send(AudioCommand::TogglePlay).unwrap();
+        wait_for(&|s| {
+            s.last_error
+                .as_deref()
+                .is_some_and(|err| err.starts_with(NO_OUTPUT))
+        });
+        assert!(!shared.is_playing.load(Ordering::Acquire));
+
+        available.store(true, Ordering::Release);
+        tx.send(AudioCommand::TogglePlay).unwrap();
+        let resumed = wait_for(&|s| s.is_playing);
+        assert_eq!(resumed.track_id, Some(42));
+        assert!((resumed.position_secs - position_before_loss).abs() < 0.05);
+        assert!(resumed.last_error.is_none());
+
+        available.store(false, Ordering::Release);
+        tx.send(AudioCommand::SetOutputDevice(Some("Débranchée".into())))
+            .unwrap();
+        let switch_failed = wait_for(&|s| !s.is_playing && s.last_error.is_some());
+        assert_eq!(switch_failed.active_device, NO_OUTPUT);
+        assert_eq!(switch_failed.position_secs, resumed.position_secs);
+        assert!(!shared.is_playing.load(Ordering::Acquire));
+
+        tx.send(AudioCommand::Shutdown).unwrap();
+        worker.join().unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

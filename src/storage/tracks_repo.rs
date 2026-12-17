@@ -219,7 +219,8 @@ impl Database {
     pub fn remove_missing_under_roots(
         &self,
         found_paths: &HashSet<PathBuf>,
-        roots: &[PathBuf],
+        scanned_roots: &[&Path],
+        protected_roots: &[&Path],
     ) -> Result<usize> {
         let conn = self.conn.lock().expect("SQLite mutex poisoned");
         let mut stmt = conn.prepare("SELECT id, path FROM tracks")?;
@@ -235,8 +236,11 @@ impl Database {
 
         let mut removed = 0;
         for (id, path) in existing {
-            let under_root = roots.iter().any(|root| path.starts_with(root));
-            if under_root && !found_paths.contains(&path) && !path.exists() {
+            if !found_paths.contains(&path)
+                && scanned_roots.iter().any(|root| path.starts_with(root))
+                && !protected_roots.iter().any(|root| path.starts_with(root))
+                && matches!(path.try_exists(), Ok(false))
+            {
                 conn.execute("DELETE FROM tracks WHERE id = ?1", params![id])?;
                 removed += 1;
             }
