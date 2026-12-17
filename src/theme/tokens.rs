@@ -168,6 +168,9 @@ impl ThemePalette {
         let glass_alpha = (settings.glass_opacity.clamp(55, 96) as f32) / 100.0;
 
         let mut palette = match settings.theme {
+            ThemeId::Graphite | ThemeId::Argent | ThemeId::Minuit => {
+                super::osmose::palette(settings.theme, glass_alpha)
+            }
             ThemeId::CreamyWhite => creamy_white::palette(glass_alpha),
             ThemeId::DeepBlack => deep_black::palette(glass_alpha),
             ThemeId::CreamyDarcula => creamy_darcula::palette(glass_alpha),
@@ -179,7 +182,8 @@ impl ThemePalette {
             let accent = rgba_u8(accent_rgb[0], accent_rgb[1], accent_rgb[2], 1.0);
             palette.accent = accent;
             palette.accent_rgb = accent_rgb;
-            palette.accent_contrast = rgba_u8(contrast_rgb[0], contrast_rgb[1], contrast_rgb[2], 1.0);
+            palette.accent_contrast =
+                rgba_u8(contrast_rgb[0], contrast_rgb[1], contrast_rgb[2], 1.0);
             palette.accent_soft = accent.opacity(if is_dark { 0.16 } else { 0.12 });
             palette.border_hover = accent.opacity(0.38);
             palette.tinted_bg = accent.opacity(if is_dark { 0.12 } else { 0.08 });
@@ -199,7 +203,9 @@ impl ThemePalette {
 
                 // Cadre barre haute + rail : une seule couleur unifiée 100 % opaque légèrement
                 // nuancée par la teinte unique du morceau (zéro calques empilés = zéro bordure parasite)
-                let chrome_base = if !palette.is_dark {
+                let chrome_base = if ThemeId::OSMOSE.contains(&settings.theme) {
+                    palette.window_bg_rgb
+                } else if !palette.is_dark {
                     [248, 245, 239]
                 } else if settings.theme == ThemeId::DeepBlack {
                     [10, 10, 10]
@@ -213,7 +219,7 @@ impl ThemePalette {
                 palette.sidebar_bg = chrome_col;
 
                 // En thème clair Blanc Crème : papier teinté WCAG AA >= 4.5:1
-                if !palette.is_dark {
+                if settings.theme == ThemeId::CreamyWhite {
                     let tinted = paper_tint_for(
                         palette.window_bg_rgb,
                         c1,
@@ -237,11 +243,7 @@ impl ThemePalette {
     /// un seul quad GPU (dégradé doux d'une seule couleur sur le fond du thème) ->
     /// zéro superposition, zéro parasite sur les bordures arrondies.
     pub fn now_playing_background(&self) -> Background {
-        let base = if self.is_dark {
-            self.window_bg_rgb
-        } else {
-            [253, 251, 247]
-        };
+        let base = self.window_bg_rgb;
         let (hi, lo) = if self.is_dark {
             (0.34, 0.08)
         } else {
@@ -262,13 +264,7 @@ impl ThemePalette {
         if !ambient_enabled {
             return self.surface_elevated.into();
         }
-        let base = if !self.is_dark {
-            [255, 254, 251]
-        } else if self.no_shadows {
-            [24, 24, 24]
-        } else {
-            [48, 44, 56]
-        };
+        let base = self.surface_rgb;
         let alpha = (self.glass_alpha + 0.115).clamp(0.84, 0.96);
         let (hi, lo) = if self.is_dark {
             (0.24, 0.10)
@@ -290,13 +286,7 @@ impl ThemePalette {
         if !ambient_enabled {
             return self.surface_elevated.into();
         }
-        let base = if !self.is_dark {
-            [255, 254, 252]
-        } else if self.no_shadows {
-            [28, 28, 28]
-        } else {
-            [52, 48, 60]
-        };
+        let base = self.surface_rgb;
         let alpha = (self.glass_alpha + 0.14).clamp(0.86, 0.97);
         let (hi, lo) = if self.is_dark {
             (0.14, 0.05)
@@ -336,6 +326,10 @@ impl ThemePalette {
 
     pub fn preview_swatch(theme: ThemeId) -> (Hsla, Hsla, Hsla, Hsla) {
         match theme {
+            ThemeId::Graphite | ThemeId::Argent | ThemeId::Minuit => {
+                let p = super::osmose::palette(theme, 0.76);
+                (p.window_bg, p.surface, p.accent, p.text_secondary)
+            }
             ThemeId::CreamyWhite => (
                 rgba_u8(253, 251, 247, 1.0),
                 rgba_u8(255, 255, 255, 1.0),

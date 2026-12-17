@@ -38,7 +38,14 @@ pub fn artwork_box(
     radius_px: f32,
     palette: &ThemePalette,
 ) -> Div {
-    artwork_box_with_tier(artwork_path, seed, size_px, radius_px, size_px > 190.0, palette)
+    artwork_box_with_tier(
+        artwork_path,
+        seed,
+        size_px,
+        radius_px,
+        size_px > 190.0,
+        palette,
+    )
 }
 
 /// Variante à niveau de texture explicite (`use_large`) pour animer la taille d'une pochette
@@ -108,7 +115,11 @@ pub fn artwork_box_pulsing(
                     0,
                     0,
                     0,
-                    if palette.is_dark { 0.30 } else { 0.14 + p * 0.06 },
+                    if palette.is_dark {
+                        0.30
+                    } else {
+                        0.14 + p * 0.06
+                    },
                 ),
                 offset: point(px(0.0), px(10.0)),
                 blur_radius: px(24.0 + p * 8.0),
@@ -150,4 +161,40 @@ pub fn artwork_box_pulsing(
         (size_px * 0.34).clamp(16.0, 56.0),
         rgba_u8(255, 252, 246, 0.85),
     ))
+}
+
+/// Le flou est calculé une fois par pochette. Seule son opacité suit le son.
+pub fn halo(app: &crate::app::SonydyApp, palette: &ThemePalette) -> Div {
+    let bg = palette.surface;
+    div()
+        .absolute()
+        .inset_0()
+        .rounded_t(px(19.))
+        .overflow_hidden()
+        .bg(bg)
+        .when(app.settings.ambient_glow, |d| {
+            d.when_some(app.blurred_backdrop.clone(), |d, path| {
+                let opacity = if palette.is_dark { 0.5 } else { 0.32 };
+                d.child(
+                    img(path)
+                        .absolute()
+                        .inset_0()
+                        .size_full()
+                        .rounded_t(px(19.))
+                        .object_fit(ObjectFit::Cover)
+                        .opacity(opacity + 0.38 * app.visual_beat),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded_t(px(19.))
+                        .bg(linear_gradient(
+                            180.,
+                            linear_color_stop(bg.opacity(0.1), 0.),
+                            linear_color_stop(bg, 0.78),
+                        )),
+                )
+            })
+        })
 }

@@ -414,7 +414,10 @@ impl SonydySession {
                 .then_with(|| b.last_played_at.cmp(&a.last_played_at))
                 .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
         });
-        self.most_played_ids = played_order.into_iter().map(|i| self.tracks[i].id).collect();
+        self.most_played_ids = played_order
+            .into_iter()
+            .map(|i| self.tracks[i].id)
+            .collect();
     }
 
     pub fn set_all_tracks_sort(&mut self, sort: AllTracksSort) {
@@ -726,7 +729,9 @@ impl SonydySession {
     pub fn play_or_resume(&mut self) {
         if self.playback.track_id.is_some() {
             self.audio.send(AudioCommand::Play);
-        } else if let Some(id) = self.current_track_id.or_else(|| self.tracks.first().map(|t| t.id))
+        } else if let Some(id) = self
+            .current_track_id
+            .or_else(|| self.tracks.first().map(|t| t.id))
         {
             self.play_track(id, None);
         }
@@ -735,7 +740,9 @@ impl SonydySession {
     pub fn toggle_play(&mut self) {
         if self.playback.track_id.is_some() {
             self.audio.send(AudioCommand::TogglePlay);
-        } else if let Some(id) = self.current_track_id.or_else(|| self.tracks.first().map(|t| t.id))
+        } else if let Some(id) = self
+            .current_track_id
+            .or_else(|| self.tracks.first().map(|t| t.id))
         {
             self.play_track(id, None);
         }
@@ -887,6 +894,10 @@ pub struct SonydyApp {
     pub home_scroll_active_until: Option<Instant>,
     /// Niveau visuel lissé `[0.0 ..= 1.0]` du rebond rythmique de la pochette en lecteur ouvert
     pub visual_beat: f32,
+    pub waveform: Option<Rc<[f32; crate::audio::waveform::BARS]>>,
+    waveform_track: Option<i64>,
+    waveform_loading: bool,
+    player_visible: bool,
     /// Redimensionnement libre du panneau File d'attente en cours
     pub queue_resizing: bool,
     /// Piste précédente connue par l'UI (pour purger ses textures `_sq` / `_blur2` dès changement)
@@ -988,6 +999,10 @@ impl SonydyApp {
             home_alpha_active_letter: None,
             home_scroll_active_until: None,
             visual_beat: 0.0,
+            waveform: None,
+            waveform_track: None,
+            waveform_loading: false,
+            player_visible: false,
             queue_resizing: false,
             last_art_track_id: init_track_id,
             last_art_paths: init_art_paths,
@@ -1056,15 +1071,16 @@ impl SonydyApp {
         })
         .detach();
 
-        // Boucle rythmique 60 Hz calibrée sur la vidéo showcase :
+        // Halo synchronisé à 31 Hz, sans nouveau décodage de la pochette.
         // strictement dormante (220 ms, 0 redessin, 0 % CPU) hors lecteur ouvert ou en pause.
         cx.spawn(async move |this, cx| {
             loop {
                 let is_active = this
                     .update(cx, |app, cx| {
-                        let pulse_on = app.now_playing_open
+                        let pulse_on = app.player_visible
                             && app.playback.is_playing
-                            && app.settings.beat_pulse;
+                            && app.settings.beat_pulse
+                            && app.settings.ambient_glow;
                         if pulse_on {
                             let target = app.audio.beat_energy();
                             let prev = app.visual_beat;
@@ -1088,7 +1104,7 @@ impl SonydyApp {
                 let Some(active) = is_active else {
                     break;
                 };
-                let sleep_ms = if active { 16 } else { 220 };
+                let sleep_ms = if active { 32 } else { 220 };
                 cx.background_executor()
                     .timer(Duration::from_millis(sleep_ms))
                     .await;
@@ -1228,6 +1244,50 @@ impl SonydyApp {
         self.image_cache.update(cx, |cache, cx| {
             cache.retain_only(&keep, window, cx);
         });
+    }
+
+    fn refresh_waveform(&mut self, cx: &mut Context<Self>) {
+        if self.current_track_id == self.waveform_track {
+            return;
+        }
+        self.waveform = None;
+        if self.waveform_loading {
+            return;
+        }
+        let Some(track) = self.current_track() else {
+            return;
+        };
+        let (id, path, duration) = (track.id, track.path.clone(), track.duration_secs);
+        self.waveform_loading = true;
+        self.waveform_track = Some(id);
+        cx.spawn(async move |this, cx| {
+            // Attendre que le choix se stabilise pendant une rafale de « suivant ».
+            cx.background_executor()
+                .timer(Duration::from_millis(300))
+                .await;
+            let ready = this
+                .update(cx, |app, _| {
+                    app.current_track_id == Some(id) && app.player_visible
+                })
+                .unwrap_or(false);
+            let wave = if ready {
+                cx.background_executor()
+                    .spawn(async move { crate::audio::waveform::analyze(&path, duration) })
+                    .await
+            } else {
+                None
+            };
+            let _ = this.update(cx, |app, cx| {
+                app.waveform_loading = false;
+                if ready && app.current_track_id == Some(id) {
+                    app.waveform = wave.map(Rc::new)
+                } else {
+                    app.waveform_track = None;
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub fn visible_queue(&self) -> &[i64] {
@@ -2141,7 +2201,8 @@ impl SonydyApp {
             return;
         }
 
-        if key == "tab" && self.active_input == ActiveInput::None && self.modal == ModalState::None {
+        if key == "tab" && self.active_input == ActiveInput::None && self.modal == ModalState::None
+        {
             if mods.shift {
                 window.focus_prev();
             } else {
@@ -2283,8 +2344,7 @@ impl SonydyApp {
                 self.queue_search_query.pop();
             }
             ActiveInput::NewPlaylistName => match &mut self.modal {
-                ModalState::CreatePlaylist { name, .. }
-                | ModalState::EditPlaylist { name, .. } => {
+                ModalState::CreatePlaylist { name, .. } | ModalState::EditPlaylist { name, .. } => {
                     name.pop();
                 }
                 _ => {}
@@ -2320,6 +2380,15 @@ impl Drop for SonydyApp {
 
 impl Render for SonydyApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let wide =
+            crate::ui::layout::LayoutMode::from_width(window.viewport_size().width).is_wide();
+        self.player_visible = self.now_playing_open
+            || (wide
+                && (self.active_view != ActiveView::Settings || !self.search_query.is_empty()));
+        if self.player_visible {
+            self.refresh_waveform(cx);
+        }
+        self.player_visible |= self.active_view != ActiveView::Settings && !self.mobile_search_open;
         self.refresh_lyrics(cx);
         render_shell(self, window, cx)
     }
@@ -2330,7 +2399,9 @@ fn collect_active_track_art_paths(session: &SonydySession) -> Vec<PathBuf> {
     if let Some(blur) = &session.blurred_backdrop {
         paths.push(blur.clone());
     }
-    if let Some(art) = session.current_track().and_then(|t| t.artwork_path.as_deref())
+    if let Some(art) = session
+        .current_track()
+        .and_then(|t| t.artwork_path.as_deref())
         && let Some(sq) = resolve_display_artwork(art, true)
     {
         paths.push(sq);

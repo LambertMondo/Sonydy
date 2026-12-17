@@ -5,13 +5,20 @@ use std::path::PathBuf;
 #[serde(rename_all = "kebab-case")]
 pub enum ThemeId {
     #[default]
+    Graphite,
+    Argent,
+    Minuit,
     CreamyWhite,
     DeepBlack,
     CreamyDarcula,
 }
 
 impl ThemeId {
-    pub const ALL: [ThemeId; 3] = [
+    pub const OSMOSE: [Self; 3] = [Self::Graphite, Self::Argent, Self::Minuit];
+    pub const ALL: [ThemeId; 6] = [
+        Self::Graphite,
+        Self::Argent,
+        Self::Minuit,
         ThemeId::CreamyWhite,
         ThemeId::DeepBlack,
         ThemeId::CreamyDarcula,
@@ -19,6 +26,9 @@ impl ThemeId {
 
     pub fn display_name(self) -> &'static str {
         match self {
+            Self::Graphite => "Graphite",
+            Self::Argent => "Argent",
+            Self::Minuit => "Minuit",
             ThemeId::CreamyWhite => "Glassy Blanc Crème",
             ThemeId::DeepBlack => "Noir Profond",
             ThemeId::CreamyDarcula => "Darcula Crémeux",
@@ -27,6 +37,9 @@ impl ThemeId {
 
     pub fn description(self) -> &'static str {
         match self {
+            Self::Graphite => "Anthracite et orange incandescent",
+            Self::Argent => "Gris minéral et bleu électrique",
+            Self::Minuit => "Bleu profond et violet lumineux",
             ThemeId::CreamyWhite => "Porcelaine chaude & verre lumineux",
             ThemeId::DeepBlack => "Obsidienne OLED & verre fumé",
             ThemeId::CreamyDarcula => "Ardoise veloutée & parchemin doux",
@@ -34,7 +47,7 @@ impl ThemeId {
     }
 
     pub fn is_dark(self) -> bool {
-        !matches!(self, ThemeId::CreamyWhite)
+        !matches!(self, ThemeId::CreamyWhite | Self::Argent)
     }
 }
 
@@ -162,7 +175,10 @@ impl AllTracksSort {
     }
 
     pub fn is_duration(self) -> bool {
-        matches!(self, AllTracksSort::DurationDesc | AllTracksSort::DurationAsc)
+        matches!(
+            self,
+            AllTracksSort::DurationDesc | AllTracksSort::DurationAsc
+        )
     }
 
     pub fn next_alpha(self) -> Self {
@@ -280,7 +296,7 @@ impl Default for AppSettings {
         }
         Self {
             settings_schema_version: CURRENT_SETTINGS_SCHEMA,
-            theme: ThemeId::CreamyWhite,
+            theme: ThemeId::Graphite,
             accent: AccentPreset::ThemeDefault,
             glass_opacity: 76,
             ambient_glow: true,

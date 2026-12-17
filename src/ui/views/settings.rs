@@ -291,11 +291,11 @@ pub fn render_settings_view(
                         ),
                 );
 
-            // 1. Cartes des 3 thèmes natifs
+            // 1. Cartes des thèmes natifs
             let mut theme_row = div()
                 .flex()
                 .when(is_mobile, |d| d.flex_col())
-                .when(!is_mobile, |d| d.flex_row())
+                .when(!is_mobile, |d| d.flex_row().flex_wrap())
                 .gap(px(12.0));
 
             for theme_id in ThemeId::ALL {
@@ -305,7 +305,7 @@ pub fn render_settings_view(
                 theme_row = theme_row.child(
                     div()
                         .id(("theme-opt", theme_id as usize))
-                        .when(!is_mobile, |d| d.flex_1())
+                        .when(!is_mobile, |d| d.flex_1().min_w(px(196.0)))
                         .p(px(12.0))
                         .rounded(px(14.0))
                         .bg(if active {

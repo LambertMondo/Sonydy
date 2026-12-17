@@ -174,7 +174,7 @@ fn test_resampler_high_precision_and_fast() {
 }
 
 #[test]
-fn test_all_three_themes_and_accents() {
+fn test_all_themes_and_accents() {
     for theme in ThemeId::ALL {
         for accent in AccentPreset::ALL {
             let settings = AppSettings {
@@ -309,7 +309,9 @@ fn test_desktop_entry_and_responsive_window_geometry() {
 
     assert_eq!(LayoutMode::from_width(px(420.0)), LayoutMode::Mobile);
     assert_eq!(LayoutMode::from_width(px(720.0)), LayoutMode::Tablet);
-    assert_eq!(LayoutMode::from_width(px(1240.0)), LayoutMode::Desktop);
+    assert_eq!(LayoutMode::from_width(px(980.0)), LayoutMode::Desktop);
+    assert_eq!(LayoutMode::from_width(px(981.0)), LayoutMode::Wide);
+    assert_eq!(LayoutMode::from_width(px(1240.0)), LayoutMode::Wide);
     assert_eq!(LayoutMode::from_width(px(1440.0)), LayoutMode::Wide);
 
     let win = size(px(1000.0), px(700.0));

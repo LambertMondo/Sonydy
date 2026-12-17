@@ -161,7 +161,7 @@ pub fn render_now_playing_view(
     } else {
         0.0
     };
-    let ambient_rgb = current.as_ref().and_then(|t| t.ambient_rgb);
+    let ambient_rgb = current.as_ref().and_then(|t| t.ambient_rgb).filter(|_| app.settings.ambient_glow);
 
     let sheet_open = !is_desktop && app.now_playing_mobile_queue;
     let border_hover = palette.border_hover;
@@ -239,6 +239,7 @@ pub fn render_now_playing_view(
                 .flex()
                 .flex_col()
                 .gap(px(if tight_v { 8.0 } else { 12.0 }))
+                .when(!app.lyrics.open,|d|d.child(crate::ui::components::artwork::halo(app,palette)))
                 // Barre d'action haute : retour à la bibliothèque et accès à la file
                 .child(
                     div()
@@ -451,10 +452,8 @@ pub fn render_now_playing_view(
                                                 .text_color(palette.text_muted)
                                                 .child(format_seconds(position)),
                                         )
-                                        .child(div().flex_1().child(interactive_slider(
-                                            "np-seek-slider",
-                                            progress,
-                                            palette,
+                                        .child(div().flex_1().child(crate::ui::components::slider::waveform_slider(
+                                            "np-seek-slider", progress, palette, app.waveform.clone(),
                                             move |r, _, cx| {
                                                 seek_handle.update(cx, |this, cx| {
                                                     if duration > 0.05 {

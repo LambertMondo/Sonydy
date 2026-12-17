@@ -62,18 +62,24 @@ pub fn render_shell(
             LayoutMode::Tablet => 20.0,
             LayoutMode::Mobile => 16.0,
         };
-        let sidebar_w = if is_mobile {
+        let sidebar_w = if is_mobile || is_wide {
             0.0
         } else if is_collapsed_rail {
             68.0
         } else {
             SIDEBAR_WIDTH
         };
-        let frame_right_inset = if is_mobile { 0.0 } else { 10.0 };
+        let frame_right_inset = if is_mobile {
+            0.0
+        } else if is_wide {
+            34.
+        } else {
+            10.
+        };
         let side_player = is_wide && !on_settings_page && !app.now_playing_open;
         let queue_open = app.library_queue_open && !side_player && !on_settings_page;
         let panel_width = if side_player {
-            (viewport_w * 0.235).clamp(316.0, 388.0)
+            (viewport_w * 0.29 + 14.).clamp(332.0, 454.0)
         } else {
             0.0
         };
@@ -90,7 +96,7 @@ pub fn render_shell(
         // Rayon concentrique exact : fenêtre 20 px − gouttière 8 px = panneau incrusté 12 px.
         if app.now_playing_open {
             let np_stage_w = (viewport_w - csd_inset - sidebar_w - frame_right_inset).max(320.0);
-            let np_stage_h = (viewport_h - csd_inset - 40.0 - 10.0).max(360.0);
+            let np_stage_h = (viewport_h - csd_inset - if is_wide { 84. } else { 50. }).max(360.0);
             let inset_pane_r = Radii::CARD;
 
             div()
@@ -104,7 +110,10 @@ pub fn render_shell(
                 .pb(px(8.0))
                 .flex()
                 .flex_row()
-                .child(render_sidebar(app, layout, inner_r, &palette, cx))
+                .when(!is_wide, |d| {
+                    d.child(render_sidebar(app, layout, inner_r, &palette, cx))
+                })
+                .when(is_wide, |d| d.px(px(16.)).pb(px(16.)))
                 .child(
                     div()
                         .relative()
@@ -140,9 +149,9 @@ pub fn render_shell(
                 _ => 16.0,
             };
 
-        let is_home_scrollable = app.search_query.trim().is_empty()
-            && matches!(app.active_view, ActiveView::Home | ActiveView::MostPlayed)
-            && !app.tracks.is_empty();
+            let is_home_scrollable = app.search_query.trim().is_empty()
+                && matches!(app.active_view, ActiveView::Home | ActiveView::MostPlayed)
+                && !app.tracks.is_empty();
 
             let is_virtualized_view = if !app.search_query.trim().is_empty() {
                 if app.search_filter != crate::app::SearchFilter::Tracks {
@@ -173,7 +182,7 @@ pub fn render_shell(
                 }
             };
 
-        let base_pt = if is_mobile { 14.0 } else { 22.0 };
+            let base_pt = if is_mobile { 14.0 } else { 22.0 };
 
             let active_content = if !app.search_query.trim().is_empty() {
                 views::home::render_search_view(app, layout, content_width_px, &palette, cx)
@@ -294,7 +303,11 @@ pub fn render_shell(
 
             // Fond de la zone de contenu : aplat 100 % propre (papier teinté WCAG en clair,
             // noir OLED ou ardoise en sombre), zéro empilement de calques -> bordures nettes.
-            let content_pane_bg = palette.window_bg;
+            let content_pane_bg = if is_wide {
+                palette.surface
+            } else {
+                palette.window_bg
+            };
 
             div()
                 .relative()
@@ -309,17 +322,23 @@ pub fn render_shell(
                 })
                 .flex()
                 .flex_row()
-                .when(!is_mobile, |d| {
+                .when(is_wide, |d| d.px(px(16.)).pb(px(16.)))
+                .when(!is_mobile && !is_wide, |d| {
                     d.child(render_sidebar(app, layout, inner_r, &palette, cx))
                 })
                 .when(side_player, |d| {
                     d.child(
                         div()
                             .w(px(panel_width))
-                            .pr(px(10.0))
+                            .pr(px(14.0))
                             .h_full()
                             .flex_shrink_0()
-                            .child(render_library_queue(app, true, &player_palette, cx)),
+                            .child(render_library_queue(
+                                app,
+                                Some(viewport_h - csd_inset - 84.),
+                                &player_palette,
+                                cx,
+                            )),
                     )
                 })
                 .child(
@@ -329,9 +348,9 @@ pub fn render_shell(
                         .h_full()
                         .overflow_hidden()
                         .when(!is_mobile, |d| {
-                            d.rounded(px(Radii::CARD))
+                            d.rounded(px(if is_wide { 20. } else { Radii::CARD }))
                                 .border_1()
-                                .border_color(palette.border)
+                                .border_color(palette.border_strong)
                         })
                         .when(is_mobile, |d| d.rounded_b(px(inner_r)))
                         .bg(content_pane_bg)
@@ -341,6 +360,7 @@ pub fn render_shell(
                         // en haut uniquement quand la recherche est activée ; sur Mobile, c'est le rond loupe bas !
                         .when(
                             !is_mobile
+                                && !is_wide
                                 && is_collapsed_rail
                                 && (app.active_input == ActiveInput::Search
                                     || !app.search_query.is_empty()),
@@ -431,7 +451,7 @@ pub fn render_shell(
                                                     .max_w(px(440.0))
                                                     .h(gpui::relative(0.86))
                                                     .child(render_library_queue(
-                                                        app, false, &palette, cx,
+                                                        app, None, &palette, cx,
                                                     )),
                                             ),
                                     )
@@ -474,7 +494,14 @@ pub fn render_shell(
                 cx.notify();
             }
         }))
-        .child(render_titlebar(app, layout, inner_r, &palette, cx))
+        .child(render_titlebar(
+            app,
+            layout,
+            viewport_w - csd_inset,
+            inner_r,
+            &palette,
+            cx,
+        ))
         .child(content_body)
         .when_some(modal_layer, |d, modal| d.child(modal))
         // Toast discret : apparition fluide, clic pour fermer, bouton « Annuler » si réversible

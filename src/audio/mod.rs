@@ -9,3 +9,4 @@ pub use formats::{
     format_label_for_path, is_supported_audio_file, SUPPORTED_EXTENSIONS, SUPPORTED_FORMAT_BADGES,
 };
 pub use output::list_output_devices;
+pub mod waveform;

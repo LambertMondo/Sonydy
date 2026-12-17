@@ -291,9 +291,9 @@ pub fn play_circle_button(
     size_px: f32,
     palette: &ThemePalette,
 ) -> Stateful<gpui::Div> {
-    let bg = palette.text_primary;
-    let fg = palette.window_bg.opacity(1.0);
-    let hover_bg = palette.accent;
+    let bg = palette.accent;
+    let fg = palette.accent_contrast;
+    let hover_bg = palette.accent.opacity(0.86);
     let hover_fg = palette.accent_contrast;
     let icon = if is_playing {
         "icons/pause.svg"

@@ -8,9 +8,9 @@ use gpui::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LayoutMode {
-    /// Très grand écran (>= 1340 px) : lecteur en coin gauche + file d'attente dessous
+    /// Très grand écran (>= 981 px) : lecteur en coin gauche + file d'attente dessous
     Wide,
-    /// Fenêtre bureau classique (880..1340 px)
+    /// Fenêtre bureau classique (880..981 px)
     Desktop,
     /// Fenêtre intermédiaire / tablette (600..880 px)
     Tablet,
@@ -25,7 +25,7 @@ impl LayoutMode {
             LayoutMode::Mobile
         } else if w < 880.0 {
             LayoutMode::Tablet
-        } else if w < 1340.0 {
+        } else if w < 981.0 {
             LayoutMode::Desktop
         } else {
             LayoutMode::Wide
@@ -119,10 +119,7 @@ pub fn wrap_in_window_frame<T: IntoElement>(
                         canvas(
                             |_bounds, window, _cx| {
                                 window.insert_hitbox(
-                                    Bounds::new(
-                                        point(px(0.0), px(0.0)),
-                                        window.viewport_size(),
-                                    ),
+                                    Bounds::new(point(px(0.0), px(0.0)), window.viewport_size()),
                                     HitboxBehavior::Normal,
                                 )
                             },
@@ -161,12 +158,15 @@ pub fn wrap_in_window_frame<T: IntoElement>(
                     .on_mouse_move(|_ev, window, _cx| {
                         window.refresh();
                     })
-                    .on_mouse_down(MouseButton::Left, move |ev, window, _cx| {
-                        let sz = window.viewport_size();
-                        if let Some(edge) = resize_edge(ev.position, shadow_size, sz) {
-                            window.start_window_resize(edge);
-                        }
-                    })
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        move |ev, window, _cx| {
+                            let sz = window.viewport_size();
+                            if let Some(edge) = resize_edge(ev.position, shadow_size, sz) {
+                                window.start_window_resize(edge);
+                            }
+                        },
+                    )
                 })
             }
         })
@@ -202,6 +202,7 @@ pub fn wrap_in_window_frame<T: IntoElement>(
 pub fn render_titlebar(
     app: &SonydyApp,
     layout: LayoutMode,
+    available_width: f32,
     top_rounding: f32,
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
@@ -226,7 +227,7 @@ pub fn render_titlebar(
         .id("sonydy-titlebar")
         .relative()
         .w_full()
-        .h(px(40.0))
+        .h(px(if layout.is_wide() { 68. } else { 40. }))
         .flex_shrink_0()
         .px(px(12.0))
         .rounded_t(px(top_rounding))
@@ -256,15 +257,18 @@ pub fn render_titlebar(
                 .flex()
                 .items_center()
                 .gap(px(8.0))
-                .child(sonydy_brand_mark(22.0, palette))
+                .child(sonydy_brand_mark(
+                    if layout.is_wide() { 31. } else { 22. },
+                    palette,
+                ))
                 .child(
                     div()
-                        .text_size(px(13.5))
-                        .font_weight(gpui::FontWeight::BOLD)
+                        .text_size(px(if layout.is_wide() { 21. } else { 13.5 }))
+                        .font_weight(gpui::FontWeight::EXTRA_BOLD)
                         .text_color(palette.text_primary)
                         .child("sonydy"),
                 )
-                .when(layout != LayoutMode::Mobile, |d| {
+                .when(!layout.is_wide() && layout != LayoutMode::Mobile, |d| {
                     d.child(
                         div()
                             .text_size(px(12.0))
@@ -273,8 +277,30 @@ pub fn render_titlebar(
                     )
                 }),
         )
+        .when(layout.is_wide(), |d| {
+            d.child(osmose_navigation(app, available_width < 1080., palette, cx))
+        })
         // Espace central libre draggable
         .child(div().flex_1().h_full())
+        .when(layout.is_wide(), |d| {
+            d.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .when(!app.now_playing_open, |d| {
+                        d.child(
+                            div()
+                                .w(px(if available_width < 1080. { 132. } else { 170. }))
+                                .child(super::sidebar::render_search_field(
+                                    app, palette, false, cx,
+                                )),
+                        )
+                    })
+                    .child(theme_switch(app, palette, cx)),
+            )
+        })
         // Droite : Paramètres (Mobile) + Bascule mode compact/bureau + Réduire / Maximiser / Fermer
         .child(
             div()
@@ -313,7 +339,7 @@ pub fn render_titlebar(
                             )),
                     )
                 })
-                .when(layout == LayoutMode::Mobile, |d| {
+                .when(layout == LayoutMode::Mobile || layout.is_wide(), |d| {
                     let on_settings =
                         app.search_query.is_empty() && app.active_view == ActiveView::Settings;
                     d.child(
@@ -451,4 +477,126 @@ pub fn render_titlebar(
                         ),
                 ),
         )
+}
+
+fn osmose_navigation(
+    app: &SonydyApp,
+    compact: bool,
+    palette: &ThemePalette,
+    cx: &mut Context<SonydyApp>,
+) -> impl IntoElement {
+    let mut nav = div()
+        .flex()
+        .items_center()
+        .gap(px(3.))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+    for (view, label, icon) in [
+        (ActiveView::Home, "Morceaux", "icons/list.svg"),
+        (ActiveView::Albums, "Albums", "icons/albums.svg"),
+        (ActiveView::Favorites, "Favoris", "icons/heart.svg"),
+        (ActiveView::MostPlayed, "", "icons/star.svg"),
+        (ActiveView::Playlists, "", "icons/playlist.svg"),
+    ] {
+        let label = if compact && view != ActiveView::Home {
+            ""
+        } else {
+            label
+        };
+        let selected = app.active_view.title() == view.title()
+            && !app.now_playing_open
+            && app.search_query.is_empty();
+        let hover = palette.surface_hover;
+        nav = nav.child(
+            div()
+                .id(view.title())
+                .cursor_pointer()
+                .h(px(36.))
+                .px(px(if label.is_empty() { 9. } else { 12. }))
+                .flex()
+                .items_center()
+                .gap(px(7.))
+                .rounded_full()
+                .text_size(px(12.))
+                .font_weight(gpui::FontWeight::BOLD)
+                .text_color(if selected {
+                    palette.text_primary
+                } else {
+                    palette.text_secondary
+                })
+                .when(selected, |d| {
+                    d.bg(palette.surface)
+                        .border_1()
+                        .border_color(palette.border_strong)
+                })
+                .hover(move |s| s.bg(hover))
+                .child(icon_svg(
+                    icon,
+                    16.,
+                    if selected {
+                        palette.accent
+                    } else {
+                        palette.text_secondary
+                    },
+                ))
+                .when(!label.is_empty(), |d| d.child(label))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.navigate(view.clone());
+                    cx.notify();
+                })),
+        );
+    }
+    nav
+}
+
+fn theme_switch(
+    app: &SonydyApp,
+    palette: &ThemePalette,
+    cx: &mut Context<SonydyApp>,
+) -> impl IntoElement {
+    let mut group = div()
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .p(px(6.))
+        .rounded_full()
+        .bg(palette.surface)
+        .border_1()
+        .border_color(palette.border_strong);
+    for theme in crate::models::ThemeId::OSMOSE {
+        let (base, _, accent, _) = ThemePalette::preview_swatch(theme);
+        let color = if theme == crate::models::ThemeId::Minuit {
+            accent
+        } else {
+            base
+        };
+        group = group.child(
+            div()
+                .id(theme.display_name())
+                .size(px(22.))
+                .rounded_full()
+                .cursor_pointer()
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(theme == app.settings.theme, |d| {
+                    d.border_1().border_color(palette.text_primary)
+                })
+                .hover(move |s| s.border_1().border_color(accent))
+                .child(
+                    div()
+                        .size(px(15.))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(palette.text_secondary)
+                        .bg(color),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.set_theme(theme);
+                    cx.notify();
+                })),
+        );
+    }
+    group
 }

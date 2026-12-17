@@ -3,7 +3,7 @@ use crate::app::SonydyApp;
 use crate::models::track::format_seconds;
 use crate::models::RepeatMode;
 use crate::theme::{rgba_u8, Radii, ThemePalette};
-use crate::ui::components::artwork::artwork_box;
+use crate::ui::components::artwork::artwork_box_pulsing;
 use crate::ui::components::button::{icon_button, icon_svg, play_circle_button};
 use crate::ui::components::glass_panel::{format_badge, glass_elevated};
 use crate::ui::components::slider::interactive_slider;
@@ -19,7 +19,7 @@ pub fn render_player_bar(
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
-    let current = app.current_track().cloned();
+    let current = app.current_track();
     let title = current
         .as_ref()
         .map(|t| t.title.clone())
@@ -87,11 +87,14 @@ pub fn render_player_bar(
                                         this.open_now_playing(window, cx);
                                         cx.notify();
                                     }))
-                                    .child(artwork_box(
+                                    .child(artwork_box_pulsing(
                                         current.as_ref().and_then(|t| t.artwork_path.as_ref()),
                                         &title,
                                         40.0,
                                         Radii::CONTROL,
+                                        false,
+                                        app.settings.ambient_glow.then_some(palette.ambient_rgb),
+                                        app.visual_beat,
                                         palette,
                                     ))
                                     .child(
@@ -139,11 +142,13 @@ pub fn render_player_bar(
                                             palette.text_primary,
                                             palette,
                                         )
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            cx.stop_propagation();
-                                            this.prev_track();
-                                            cx.notify();
-                                        })),
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.prev_track();
+                                                cx.notify();
+                                            }),
+                                        ),
                                     )
                                     .child(
                                         play_circle_button(
@@ -152,11 +157,13 @@ pub fn render_player_bar(
                                             36.0,
                                             palette,
                                         )
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            cx.stop_propagation();
-                                            this.toggle_play();
-                                            cx.notify();
-                                        })),
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.toggle_play();
+                                                cx.notify();
+                                            }),
+                                        ),
                                     )
                                     .child(
                                         icon_button(
@@ -167,11 +174,13 @@ pub fn render_player_bar(
                                             palette.text_primary,
                                             palette,
                                         )
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            cx.stop_propagation();
-                                            this.next_track();
-                                            cx.notify();
-                                        })),
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.next_track();
+                                                cx.notify();
+                                            }),
+                                        ),
                                     )
                                     .child(
                                         icon_button(
@@ -194,27 +203,22 @@ pub fn render_player_bar(
                     )
                     // Fine ligne de progression arrondie et rentrée dans la courbe de la pilule
                     .child(
-                        div()
-                            .relative()
-                            .w_full()
-                            .px(px(12.0))
-                            .pb(px(7.0))
-                            .child(
-                                div()
-                                    .w_full()
-                                    .h(px(3.5))
-                                    .rounded(px(999.0))
-                                    .bg(palette.slider_track)
-                                    .when(progress > 0.002, |d| {
-                                        d.child(
-                                            div()
-                                                .h_full()
-                                                .w(relative(progress.clamp(0.0, 1.0)))
-                                                .rounded(px(999.0))
-                                                .bg(palette.accent),
-                                        )
-                                    }),
-                            ),
+                        div().relative().w_full().px(px(12.0)).pb(px(7.0)).child(
+                            div()
+                                .w_full()
+                                .h(px(3.5))
+                                .rounded(px(999.0))
+                                .bg(palette.slider_track)
+                                .when(progress > 0.002, |d| {
+                                    d.child(
+                                        div()
+                                            .h_full()
+                                            .w(relative(progress.clamp(0.0, 1.0)))
+                                            .rounded(px(999.0))
+                                            .bg(palette.accent),
+                                    )
+                                }),
+                        ),
                     ),
             )
             .into_any_element();
@@ -319,11 +323,14 @@ pub fn render_player_bar(
                                     this.open_now_playing(window, cx);
                                     cx.notify();
                                 }))
-                                .child(artwork_box(
+                                .child(artwork_box_pulsing(
                                     current.as_ref().and_then(|t| t.artwork_path.as_ref()),
                                     &title,
                                     art_sz,
                                     Radii::CONTROL,
+                                    false,
+                                    app.settings.ambient_glow.then_some(palette.ambient_rgb),
+                                    app.visual_beat,
                                     palette,
                                 ))
                                 .child(
@@ -401,11 +408,13 @@ pub fn render_player_bar(
                                         shuffle_color,
                                         palette,
                                     )
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.toggle_shuffle();
-                                        cx.notify();
-                                    })),
+                                    .on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.toggle_shuffle();
+                                            cx.notify();
+                                        },
+                                    )),
                                 )
                                 .child(
                                     icon_button(
@@ -416,11 +425,13 @@ pub fn render_player_bar(
                                         palette.text_primary,
                                         palette,
                                     )
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.prev_track();
-                                        cx.notify();
-                                    })),
+                                    .on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.prev_track();
+                                            cx.notify();
+                                        },
+                                    )),
                                 )
                                 .child(
                                     play_circle_button(
@@ -429,11 +440,13 @@ pub fn render_player_bar(
                                         play_btn_sz,
                                         palette,
                                     )
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.toggle_play();
-                                        cx.notify();
-                                    })),
+                                    .on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.toggle_play();
+                                            cx.notify();
+                                        },
+                                    )),
                                 )
                                 .child(
                                     icon_button(
@@ -444,11 +457,13 @@ pub fn render_player_bar(
                                         palette.text_primary,
                                         palette,
                                     )
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.next_track();
-                                        cx.notify();
-                                    })),
+                                    .on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.next_track();
+                                            cx.notify();
+                                        },
+                                    )),
                                 )
                                 .child(
                                     icon_button(
@@ -459,11 +474,13 @@ pub fn render_player_bar(
                                         repeat_color,
                                         palette,
                                     )
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.cycle_repeat();
-                                        cx.notify();
-                                    })),
+                                    .on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.cycle_repeat();
+                                            cx.notify();
+                                        },
+                                    )),
                                 ),
                         )
                         .child(
@@ -539,11 +556,13 @@ pub fn render_player_bar(
                                         },
                                         palette,
                                     )
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.toggle_favorite(tid);
-                                        cx.notify();
-                                    })),
+                                    .on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.toggle_favorite(tid);
+                                            cx.notify();
+                                        },
+                                    )),
                                 )
                             })
                         })
@@ -553,7 +572,11 @@ pub fn render_player_bar(
                                 "icons/queue.svg",
                                 15.0,
                                 side_btn_sz,
-                                if app.library_queue_open { palette.accent } else { palette.text_secondary },
+                                if app.library_queue_open {
+                                    palette.accent
+                                } else {
+                                    palette.text_secondary
+                                },
                                 palette,
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -599,26 +622,29 @@ pub fn render_player_bar(
 
 pub fn render_library_queue(
     app: &SonydyApp,
-    pinned: bool,
+    panel_height: Option<f32>,
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
+    let pinned = panel_height.is_some();
     let queue_len = app.visible_queue().len();
     let context_label = app.playback_context_label.clone();
     div()
         .id("library-queue")
         .size_full()
         .min_h_0()
-        .rounded(px(Radii::CARD))
+        .rounded(px(20.))
         .border_1()
-        .border_color(palette.border)
-        .bg(gpui::Hsla { a: 1.0, ..palette.surface_elevated })
+        .border_color(palette.border_strong)
+        .bg(palette.surface)
         .overflow_hidden()
         .block_mouse_except_scroll()
         .on_click(cx.listener(|_, _, _, cx| cx.stop_propagation()))
         .flex()
         .flex_col()
-        .when(pinned, |d| d.child(side_player(app, palette, cx)))
+        .when_some(panel_height, |d, h| {
+            d.child(side_player(app, h, palette, cx))
+        })
         .child(
             div()
                 .flex_1()
@@ -680,11 +706,13 @@ pub fn render_library_queue(
                                         palette.text_secondary,
                                         palette,
                                     )
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.scroll_library_queue_to_current();
-                                        cx.notify();
-                                    })),
+                                    .on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.scroll_library_queue_to_current();
+                                            cx.notify();
+                                        },
+                                    )),
                                 )
                                 .when(!pinned, |d| {
                                     d.child(
@@ -721,30 +749,24 @@ pub fn render_library_queue(
 
 fn side_player(
     app: &SonydyApp,
+    height: f32,
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
-    let current = app.current_track().cloned();
-    let title = current
-        .as_ref()
-        .map(|t| t.title.clone())
-        .unwrap_or_else(|| "Prêt à écouter".to_string());
-    let subtitle = current
-        .as_ref()
-        .map(|t| t.display_subtitle(true, " · "))
-        .unwrap_or_else(|| "Choisissez un morceau".to_string());
-
+    let current = app.current_track();
+    let title = current.map_or("Prêt à écouter", |t| t.title.as_str());
+    let artist = current.map_or("Choisissez un morceau", |t| t.artist.as_str());
     let duration = app
         .playback
         .duration_secs
-        .max(current.as_ref().map(|t| t.duration_secs).unwrap_or(0.0));
-    let position = app.playback.position_secs.min(duration.max(0.0));
+        .max(current.map_or(0., |t| t.duration_secs));
+    let position = app.playback.position_secs.min(duration.max(0.));
     let progress = if duration > 0.05 {
         (position / duration) as f32
     } else {
-        0.0
+        0.
     };
-
+    let art_size = ((height - 370.) * 0.59).clamp(96., 270.);
     let repeat_icon = match app.settings.repeat {
         RepeatMode::One => "icons/repeat-one.svg",
         _ => "icons/repeat.svg",
@@ -762,81 +784,122 @@ fn side_player(
 
     let seek_handle = cx.entity().clone();
     div()
+        .relative()
         .w_full()
         .flex_shrink_0()
-        .p(px(14.0))
-        .bg(palette.floating_player_background(app.settings.ambient_glow))
+        .overflow_hidden()
+        .px(px(20.))
+        .py(px(14.))
         .border_b_1()
-        .border_color(palette.border)
+        .border_color(palette.border_strong)
         .flex()
         .flex_col()
-        .gap(px(12.0))
-        // Vignette cliquable + Titre + Album/Artiste
+        .gap(px(10.))
+        .child(crate::ui::components::artwork::halo(app, palette))
         .child(
             div()
-                .id("wide-player-open-np")
-                .group("wide-cover")
                 .w_full()
                 .flex()
                 .items_center()
-                .gap(px(11.0))
+                .gap(px(8.))
+                .child(div().size(px(7.)).rounded_full().bg(palette.accent))
+                .child(
+                    div()
+                        .text_size(px(10.5))
+                        .font_weight(gpui::FontWeight::EXTRA_BOLD)
+                        .child("EN ÉCOUTE"),
+                )
+                .child(div().flex_1())
+                .child(
+                    icon_button(
+                        "wide-open",
+                        "icons/expand.svg",
+                        16.,
+                        26.,
+                        palette.text_primary,
+                        palette,
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.open_now_playing(window, cx);
+                        cx.notify();
+                    })),
+                ),
+        )
+        .child(
+            div()
+                .id("wide-cover")
+                .mx_auto()
                 .cursor_pointer()
                 .on_click(cx.listener(|this, _, window, cx| {
                     cx.stop_propagation();
                     this.open_now_playing(window, cx);
                     cx.notify();
                 }))
-                .child(
-                    div()
-                        .relative()
-                        .flex_shrink_0()
-                        .child(artwork_box(
-                            current.as_ref().and_then(|t| t.artwork_path.as_ref()),
-                            &title,
-                            54.0,
-                            Radii::CONTROL,
-                            palette,
-                        ))
-                        .child(
-                            div()
-                                .absolute()
-                                .inset_0()
-                                .rounded(px(Radii::CONTROL))
-                                .bg(rgba_u8(16, 14, 18, 0.50))
-                                .opacity(0.0)
-                                .group_hover("wide-cover", |s| s.opacity(1.0))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(icon_svg(
-                                    "icons/chevron-up.svg",
-                                    17.0,
-                                    rgba_u8(255, 252, 247, 1.0),
-                                )),
-                        ),
-                )
+                .child(crate::ui::components::artwork::artwork_box_pulsing(
+                    current.and_then(|t| t.artwork_path.as_ref()),
+                    title,
+                    art_size,
+                    14.,
+                    true,
+                    app.settings.ambient_glow.then_some(palette.ambient_rgb),
+                    app.visual_beat,
+                    palette,
+                )),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .w_full()
+                .gap(px(8.))
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
                         .flex()
                         .flex_col()
-                        .gap(px(2.5))
+                        .gap(px(2.))
                         .child(
                             div()
-                                .text_size(px(14.2))
-                                .font_weight(gpui::FontWeight::BOLD)
-                                .text_color(palette.text_primary)
-                                .child(ellipsized_track_title(&title, 14.2, palette)),
+                                .text_size(px(20.))
+                                .font_weight(gpui::FontWeight::EXTRA_BOLD)
+                                .child(ellipsized_track_title(title, 20., palette)),
                         )
                         .child(
                             div()
-                                .text_size(px(12.0))
+                                .text_size(px(13.))
                                 .text_color(palette.text_secondary)
                                 .truncate()
-                                .child(subtitle),
+                                .child(artist.to_owned()),
                         ),
-                ),
+                )
+                .when_some(current, |d, t| {
+                    let id = t.id;
+                    d.child(
+                        icon_button(
+                            "wide-fav",
+                            if t.is_favorite {
+                                "icons/heart-filled.svg"
+                            } else {
+                                "icons/heart.svg"
+                            },
+                            19.,
+                            32.,
+                            if t.is_favorite {
+                                palette.accent
+                            } else {
+                                palette.text_secondary
+                            },
+                            palette,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.toggle_favorite(id);
+                            cx.notify();
+                        })),
+                    )
+                }),
         )
         // Barre de progression interactive + temps
         .child(
@@ -845,10 +908,11 @@ fn side_player(
                 .flex()
                 .flex_col()
                 .gap(px(4.0))
-                .child(interactive_slider(
+                .child(crate::ui::components::slider::waveform_slider(
                     "wide-seek-slider",
                     progress,
                     palette,
+                    app.waveform.clone(),
                     move |r, _, cx| {
                         seek_handle.update(cx, |this, cx| {
                             if duration > 0.05 {
@@ -871,14 +935,18 @@ fn side_player(
                         .child(format_seconds(duration)),
                 ),
         )
-        // Contrôles transport centrés (et c'est tout)
         .child(
-            div()
+            glass_elevated(palette)
+                .rounded_full()
                 .w_full()
+                .max_w(px(360.))
+                .mx_auto()
+                .px(px(12.))
+                .py(px(5.))
+                .bg(palette.floating_player_background(app.settings.ambient_glow))
                 .flex()
                 .items_center()
-                .justify_center()
-                .gap(px(8.0))
+                .justify_between()
                 .child(
                     icon_button(
                         "wide-shuffle",

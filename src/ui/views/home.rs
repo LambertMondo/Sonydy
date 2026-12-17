@@ -56,7 +56,7 @@ pub fn render_home_view(
         false,
         true,
         match layout {
-            LayoutMode::Mobile => 0,
+            LayoutMode::Mobile | LayoutMode::Wide => 0,
             _ if content_width >= 850.0 => 4,
             _ if content_width >= 600.0 => 3,
             _ => 2,
@@ -138,10 +138,8 @@ fn render_scrollable_track_table(
         app.home_list_state.reset(total_slots);
     }
 
-    let show_alpha_rail = sortable
-        && !is_empty_played
-        && track_count > 10
-        && app.settings.all_tracks_sort.is_alpha();
+    let show_alpha_rail =
+        sortable && !is_empty_played && track_count > 10 && app.settings.all_tracks_sort.is_alpha();
 
     let opts = TrackRowOptions {
         show_rank: is_popular,
@@ -213,9 +211,7 @@ fn render_scrollable_track_table(
                 return div()
                     .w_full()
                     .bg(palette_copy.surface)
-                    .border_t_1()
-                    .border_l_1()
-                    .border_r_1()
+                    .when(!layout.is_wide(),|d|d.border_t_1().border_l_1().border_r_1())
                     .border_color(palette_copy.border)
                     .rounded_t(px(Radii::CARD))
                     .px(px(6.0))
@@ -240,7 +236,7 @@ fn render_scrollable_track_table(
             let Some(&tid) = list_ids.get(idx) else {
                 return div().w_full().into_any_element();
             };
-            let Some(track) = this.track_by_id(tid).cloned() else {
+            let Some(track) = this.track_by_id(tid) else {
                 return div().w_full().into_any_element();
             };
 
@@ -249,9 +245,8 @@ fn render_scrollable_track_table(
             div()
                 .w_full()
                 .bg(palette_copy.surface)
-                .border_l_1()
-                .border_r_1()
-                .when(is_last, |d| {
+                .when(!layout.is_wide(),|d|d.border_l_1().border_r_1())
+                .when(is_last && !layout.is_wide(), |d| {
                     d.border_b_1().rounded_b(px(Radii::CARD)).pb(px(6.0))
                 })
                 .border_color(palette_copy.border)
@@ -263,7 +258,7 @@ fn render_scrollable_track_table(
                         .w_full()
                         .child(render_single_track_row(
                             this,
-                            &track,
+                            track,
                             idx,
                             &opts,
                             layout,
@@ -324,7 +319,11 @@ fn render_scrollable_track_table(
         .w_full()
         .flex()
         .flex_row()
-        .gap(px(if layout == LayoutMode::Mobile { 4.0 } else { 8.0 }))
+        .gap(px(if layout == LayoutMode::Mobile {
+            4.0
+        } else {
+            8.0
+        }))
         .on_scroll_wheel(cx.listener(|this, _, _, cx| {
             this.home_scroll_active_until = Some(Instant::now() + Duration::from_millis(650));
             cx.notify();
@@ -503,8 +502,8 @@ fn render_alphabet_scroll_rail(
     // Pastille loupe flottante positionnée à hauteur exacte de la lettre active (disparaît dès le relâchement)
     let loupe_badge = highlighted_letter.map(|ch| {
         let pos_idx = letters.iter().position(|&c| c == ch).unwrap_or(0);
-        let ratio = (pos_idx as f32 / (letter_count.saturating_sub(1).max(1) as f32))
-            .clamp(0.04, 0.90);
+        let ratio =
+            (pos_idx as f32 / (letter_count.saturating_sub(1).max(1) as f32)).clamp(0.04, 0.90);
         let mut badge = div()
             .absolute()
             .right(px(rail_w + 10.0))
@@ -551,9 +550,8 @@ fn render_alphabet_scroll_rail(
                         let b = bounds_for_down.get();
                         let h = f32::from(b.size.height);
                         if h > 10.0 {
-                            let ratio =
-                                ((f32::from(ev.position.y) - f32::from(b.origin.y)) / h)
-                                    .clamp(0.0, 0.9999);
+                            let ratio = ((f32::from(ev.position.y) - f32::from(b.origin.y)) / h)
+                                .clamp(0.0, 0.9999);
                             let idx = (ratio * letter_count as f32) as usize;
                             let (ch, target) = resolve_down(idx.min(letter_count - 1));
                             this.home_alpha_dragging = true;
@@ -573,9 +571,8 @@ fn render_alphabet_scroll_rail(
                         let b = bounds_for_move.get();
                         let h = f32::from(b.size.height);
                         if h > 10.0 {
-                            let ratio =
-                                ((f32::from(ev.position.y) - f32::from(b.origin.y)) / h)
-                                    .clamp(0.0, 0.9999);
+                            let ratio = ((f32::from(ev.position.y) - f32::from(b.origin.y)) / h)
+                                .clamp(0.0, 0.9999);
                             let idx = (ratio * letter_count as f32) as usize;
                             let (ch, target) = resolve_move(idx.min(letter_count - 1));
                             if this.home_alpha_active_letter != Some(ch) {
@@ -826,7 +823,7 @@ fn render_view_header(
     let compact_title = app.table_width.get() / scale < if is_mobile { 345.0 } else { 560.0 };
     let title = if is_popular {
         "Populaires"
-    } else if compact_title {
+    } else if compact_title || layout.is_wide() {
         "Morceaux"
     } else {
         "Tous les morceaux"
@@ -901,7 +898,13 @@ fn render_view_header(
                         .gap(px(2.0))
                         .child(
                             div()
-                                .text_size(px((if is_mobile || compact_title { 21.0 } else { 25.0 }) * scale))
+                                .text_size(px((if is_mobile || compact_title {
+                                    21.0
+                                } else if layout.is_wide() {
+                                    32.
+                                } else {
+                                    25.0
+                                }) * scale))
                                 .font_weight(gpui::FontWeight::EXTRA_BOLD)
                                 .text_color(palette.text_primary)
                                 .truncate()
@@ -984,15 +987,17 @@ fn render_view_header(
                                 "Tout lire",
                                 palette,
                             )
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.play_track_with_context(
-                                    tid,
-                                    Some((*ids_play).clone()),
-                                    play_all_ctx,
-                                );
-                                cx.notify();
-                            })),
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.play_track_with_context(
+                                        tid,
+                                        Some((*ids_play).clone()),
+                                        play_all_ctx,
+                                    );
+                                    cx.notify();
+                                },
+                            )),
                         )
                     })
                     .when(!active_ids.is_empty(), |d| {
@@ -1007,11 +1012,13 @@ fn render_view_header(
                                 "Aléatoire",
                                 palette,
                             )
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.start_shuffled_playback((*active_ids).clone());
-                                cx.notify();
-                            })),
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.start_shuffled_playback((*active_ids).clone());
+                                    cx.notify();
+                                },
+                            )),
                         )
                     })
                 }),
@@ -1234,50 +1241,48 @@ pub fn render_search_view(
         None
     };
 
-    let filter_pill = |id: &'static str,
-                       label: String,
-                       target: SearchFilter,
-                       cx: &mut Context<SonydyApp>| {
-        let active = filter == target;
-        let hover_bg = palette.surface_hover;
-        div()
-            .id(id)
-            .h(px(30.0))
-            .px(px(12.0))
-            .rounded(px(Radii::PILL))
-            .bg(if active {
-                palette.accent_soft
-            } else {
-                palette.surface
-            })
-            .border_1()
-            .border_color(if active {
-                palette.accent
-            } else {
-                palette.border
-            })
-            .flex()
-            .items_center()
-            .text_size(px(12.2))
-            .font_weight(if active {
-                gpui::FontWeight::SEMIBOLD
-            } else {
-                gpui::FontWeight::MEDIUM
-            })
-            .text_color(if active {
-                palette.accent
-            } else {
-                palette.text_secondary
-            })
-            .cursor_pointer()
-            .when(!active, |d| d.hover(move |s| s.bg(hover_bg)))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.search_filter = target;
-                cx.notify();
-            }))
-            .child(label)
-    };
+    let filter_pill =
+        |id: &'static str, label: String, target: SearchFilter, cx: &mut Context<SonydyApp>| {
+            let active = filter == target;
+            let hover_bg = palette.surface_hover;
+            div()
+                .id(id)
+                .h(px(30.0))
+                .px(px(12.0))
+                .rounded(px(Radii::PILL))
+                .bg(if active {
+                    palette.accent_soft
+                } else {
+                    palette.surface
+                })
+                .border_1()
+                .border_color(if active {
+                    palette.accent
+                } else {
+                    palette.border
+                })
+                .flex()
+                .items_center()
+                .text_size(px(12.2))
+                .font_weight(if active {
+                    gpui::FontWeight::SEMIBOLD
+                } else {
+                    gpui::FontWeight::MEDIUM
+                })
+                .text_color(if active {
+                    palette.accent
+                } else {
+                    palette.text_secondary
+                })
+                .cursor_pointer()
+                .when(!active, |d| d.hover(move |s| s.bg(hover_bg)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.search_filter = target;
+                    cx.notify();
+                }))
+                .child(label)
+        };
 
     div()
         .when(is_virtualized, |d| d.flex_1().min_h_0())
