@@ -884,6 +884,7 @@ pub struct SonydyApp {
     pub library_queue_visible_range: Rc<Cell<(usize, usize)>>,
     /// Liste virtualisée à hauteur variable de l'Accueil (en-tête scrollable + pistes)
     pub home_list_state: ListState,
+    pub playlist_art: crate::ui::views::playlist_art::PlaylistArt,
     pub lyrics: crate::ui::views::lyrics::Lyrics,
     pub table_width: Cell<f32>,
     /// Signature `(nb_items, onglet, tri, layout)` pour ne réinitialiser `home_list_state` qu'au besoin
@@ -992,6 +993,7 @@ impl SonydyApp {
             library_queue_scroll_handle: UniformListScrollHandle::new(),
             library_queue_visible_range: Rc::new(Cell::new((0, 0))),
             home_list_state: ListState::new(0, ListAlignment::Top, px(220.0)),
+            playlist_art: Default::default(),
             lyrics: Default::default(),
             table_width: Cell::new(0.0),
             home_list_sig: Cell::new((0, 255, 255, 255)),
@@ -2390,6 +2392,7 @@ impl Render for SonydyApp {
         }
         self.player_visible |= self.active_view != ActiveView::Settings && !self.mobile_search_open;
         self.refresh_lyrics(cx);
+        self.refresh_playlist_art(window, cx);
         render_shell(self, window, cx)
     }
 }

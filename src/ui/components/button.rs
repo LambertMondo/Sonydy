@@ -203,40 +203,40 @@ pub fn danger_primary_button(
         .child(label.into())
 }
 
-/// Micro-égaliseur 3 barres : animé en continu (boucle harmonique fluide) pendant la lecture,
+/// Micro-égaliseur 4 barres centrées : animé en continu (boucle harmonique fluide) pendant la lecture,
 /// posé et immobile (0 % CPU) en pause.
 pub fn eq_bars(id: impl Into<ElementId>, is_playing: bool, color: Hsla) -> AnyElement {
-    let build_bars = move |h1: f32, h2: f32, h3: f32| {
-        div()
-            .h(px(14.0))
+    let bars = move |phase: f32| {
+        let mut row = div()
+            .h(px(20.))
             .flex()
-            .items_end()
+            .items_center()
             .justify_center()
-            .gap(px(2.0))
-            .child(div().w(px(2.5)).h(px(h1)).rounded(px(1.5)).bg(color))
-            .child(div().w(px(2.5)).h(px(h2)).rounded(px(1.5)).bg(color))
-            .child(div().w(px(2.5)).h(px(h3)).rounded(px(1.5)).bg(color))
+            .gap(px(2.));
+        for (i, max) in [8., 17., 12., 20.].into_iter().enumerate() {
+            let amplitude = if is_playing {
+                0.5 + 0.5 * (phase + i as f32 * 1.1).cos()
+            } else {
+                1.
+            };
+            row = row.child(
+                div()
+                    .w(px(3.))
+                    .h(px(4. + (max - 4.) * amplitude))
+                    .rounded_full()
+                    .bg(color),
+            );
+        }
+        row
     };
-
     if !is_playing {
-        return build_bars(4.0, 6.0, 4.5).into_any_element();
+        return bars(0.).into_any_element();
     }
-
     div()
-        .h(px(14.0))
-        .flex()
-        .items_end()
-        .justify_center()
         .with_animation(
             id,
-            Animation::new(Duration::from_millis(880)).repeat(),
-            move |container, t| {
-                let phase = t * std::f32::consts::TAU;
-                let h1 = 4.0 + 9.5 * (0.5 + 0.5 * phase.sin());
-                let h2 = 4.5 + 9.5 * (0.5 + 0.5 * (phase * 2.0 + 1.1).sin());
-                let h3 = 4.0 + 9.5 * (0.5 + 0.5 * (phase + 2.4).sin());
-                container.child(build_bars(h1, h2, h3))
-            },
+            Animation::new(Duration::from_millis(1040)).repeat(),
+            move |d, t| d.child(bars(t * std::f32::consts::TAU)),
         )
         .into_any_element()
 }

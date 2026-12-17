@@ -161,7 +161,10 @@ pub fn render_now_playing_view(
     } else {
         0.0
     };
-    let ambient_rgb = current.as_ref().and_then(|t| t.ambient_rgb).filter(|_| app.settings.ambient_glow);
+    let ambient_rgb = current
+        .as_ref()
+        .and_then(|t| t.ambient_rgb)
+        .filter(|_| app.settings.ambient_glow);
 
     let sheet_open = !is_desktop && app.now_playing_mobile_queue;
     let border_hover = palette.border_hover;
@@ -239,7 +242,6 @@ pub fn render_now_playing_view(
                 .flex()
                 .flex_col()
                 .gap(px(if tight_v { 8.0 } else { 12.0 }))
-                .when(!app.lyrics.open,|d|d.child(crate::ui::components::artwork::halo(app,palette)))
                 // Barre d'action haute : retour à la bibliothèque et accès à la file
                 .child(
                     div()
@@ -326,7 +328,11 @@ pub fn render_now_playing_view(
                                             } else {
                                                 palette.text_primary
                                             })
-                                            .child(if show_side_queue { "File" } else { "Afficher la file" }),
+                                            .child(if show_side_queue {
+                                                "File"
+                                            } else {
+                                                "Afficher la file"
+                                            }),
                                     ),
                             )
                         }),
@@ -452,17 +458,22 @@ pub fn render_now_playing_view(
                                                 .text_color(palette.text_muted)
                                                 .child(format_seconds(position)),
                                         )
-                                        .child(div().flex_1().child(crate::ui::components::slider::waveform_slider(
-                                            "np-seek-slider", progress, palette, app.waveform.clone(),
-                                            move |r, _, cx| {
-                                                seek_handle.update(cx, |this, cx| {
-                                                    if duration > 0.05 {
-                                                        this.seek_to(r as f64 * duration);
-                                                        cx.notify();
-                                                    }
-                                                });
-                                            },
-                                        )))
+                                        .child(div().flex_1().child(
+                                            crate::ui::components::slider::waveform_slider(
+                                                "np-seek-slider",
+                                                progress,
+                                                palette,
+                                                app.waveform.clone(),
+                                                move |r, _, cx| {
+                                                    seek_handle.update(cx, |this, cx| {
+                                                        if duration > 0.05 {
+                                                            this.seek_to(r as f64 * duration);
+                                                            cx.notify();
+                                                        }
+                                                    });
+                                                },
+                                            ),
+                                        ))
                                         .child(
                                             div()
                                                 .w(px(44.0))
@@ -490,11 +501,13 @@ pub fn render_now_playing_view(
                                                 shuffle_color,
                                                 palette,
                                             )
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                cx.stop_propagation();
-                                                this.toggle_shuffle();
-                                                cx.notify();
-                                            })),
+                                            .on_click(
+                                                cx.listener(|this, _, _, cx| {
+                                                    cx.stop_propagation();
+                                                    this.toggle_shuffle();
+                                                    cx.notify();
+                                                }),
+                                            ),
                                         )
                                         .child(
                                             icon_button(
@@ -505,11 +518,13 @@ pub fn render_now_playing_view(
                                                 palette.text_primary,
                                                 palette,
                                             )
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                cx.stop_propagation();
-                                                this.prev_track();
-                                                cx.notify();
-                                            })),
+                                            .on_click(
+                                                cx.listener(|this, _, _, cx| {
+                                                    cx.stop_propagation();
+                                                    this.prev_track();
+                                                    cx.notify();
+                                                }),
+                                            ),
                                         )
                                         .child(
                                             play_circle_button(
@@ -518,11 +533,13 @@ pub fn render_now_playing_view(
                                                 play_btn_sz,
                                                 palette,
                                             )
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                cx.stop_propagation();
-                                                this.toggle_play();
-                                                cx.notify();
-                                            })),
+                                            .on_click(
+                                                cx.listener(|this, _, _, cx| {
+                                                    cx.stop_propagation();
+                                                    this.toggle_play();
+                                                    cx.notify();
+                                                }),
+                                            ),
                                         )
                                         .child(
                                             icon_button(
@@ -533,11 +550,13 @@ pub fn render_now_playing_view(
                                                 palette.text_primary,
                                                 palette,
                                             )
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                cx.stop_propagation();
-                                                this.next_track();
-                                                cx.notify();
-                                            })),
+                                            .on_click(
+                                                cx.listener(|this, _, _, cx| {
+                                                    cx.stop_propagation();
+                                                    this.next_track();
+                                                    cx.notify();
+                                                }),
+                                            ),
                                         )
                                         .child(
                                             icon_button(
@@ -548,11 +567,13 @@ pub fn render_now_playing_view(
                                                 repeat_color,
                                                 palette,
                                             )
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                cx.stop_propagation();
-                                                this.cycle_repeat();
-                                                cx.notify();
-                                            })),
+                                            .on_click(
+                                                cx.listener(|this, _, _, cx| {
+                                                    cx.stop_propagation();
+                                                    this.cycle_repeat();
+                                                    cx.notify();
+                                                }),
+                                            ),
                                         ),
                                 )
                                 // Barre utilitaire Bureau (loi de Fitts) : ♥ Favori · + Playlist · 🔊 Volume
@@ -1525,8 +1546,7 @@ pub fn build_virtualized_queue(
                                 point(px(cx_pos - line_w * 0.5), px(top_y)),
                                 size(px(line_w), px(h)),
                             );
-                            window
-                                .paint_quad(fill(rail_bounds, rail_color).corner_radii(px(1.0)));
+                            window.paint_quad(fill(rail_bounds, rail_color).corner_radii(px(1.0)));
 
                             // 2. Petit indicateur tactile (8×26 px, rayon 4 px == w/2) qui roule sur le trait
                             let ind_w = 8.0f32;
@@ -1539,15 +1559,13 @@ pub fn build_virtualized_queue(
                                 point(px(cx_pos - (ind_w + 2.0) * 0.5), px(ind_y - 1.0)),
                                 size(px(ind_w + 2.0), px(ind_h + 2.0)),
                             );
-                            window
-                                .paint_quad(fill(ring_bounds, pill_ring).corner_radii(px(5.0)));
+                            window.paint_quad(fill(ring_bounds, pill_ring).corner_radii(px(5.0)));
 
                             let ind_bounds = Bounds::new(
                                 point(px(cx_pos - ind_w * 0.5), px(ind_y)),
                                 size(px(ind_w), px(ind_h)),
                             );
-                            window
-                                .paint_quad(fill(ind_bounds, pill_color).corner_radii(px(4.0)));
+                            window.paint_quad(fill(ind_bounds, pill_color).corner_radii(px(4.0)));
                         },
                     )
                     .size_full(),

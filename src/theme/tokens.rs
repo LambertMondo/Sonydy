@@ -242,14 +242,14 @@ impl ThemePalette {
     /// Fond atmosphérique mono-couleur à variation d'opacité pour le lecteur agrandi :
     /// un seul quad GPU (dégradé doux d'une seule couleur sur le fond du thème) ->
     /// zéro superposition, zéro parasite sur les bordures arrondies.
-    pub fn now_playing_background(&self) -> Background {
+    pub fn now_playing_background(&self, beat: f32) -> Background {
         let base = self.window_bg_rgb;
         let (hi, lo) = if self.is_dark {
             (0.34, 0.08)
         } else {
             (0.32, 0.09)
         };
-        let c_top = mix_rgb(base, self.ambient_rgb, hi);
+        let c_top = mix_rgb(base, self.ambient_rgb, hi + beat.clamp(0., 1.) * 0.18);
         let c_bot = mix_rgb(base, self.ambient_rgb, lo);
         linear_gradient(
             140.0,

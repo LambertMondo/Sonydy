@@ -19,15 +19,26 @@ pub fn render_settings_view(
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
     let scale = app.font_scale();
-    let is_mobile = layout == LayoutMode::Mobile;
+    let width = app.table_width.get();
+    let is_mobile = layout == LayoutMode::Mobile || width < 445.;
+    let stacked = width / scale < 760.;
+    let theme_columns = if width < 470. {
+        1
+    } else if width < 720. {
+        2
+    } else {
+        3
+    };
+    let native_accent = ThemePalette::preview_swatch(app.settings.theme).2;
     let s = &app.settings;
     let active_tab = app.settings_tab;
     let card_pad = if is_mobile { 14.0 } else { 18.0 };
 
     // Onglets de section (sans filtre « Tout » : on commence directement sur Apparence)
     let mut tabs_bar = div()
+        .max_w_full()
         .p(px(4.0))
-        .rounded(px(Radii::PILL))
+        .rounded(px(if width < 386. { 16. } else { Radii::PILL }))
         .bg(palette.surface_subtle)
         .border_1()
         .border_color(palette.border)
@@ -43,26 +54,26 @@ pub fn render_settings_view(
             div()
                 .id(("settings-tab", tab as usize))
                 .h(px(32.0))
-                .px(px(if is_mobile { 11.0 } else { 15.0 }))
+                .px(px(if width < 386. { 6.0 } else { 13.0 }))
                 .rounded(px(Radii::PILL))
                 .bg(if selected {
-                    palette.surface
+                    palette.accent_soft
                 } else {
                     gpui::transparent_black()
                 })
                 .when(selected, |d| {
-                    d.border_1().border_color(palette.border_strong)
+                    d.border_1().border_color(palette.tinted_border)
                 })
                 .flex()
                 .items_center()
-                .text_size(px(12.6))
+                .text_size(px(if width < 386. { 11. } else { 12.6 }))
                 .font_weight(if selected {
                     gpui::FontWeight::SEMIBOLD
                 } else {
                     gpui::FontWeight::MEDIUM
                 })
                 .text_color(if selected {
-                    palette.text_primary
+                    palette.accent
                 } else {
                     palette.text_secondary
                 })
@@ -108,13 +119,15 @@ pub fn render_settings_view(
                 .py(px(11.0))
                 .when(!first, |d| d.border_t_1().border_color(palette.border))
                 .flex()
-                .when(is_mobile, |d| d.flex_col().items_start().gap(px(10.0)))
-                .when(!is_mobile, |d| {
+                .when(stacked, |d| d.flex_col().items_start().gap(px(10.0)))
+                .when(!stacked, |d| {
                     d.flex_row().items_center().justify_between().gap(px(18.0))
                 })
                 .child(
                     div()
-                        .when(!is_mobile, |d| d.flex_1())
+                        .min_w_0()
+                        .when(stacked, |d| d.w_full())
+                        .when(!stacked, |d| d.flex_1())
                         .flex()
                         .flex_col()
                         .gap(px(2.0))
@@ -132,7 +145,15 @@ pub fn render_settings_view(
                                 .child(hint),
                         ),
                 )
-                .child(control)
+                .child(
+                    div()
+                        .flex()
+                        .flex_shrink_0()
+                        .max_w_full()
+                        .when(stacked, |d| d.w_full())
+                        .when(!stacked, |d| d.max_w(gpui::relative(0.56)))
+                        .child(control),
+                )
         };
 
     let pill_choice = |id: &'static str, label: &'static str, active: bool| {
@@ -186,11 +207,11 @@ pub fn render_settings_view(
                 .map(|t| t.format.clone())
                 .unwrap_or_else(|| "FLAC".to_string());
 
-            let live_preview = glass_card(palette)
+            let live_preview = glass_card(palette).rounded(px(Radii::PANEL))
                 .p(px(card_pad))
                 .flex()
-                .when(is_mobile, |d| d.flex_col().items_start())
-                .when(!is_mobile, |d| d.flex_row().items_center().justify_between())
+                .when(stacked, |d| d.flex_col().items_start())
+                .when(!stacked, |d| d.flex_row().items_center().justify_between())
                 .gap(px(14.0))
                 .child(
                     div()
@@ -210,13 +231,13 @@ pub fn render_settings_view(
                             div()
                                 .text_size(px(13.0 * scale))
                                 .text_color(palette.text_secondary)
-                                .child("Vos réglages de thème, d'accent et d'opacité s'appliquent instantanément."),
+                                .child("Le thème, la couleur et l’opacité changent dès votre sélection."),
                         ),
                 )
                 .child(
                     glass_elevated(palette)
                         .relative()
-                        .w(px(if is_mobile { 280.0 } else { 300.0 }))
+                        .when(stacked, |d| d.w_full()).when(!stacked,|d|d.w(px(300.)))
                         .flex_shrink_0()
                         .px(px(11.0))
                         .py(px(8.0))
@@ -292,11 +313,7 @@ pub fn render_settings_view(
                 );
 
             // 1. Cartes des thèmes natifs
-            let mut theme_row = div()
-                .flex()
-                .when(is_mobile, |d| d.flex_col())
-                .when(!is_mobile, |d| d.flex_row().flex_wrap())
-                .gap(px(12.0));
+            let mut theme_row = div().flex().w_full().flex_wrap().gap(px(12.0));
 
             for theme_id in ThemeId::ALL {
                 let active = s.theme == theme_id;
@@ -305,7 +322,13 @@ pub fn render_settings_view(
                 theme_row = theme_row.child(
                     div()
                         .id(("theme-opt", theme_id as usize))
-                        .when(!is_mobile, |d| d.flex_1().min_w(px(196.0)))
+                        .min_w_0()
+                        .flex_1()
+                        .min_w(gpui::relative(match theme_columns {
+                            1 => 1.,
+                            2 => 0.46,
+                            _ => 0.30,
+                        }))
                         .p(px(12.0))
                         .rounded(px(14.0))
                         .bg(if active {
@@ -358,11 +381,7 @@ pub fn render_settings_view(
                                         )
                                         .child(div().w_full().h(px(4.5)).rounded(px(99.0)).bg(line))
                                         .child(
-                                            div()
-                                                .w(px(32.0))
-                                                .h(px(4.5))
-                                                .rounded(px(99.0))
-                                                .bg(line),
+                                            div().w(px(32.0)).h(px(4.5)).rounded(px(99.0)).bg(line),
                                         ),
                                 )
                                 .child(
@@ -374,11 +393,7 @@ pub fn render_settings_view(
                                         .flex_col()
                                         .gap(px(5.0))
                                         .child(
-                                            div()
-                                                .w(px(64.0))
-                                                .h(px(5.0))
-                                                .rounded(px(99.0))
-                                                .bg(line),
+                                            div().w(px(64.0)).h(px(5.0)).rounded(px(99.0)).bg(line),
                                         )
                                         .child(div().w_full().h(px(4.5)).rounded(px(99.0)).bg(line))
                                         .child(
@@ -408,10 +423,10 @@ pub fn render_settings_view(
             }
 
             // 2. Couleurs d'accent
-            let mut accent_row = div().flex().flex_wrap().gap(px(8.0));
+            let mut accent_row = div().w_full().flex().flex_wrap().gap(px(8.0));
             for preset in AccentPreset::ALL {
                 let active = s.accent == preset;
-                let dot_color = ThemePalette::accent_swatch(preset, palette.is_dark, palette.accent);
+                let dot_color = ThemePalette::accent_swatch(preset, palette.is_dark, native_accent);
                 accent_row = accent_row.child(
                     div()
                         .id(("accent-opt", preset as usize))
@@ -508,7 +523,7 @@ pub fn render_settings_view(
                                     "Opacité du lecteur flottant",
                                     "Ajuste la transparence de la barre de lecture et des fenêtres superposées",
                                     div()
-                                        .w(px(if is_mobile { 240.0 } else { 205.0 }))
+                                        .when(stacked, |d| d.w_full()).when(!stacked,|d|d.w(px(205.)))
                                         .flex()
                                         .items_center()
                                         .gap(px(10.0))
@@ -564,7 +579,7 @@ pub fn render_settings_view(
                                     "Densité des listes",
                                     "Espace vertical autour de chaque piste",
                                     div()
-                                        .flex()
+                                        .flex().flex_wrap().max_w_full()
                                         .gap(px(6.0))
                                         .child(
                                             pill_choice(
@@ -597,7 +612,7 @@ pub fn render_settings_view(
                                     "Taille du texte",
                                     "Adapte l'échelle typographique globale",
                                     div()
-                                        .flex()
+                                        .flex().flex_wrap().max_w_full()
                                         .gap(px(6.0))
                                         .child(
                                             pill_choice(
@@ -654,7 +669,7 @@ pub fn render_settings_view(
                 .into_any_element()
         }
         SettingsTab::Audio => {
-            let mut devices_row = div().flex().flex_wrap().gap(px(8.0));
+            let mut devices_row = div().w_full().flex().flex_wrap().gap(px(8.0));
             let is_default_dev = s.output_device.is_none();
             devices_row = devices_row.child(
                 div()
@@ -696,6 +711,7 @@ pub fn render_settings_view(
                 devices_row = devices_row.child(
                     div()
                         .id(("dev-opt", idx))
+                        .max_w_full()
                         .h(px(34.0))
                         .px(px(12.0))
                         .rounded(px(10.0))
@@ -724,7 +740,7 @@ pub fn render_settings_view(
                             this.select_output_device(Some(chosen.clone()));
                             cx.notify();
                         }))
-                        .child(dev_name.clone()),
+                        .child(div().min_w_0().truncate().child(dev_name.clone())),
                 );
             }
 
@@ -743,6 +759,7 @@ pub fn render_settings_view(
                         .items_center()
                         .justify_between()
                         .gap(px(10.0))
+                        .when(is_mobile, |d| d.flex_col().items_start())
                         .child(section_heading(
                             "Sortie audio & Lecture",
                             Some(format!("Sortie active : {}", app.playback.active_device)),
@@ -863,11 +880,13 @@ pub fn render_settings_view(
                                     palette.text_muted,
                                     palette,
                                 )
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.remove_library_folder(idx);
-                                    cx.notify();
-                                })),
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.remove_library_folder(idx);
+                                        cx.notify();
+                                    },
+                                )),
                             ),
                     );
                 }
@@ -902,11 +921,13 @@ pub fn render_settings_view(
                                                 "Ajouter un dossier",
                                                 palette,
                                             )
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                cx.stop_propagation();
-                                                this.pick_and_add_folder();
-                                                cx.notify();
-                                            })),
+                                            .on_click(
+                                                cx.listener(|this, _, _, cx| {
+                                                    cx.stop_propagation();
+                                                    this.pick_and_add_folder();
+                                                    cx.notify();
+                                                }),
+                                            ),
                                         )
                                         .child(
                                             glass_button(
@@ -915,11 +936,13 @@ pub fn render_settings_view(
                                                 "Importer des fichiers",
                                                 palette,
                                             )
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                cx.stop_propagation();
-                                                this.pick_and_add_files();
-                                                cx.notify();
-                                            })),
+                                            .on_click(
+                                                cx.listener(|this, _, _, cx| {
+                                                    cx.stop_propagation();
+                                                    this.pick_and_add_files();
+                                                    cx.notify();
+                                                }),
+                                            ),
                                         )
                                         .child(
                                             glass_button(
@@ -932,11 +955,13 @@ pub fn render_settings_view(
                                                 },
                                                 palette,
                                             )
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                cx.stop_propagation();
-                                                this.trigger_rescan(true);
-                                                cx.notify();
-                                            })),
+                                            .on_click(
+                                                cx.listener(|this, _, _, cx| {
+                                                    cx.stop_propagation();
+                                                    this.trigger_rescan(true);
+                                                    cx.notify();
+                                                }),
+                                            ),
                                         ),
                                 ),
                         )
@@ -957,9 +982,10 @@ pub fn render_settings_view(
         }
         SettingsTab::Application => {
             let mut shortcuts_grid = div().p(px(card_pad)).flex().flex_col().gap(px(8.0));
-            if is_mobile {
+            if width < 610. {
                 for (keys, desc) in KEYBOARD_SHORTCUTS {
-                    shortcuts_grid = shortcuts_grid.child(render_shortcut_item(keys, desc, palette));
+                    shortcuts_grid =
+                        shortcuts_grid.child(render_shortcut_item(keys, desc, palette));
                 }
             } else {
                 for pair in KEYBOARD_SHORTCUTS.chunks(2) {
@@ -991,7 +1017,7 @@ pub fn render_settings_view(
                             "À la fermeture de la fenêtre",
                             "Maintient la lecture active dans la barre système ou quitte complètement",
                             {
-                                let mut row = div().flex().flex_wrap().gap(px(6.0));
+                                let mut row = div().max_w_full().flex().flex_wrap().gap(px(6.0));
                                 for behavior in CloseBehavior::ALL {
                                     let id = match behavior {
                                         CloseBehavior::Ask => "close-ask",
@@ -1041,7 +1067,7 @@ pub fn render_settings_view(
                 .gap(px(4.0))
                 .child(
                     div()
-                        .text_size(px((if is_mobile { 22.0 } else { 25.0 }) * scale))
+                        .text_size(px((if is_mobile { 22.0 } else { 30.0 }) * scale))
                         .font_weight(gpui::FontWeight::EXTRA_BOLD)
                         .text_color(palette.text_primary)
                         .child("Paramètres"),
@@ -1050,7 +1076,7 @@ pub fn render_settings_view(
                     div()
                         .text_size(px(13.0 * scale))
                         .text_color(palette.text_secondary)
-                        .child("Thèmes, confort d'écoute, sortie audio et bibliothèque locale"),
+                        .child("Apparence, lecture et bibliothèque"),
                 ),
         )
         .child(div().flex().child(tabs_bar))
@@ -1058,7 +1084,11 @@ pub fn render_settings_view(
         .rounded(px(Radii::CONTROL))
 }
 
-fn render_shortcut_item(keys: &'static str, desc: &'static str, palette: &ThemePalette) -> gpui::Div {
+fn render_shortcut_item(
+    keys: &'static str,
+    desc: &'static str,
+    palette: &ThemePalette,
+) -> gpui::Div {
     div()
         .px(px(12.0))
         .py(px(8.0))

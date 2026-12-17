@@ -122,9 +122,7 @@ pub fn render_shell(
                         .h_full()
                         .overflow_hidden()
                         .rounded(px(inset_pane_r))
-                        .bg(palette.now_playing_background())
-                        .border_1()
-                        .border_color(palette.border)
+                        .bg(palette.now_playing_background(app.visual_beat))
                         .flex()
                         .flex_col()
                         .child(views::now_playing::render_now_playing_view(
@@ -350,6 +348,8 @@ pub fn render_shell(
                         .when(!is_mobile, |d| {
                             d.rounded(px(if is_wide { 20. } else { Radii::CARD }))
                                 .border_1()
+                                .border_r(px(0.5))
+                                .border_b(px(0.5))
                                 .border_color(palette.border_strong)
                         })
                         .when(is_mobile, |d| d.rounded_b(px(inner_r)))
@@ -463,7 +463,7 @@ pub fn render_shell(
     };
 
     let root_bg = if app.now_playing_open && is_mobile {
-        palette.now_playing_background()
+        palette.now_playing_background(app.visual_beat)
     } else {
         palette.window_bg.into()
     };

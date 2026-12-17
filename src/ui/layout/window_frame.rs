@@ -183,6 +183,8 @@ pub fn wrap_in_window_frame<T: IntoElement>(
                 .when(use_rounding, |d| {
                     d.rounded(rounding)
                         .border_1()
+                        .border_b(px(0.5))
+                        .border_r(px(0.5))
                         .border_color(border_color)
                         .shadow(vec![BoxShadow {
                             color: frame_shadow,
@@ -278,7 +280,7 @@ pub fn render_titlebar(
                 }),
         )
         .when(layout.is_wide(), |d| {
-            d.child(osmose_navigation(app, available_width < 1080., palette, cx))
+            d.child(osmose_navigation(app, available_width < 1190., palette, cx))
         })
         // Espace central libre draggable
         .child(div().flex_1().h_full())
@@ -292,7 +294,7 @@ pub fn render_titlebar(
                     .when(!app.now_playing_open, |d| {
                         d.child(
                             div()
-                                .w(px(if available_width < 1080. { 132. } else { 170. }))
+                                .w(px(if available_width < 1190. { 132. } else { 170. }))
                                 .child(super::sidebar::render_search_field(
                                     app, palette, false, cx,
                                 )),
@@ -494,10 +496,10 @@ fn osmose_navigation(
         (ActiveView::Home, "Morceaux", "icons/list.svg"),
         (ActiveView::Albums, "Albums", "icons/albums.svg"),
         (ActiveView::Favorites, "Favoris", "icons/heart.svg"),
-        (ActiveView::MostPlayed, "", "icons/star.svg"),
-        (ActiveView::Playlists, "", "icons/playlist.svg"),
+        (ActiveView::MostPlayed, "Populaires", "icons/star.svg"),
+        (ActiveView::Playlists, "Playlists", "icons/playlist.svg"),
     ] {
-        let label = if compact && view != ActiveView::Home {
+        let label = if compact && app.active_view.title() != view.title() {
             ""
         } else {
             label

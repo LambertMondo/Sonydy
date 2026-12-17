@@ -181,7 +181,7 @@ pub fn halo(app: &crate::app::SonydyApp, palette: &ThemePalette) -> Div {
                         .inset_0()
                         .size_full()
                         .rounded_t(px(19.))
-                        .object_fit(ObjectFit::Cover)
+                        .object_fit(ObjectFit::Fill)
                         .opacity(opacity + 0.38 * app.visual_beat),
                 )
                 .child(

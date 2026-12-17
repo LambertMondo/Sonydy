@@ -635,6 +635,8 @@ pub fn render_library_queue(
         .min_h_0()
         .rounded(px(20.))
         .border_1()
+        .border_b(px(0.5))
+        .border_r(px(0.5))
         .border_color(palette.border_strong)
         .bg(palette.surface)
         .overflow_hidden()
@@ -797,34 +799,21 @@ fn side_player(
         .gap(px(10.))
         .child(crate::ui::components::artwork::halo(app, palette))
         .child(
-            div()
-                .w_full()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .child(div().size(px(7.)).rounded_full().bg(palette.accent))
-                .child(
-                    div()
-                        .text_size(px(10.5))
-                        .font_weight(gpui::FontWeight::EXTRA_BOLD)
-                        .child("EN ÉCOUTE"),
+            div().absolute().right(px(12.)).top(px(12.)).child(
+                icon_button(
+                    "wide-open",
+                    "icons/expand.svg",
+                    16.,
+                    26.,
+                    palette.text_primary,
+                    palette,
                 )
-                .child(div().flex_1())
-                .child(
-                    icon_button(
-                        "wide-open",
-                        "icons/expand.svg",
-                        16.,
-                        26.,
-                        palette.text_primary,
-                        palette,
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.open_now_playing(window, cx);
-                        cx.notify();
-                    })),
-                ),
+                .on_click(cx.listener(|this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.open_now_playing(window, cx);
+                    cx.notify();
+                })),
+            ),
         )
         .child(
             div()

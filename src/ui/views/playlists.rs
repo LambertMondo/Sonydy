@@ -12,8 +12,13 @@ use crate::ui::layout::LayoutMode;
 use gpui::{div, point, prelude::*, px, BoxShadow, Context, Div, IntoElement};
 use std::rc::Rc;
 
-/// Mosaïque 2×2 réutilisée entre la grille Playlists et la Hero Card de `PlaylistDetail`.
-fn playlist_mosaic(tracks: &[Track], seed_name: &str, total_size: f32, palette: &ThemePalette) -> Div {
+/// Mosaïque 2×2 de la grille Playlists.
+fn playlist_mosaic(
+    tracks: &[Track],
+    seed_name: &str,
+    total_size: f32,
+    palette: &ThemePalette,
+) -> Div {
     let gap = 4.0;
     let tile = ((total_size - gap) / 2.0).floor().max(48.0);
     let exact = tile * 2.0 + gap;
@@ -246,7 +251,9 @@ pub fn render_playlists_view(
                                 .gap(px(10.0))
                                 .child(
                                     div()
-                                        .text_size(px((if is_mobile { 22.0 } else { 25.0 }) * scale))
+                                        .text_size(
+                                            px((if is_mobile { 22.0 } else { 25.0 }) * scale),
+                                        )
                                         .font_weight(gpui::FontWeight::EXTRA_BOLD)
                                         .text_color(palette.text_primary)
                                         .child("Playlists"),
@@ -261,10 +268,7 @@ pub fn render_playlists_view(
                             div()
                                 .text_size(px(13.2 * scale))
                                 .text_color(palette.text_secondary)
-                                .child(format!(
-                                    "{} playlists personnelles",
-                                    app.playlists.len()
-                                )),
+                                .child(format!("{} playlists personnelles", app.playlists.len())),
                         ),
                 )
                 .child(
@@ -334,7 +338,23 @@ pub fn render_playlist_detail_view(
     let queue_shuffle = pl.track_ids.clone();
     let queue_list = pl.track_ids.clone();
     let ctx_label = format!("Depuis « {} »", pl.name);
-    let (pl_fg, _) = palette.family_colors(PageFamily::Playlists);
+    let art_w = (app.table_width.get() - 8.).clamp(230., 520.);
+    let art_h = art_w * 0.45;
+    let tint = tracks
+        .iter()
+        .find_map(|t| t.ambient_rgb)
+        .unwrap_or(palette.accent_rgb);
+    let [r, g, b] = crate::theme::tokens::mix_rgb(
+        palette.surface_rgb,
+        tint,
+        if palette.is_dark { 0.42 } else { 0.28 },
+    );
+    let surface = palette.surface;
+    let backdrop = gpui::linear_gradient(
+        180.,
+        gpui::linear_color_stop(crate::theme::rgba_u8(r, g, b, 1.), 0.),
+        gpui::linear_color_stop(surface, 1.),
+    );
 
     div()
         .flex()
@@ -372,11 +392,13 @@ pub fn render_playlist_detail_view(
                                 "Modifier",
                                 palette,
                             )
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.open_edit_playlist_modal(playlist_id);
-                                cx.notify();
-                            })),
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.open_edit_playlist_modal(playlist_id);
+                                    cx.notify();
+                                },
+                            )),
                         )
                         .child(
                             danger_ghost_button(
@@ -385,63 +407,98 @@ pub fn render_playlist_detail_view(
                                 "Supprimer",
                                 palette,
                             )
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.open_delete_playlist_confirm(playlist_id);
-                                cx.notify();
-                            })),
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.open_delete_playlist_confirm(playlist_id);
+                                    cx.notify();
+                                },
+                            )),
                         ),
                 ),
         )
-        // Hero Card unifiée avec AlbumDetail (mosaïque 2×2 + Lire + Aléatoire)
         .child(
             glass_card(palette)
-                .p(px(if is_mobile { 18.0 } else { 22.0 }))
+                .w_full()
+                .rounded(px(18.))
+                .border_color(palette.border_strong)
+                .border_b(px(0.5))
+                .border_r(px(0.5))
+                .overflow_hidden()
                 .flex()
-                .when(is_mobile, |d| d.flex_col().items_center())
-                .when(!is_mobile, |d| d.flex_row().items_end())
-                .gap(px(if is_mobile { 16.0 } else { 24.0 }))
-                .child(playlist_mosaic(
-                    &tracks,
-                    &pl.name,
-                    if is_mobile { 156.0 } else { 176.0 },
-                    palette,
-                ))
+                .flex_col()
+                .items_center()
+                .when(!tracks.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .relative()
+                            .w_full()
+                            .h(px(art_h))
+                            .rounded_t(px(17.))
+                            .bg(backdrop)
+                            .flex()
+                            .justify_center()
+                            .items_center()
+                            .when_some(app.playlist_art.image.clone(), |d, image| {
+                                d.child(
+                                    gpui::img(image)
+                                        .w(px(art_w))
+                                        .h(px(art_h))
+                                        .object_fit(gpui::ObjectFit::Fill),
+                                )
+                            })
+                            .when(app.playlist_art.image.is_none(), |d| {
+                                d.child(playlist_mosaic(&tracks, &pl.name, art_h * 0.85, palette))
+                            })
+                            .child(
+                                div()
+                                    .absolute()
+                                    .bottom_0()
+                                    .left_0()
+                                    .right_0()
+                                    .h(px(art_h * 0.60))
+                                    .bg(gpui::linear_gradient(
+                                        180.,
+                                        gpui::linear_color_stop(surface.opacity(0.), 0.),
+                                        gpui::linear_color_stop(surface, 1.),
+                                    )),
+                            ),
+                    )
+                })
                 .child(
                     div()
-                        .flex_1()
+                        .relative()
+                        .px(px(14.))
+                        .pb(px(18.))
+                        .mt(px(if tracks.is_empty() {
+                            18.
+                        } else {
+                            -art_h * 0.21
+                        }))
                         .min_w_0()
                         .w_full()
                         .flex()
                         .flex_col()
-                        .when(is_mobile, |d| d.items_center())
-                        .gap(px(6.0))
+                        .items_center()
+                        .gap(px(5.))
                         .child(
                             div()
-                                .text_size(px(11.0))
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .text_color(pl_fg)
-                                .child("PLAYLIST"),
-                        )
-                        .child(
-                            div()
-                                .max_w_full()
-                                .text_size(px((if is_mobile { 20.0 } else { 24.0 }) * scale))
+                                .w_full()
+                                .text_center()
+                                .text_size(px((if is_mobile { 24.0 } else { 31.0 }) * scale))
                                 .font_weight(gpui::FontWeight::EXTRA_BOLD)
                                 .text_color(palette.text_primary)
-                                .truncate()
                                 .child(pl.name.clone()),
                         )
-                        .child(
-                            div()
-                                .text_size(px(13.2 * scale))
-                                .text_color(palette.text_secondary)
-                                .child(if pl.description.is_empty() {
-                                    "Playlist personnalisée".to_string()
-                                } else {
-                                    pl.description.clone()
-                                }),
-                        )
+                        .when(!pl.description.is_empty(), |d| {
+                            d.child(
+                                div()
+                                    .text_size(px(13.2 * scale))
+                                    .text_color(palette.text_secondary)
+                                    .text_center()
+                                    .child(pl.description.clone()),
+                            )
+                        })
                         .child(
                             div()
                                 .flex()
@@ -460,7 +517,7 @@ pub fn render_playlist_detail_view(
                                     .flex()
                                     .items_center()
                                     .flex_wrap()
-                                    .when(is_mobile, |d| d.justify_center())
+                                    .justify_center()
                                     .gap(px(8.0))
                                     .child(
                                         primary_button(
@@ -469,15 +526,17 @@ pub fn render_playlist_detail_view(
                                             "Lire",
                                             palette,
                                         )
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            cx.stop_propagation();
-                                            this.play_track_with_context(
-                                                tid,
-                                                Some(queue_play.clone()),
-                                                ctx_label.clone(),
-                                            );
-                                            cx.notify();
-                                        })),
+                                        .on_click(
+                                            cx.listener(move |this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.play_track_with_context(
+                                                    tid,
+                                                    Some(queue_play.clone()),
+                                                    ctx_label.clone(),
+                                                );
+                                                cx.notify();
+                                            }),
+                                        ),
                                     )
                                     .child(
                                         tinted_button(
@@ -486,11 +545,13 @@ pub fn render_playlist_detail_view(
                                             "Aléatoire",
                                             palette,
                                         )
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            cx.stop_propagation();
-                                            this.start_shuffled_playback(queue_shuffle.clone());
-                                            cx.notify();
-                                        })),
+                                        .on_click(
+                                            cx.listener(move |this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.start_shuffled_playback(queue_shuffle.clone());
+                                                cx.notify();
+                                            }),
+                                        ),
                                     ),
                             )
                         }),
