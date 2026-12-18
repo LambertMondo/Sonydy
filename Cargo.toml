@@ -16,10 +16,10 @@ wayland = ["gpui/wayland"]
 x11 = ["gpui/x11"]
 
 [dependencies]
-# UI GPU native (Zed GPUI)
+# Native GPU UI (Zed's GPUI)
 gpui = { version = "0.2.2", default-features = false, features = ["font-kit", "windows-manifest"] }
 
-# Moteur audio universel
+# Audio engine
 symphonia = { version = "0.6.1", features = ["all", "opt-simd"] }
 symphonia-core = "0.6.1"
 symphonia-opus = "0.1.3"
@@ -27,14 +27,14 @@ cpal = { version = "0.18.2", features = ["pipewire", "pulseaudio"] }
 rubato = "5.1.1"
 ringbuf = "0.6.0"
 
-# Métadonnées, pochettes & bibliothèque
+# Metadata, artwork and library
 lofty = "0.26.0"
 tempfile = "3"
 image = "0.25.10"
 walkdir = "2.5"
 notify = "9.0.0"
 
-# Stockage & système
+# Storage and system
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 rfd = "0.18.0"
 dirs = "7.0.0"

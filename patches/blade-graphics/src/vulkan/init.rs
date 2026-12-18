@@ -64,7 +64,7 @@ struct AdapterCapabilities {
 
 // See https://github.com/canonical/nvidia-prime/blob/587c5012be9dddcc17ab4d958f10a24fa3342b4d/prime-select#L56
 fn is_nvidia_prime_forced() -> bool {
-    // Sur Wayland, l'iGPU Intel/AMD présente nativement sans bug GLX/X11 PRIME.
+    // Sonydy: on Wayland the Intel/AMD iGPU works natively, without the GLX/X11 PRIME issue.
     if std::env::var_os("WAYLAND_DISPLAY").is_some() {
         return false;
     }
@@ -674,7 +674,7 @@ impl super::Context {
                 &mem_properties.memory_types[..mem_properties.memory_type_count as usize];
             let limits = &capabilities.properties.limits;
             let config = if std::env::var_os("BLADE_COMPACT_ALLOC").is_some() {
-                // Allocateur GPU compact dédié aux UI 2D : tranches de 512 Ko – 4 Mo au lieu de 8 – 128 Mo
+                // Sonydy: compact allocator for 2D UIs, 512 KB–4 MB chunks instead of 8–128 MB.
                 gpu_alloc::Config {
                     dedicated_threshold: 4 * 1024 * 1024,
                     preferred_dedicated_threshold: 512 * 1024,
