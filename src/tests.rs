@@ -540,11 +540,13 @@ fn test_close_behavior_and_tray_icon_pixmap() {
         assert_eq!(parsed, behavior);
     }
 
-    // The ARGB32 tray icon must be non-empty and exactly 32×32×4
+    // The ARGB32 tray icon is the cream bird, centered with clear corners
     let pix = render_tray_icon_argb32(32);
     assert_eq!(pix.len(), 32 * 32 * 4);
-    let opaque_pixels = pix.chunks_exact(4).filter(|px| px[0] > 200).count();
-    assert!(opaque_pixels > 400, "The tray icon must show the record");
+    let opaque: Vec<_> = pix.chunks_exact(4).filter(|px| px[0] > 200).collect();
+    assert!(opaque.len() > 120, "The tray icon must show the bird");
+    assert!(opaque.iter().all(|px| px[1..] == [0xFF, 0xF7, 0xE7]));
+    assert_eq!(pix[0], 0, "The corners stay transparent");
 
     // Custom tray menu icons must be valid PNGs
     for kind in ["sonydy", "heart-filled", "heart", "play", "pause", "next", "prev", "hide", "quit"] {

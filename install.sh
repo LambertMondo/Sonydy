@@ -52,7 +52,7 @@ chmod 755 "$INSTALL_DIR/.sonydy.tmp.$$"
 mv -f "$INSTALL_DIR/.sonydy.tmp.$$" "$BIN_TARGET"
 
 # Logo and .desktop launcher (window icon on Wayland/GNOME)
-cp "$SCRIPT_DIR/assets/sonydy.svg" "$ICON_TARGET"
+cp "$SCRIPT_DIR/assets/brand/sonydy-bleu-nuit.svg" "$ICON_TARGET"
 
 cat > "$DESKTOP_TARGET" <<EOF
 [Desktop Entry]

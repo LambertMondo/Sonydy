@@ -121,69 +121,37 @@ pub fn try_activate_existing_instance() -> bool {
     false
 }
 
-/// ARGB32 (network byte order) vinyl icon for StatusNotifier hosts that read
+/// The bird of `assets/brand`, centered in a `size`² square, as straight RGBA.
+/// Its SVG is black and serves as a mask, painted cream (`#FFF7E7`): the brand
+/// color on dark backgrounds, as most system bars are.
+pub fn render_bird_rgba(size: u32) -> Vec<u8> {
+    use resvg::{tiny_skia, usvg};
+    let n = size.max(1);
+    let Some(mut pixmap) = tiny_skia::Pixmap::new(n, n) else {
+        return vec![0; (n * n * 4) as usize];
+    };
+    if let Ok(tree) = usvg::Tree::from_str(crate::integrations::desktop::BIRD_SVG, &usvg::Options::default()) {
+        let view = tree.size();
+        let scale = n as f32 * 0.92 / view.width().max(view.height());
+        let dx = (n as f32 - view.width() * scale) / 2.;
+        let dy = (n as f32 - view.height() * scale) / 2.;
+        let transform = tiny_skia::Transform::from_row(scale, 0., 0., scale, dx, dy);
+        resvg::render(&tree, transform, &mut pixmap.as_mut());
+    }
+    pixmap
+        .pixels()
+        .iter()
+        .flat_map(|p| [0xFF, 0xF7, 0xE7, p.alpha()])
+        .collect()
+}
+
+/// ARGB32 (network byte order) bird for StatusNotifier hosts that read
 /// `IconPixmap` besides `IconName`.
 pub fn render_tray_icon_argb32(size: i32) -> Vec<u8> {
-    let n = size.max(1) as usize;
-    let mut data = vec![0u8; n * n * 4];
-    let half = size as f32 * 0.5;
-    let rad_outer = size as f32 * 0.44;
-    let rad_ring = size as f32 * 0.30;
-    let ring_w = (size as f32 * 0.068).max(1.4);
-
-    for y in 0..n {
-        for x in 0..n {
-            let fx = x as f32 + 0.5 - half;
-            let fy = y as f32 + 0.5 - half;
-            let dist = (fx * fx + fy * fy).sqrt();
-
-            // Rounded background (soft squircle)
-            let box_r = rad_outer * 0.56;
-            let qx = (fx.abs() - (rad_outer - box_r)).max(0.0);
-            let qy = (fy.abs() - (rad_outer - box_r)).max(0.0);
-            let sd_box = (qx * qx + qy * qy).sqrt() - box_r;
-            let bg_alpha = (0.5 - sd_box).clamp(0.0, 1.0);
-
-            if bg_alpha <= 0.001 {
-                continue;
-            }
-
-            // Dark obsidian gradient (#262129 -> #121015)
-            let t = ((fx + fy) / (size as f32 * 0.9) + 0.5).clamp(0.0, 1.0);
-            let mut r = 38.0 * (1.0 - t) + 18.0 * t;
-            let mut g = 33.0 * (1.0 - t) + 16.0 * t;
-            let mut b = 41.0 * (1.0 - t) + 21.0 * t;
-
-            // Caramel-cream vinyl ring (#F2DEC2 -> #C97A4B)
-            let ring_cov =
-                (1.0 - ((dist - rad_ring).abs() - ring_w * 0.5).max(0.0)).clamp(0.0, 1.0);
-            if ring_cov > 0.0 {
-                let rr = 244.0 * (1.0 - t) + 196.0 * t;
-                let rg = 222.0 * (1.0 - t) + 122.0 * t;
-                let rb = 194.0 * (1.0 - t) + 75.0 * t;
-                r = r * (1.0 - ring_cov) + rr * ring_cov;
-                g = g * (1.0 - ring_cov) + rg * ring_cov;
-                b = b * (1.0 - ring_cov) + rb * ring_cov;
-            }
-
-            // Cream play triangle in the center (#F7EFE3)
-            let tri_x = fx / (size as f32 * 0.16);
-            let tri_y = fy / (size as f32 * 0.16);
-            let in_tri = tri_x >= -0.45 && tri_x <= 0.85 && tri_y.abs() <= (0.85 - tri_x) * 0.62;
-            if in_tri {
-                r = 247.0;
-                g = 239.0;
-                b = 227.0;
-            }
-
-            let idx = (y * n + x) * 4;
-            data[idx] = (bg_alpha * 255.0).round() as u8;
-            data[idx + 1] = r.clamp(0.0, 255.0).round() as u8;
-            data[idx + 2] = g.clamp(0.0, 255.0).round() as u8;
-            data[idx + 3] = b.clamp(0.0, 255.0).round() as u8;
-        }
-    }
-    data
+    render_bird_rgba(size.max(1) as u32)
+        .chunks_exact(4)
+        .flat_map(|p| [p[3], p[0], p[1], p[2]])
+        .collect()
 }
 
 /// Encodes an RGBA buffer (`size × size × 4`) as PNG for `com.canonical.dbusmenu` (`icon-data`).
@@ -230,15 +198,7 @@ pub fn render_menu_icon_png(kind: &str) -> Vec<u8> {
     let (ar, ag, ab) = (220u8, 158u8, 106u8);
 
     match kind {
-        "sonydy" => {
-            let argb = render_tray_icon_argb32(s as i32);
-            for px in 0..(s * s) as usize {
-                rgba[px * 4] = argb[px * 4 + 1];
-                rgba[px * 4 + 1] = argb[px * 4 + 2];
-                rgba[px * 4 + 2] = argb[px * 4 + 3];
-                rgba[px * 4 + 3] = argb[px * 4];
-            }
-        }
+        "sonydy" => rgba = render_bird_rgba(s),
         "heart-filled" | "heart" => {
             let filled = kind == "heart-filled";
             let (cr, cg, cb) = if filled { (hr, hg, hb) } else { (ir, ig, ib) };
@@ -625,7 +585,7 @@ mod linux_sni {
 
         #[zbus(property)]
         fn icon_name(&self) -> &'static str {
-            desktop::APP_ID
+            desktop::TRAY_ICON
         }
 
         #[zbus(property)]

@@ -9,10 +9,16 @@ use std::path::{Path, PathBuf};
 /// Wayland `app_id` and `StartupWMClass`.
 pub const APP_ID: &str = "io.github.LambertMondo.Sonydy";
 
-/// Official vector logo, embedded in the binary.
-pub const ICON_SVG: &str = include_str!("../../assets/sonydy.svg");
+/// Night-blue square of `assets/brand`, for the dock, the launcher and the window switcher.
+pub const ICON_SVG: &str = include_str!("../../assets/brand/sonydy-bleu-nuit.svg");
 
-/// Folder of the official `io.github.LambertMondo.Sonydy.svg` logo.
+/// The bird alone, black: a monochrome mask for the system bar.
+pub const BIRD_SVG: &str = include_str!("../../assets/brand/sonydy-oiseau.svg");
+
+/// Icon name of the cream bird installed next to the app icon for the system bar.
+pub const TRAY_ICON: &str = "io.github.LambertMondo.Sonydy-tray";
+
+/// Folder of the `io.github.LambertMondo.Sonydy.svg` app icon and of the tray bird.
 pub fn icon_theme_dir() -> PathBuf {
     data_home().join("icons/hicolor/scalable/apps")
 }
@@ -34,6 +40,9 @@ pub fn install_desktop_integration() {
     if write_if_changed(&icon, ICON_SVG).is_ok() {
         let _ = write_if_changed(&entry, &desktop_entry(exe_str, icon_str));
     }
+    // Cream, the brand color on dark backgrounds such as most system bars.
+    let tray = BIRD_SVG.replacen("<path ", "<path fill=\"#FFF7E7\" ", 1);
+    let _ = write_if_changed(&icon_theme_dir().join(format!("{TRAY_ICON}.svg")), &tray);
 }
 
 fn resolve_preferred_exe() -> PathBuf {

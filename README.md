@@ -57,7 +57,7 @@ sonydy
 ```text
 ├── docs/              # Étude technique & architecture
 ├── design/mockups/    # Maquettes HTML/CSS/JS validées
-├── assets/            # Logo officiel sonydy.svg & icônes SVG vectorielles
+├── assets/            # Logos (brand/) & icônes SVG vectorielles
 ├── install.sh         # Script d'installation rapide (`sonydy` + logo + .desktop)
 └── src/
     ├── models/        # Entités pures (Track, Album, Playlist, Settings)

@@ -5900,6 +5900,7 @@ dependencies = [
  "mpris-server",
  "notify",
  "rand 0.9.5",
+ "resvg",
  "rfd",
  "ringbuf",
  "rubato",
