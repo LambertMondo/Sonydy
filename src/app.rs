@@ -901,7 +901,7 @@ pub struct SonydyApp {
     player_visible: bool,
     /// Redimensionnement libre du panneau File d'attente en cours
     pub queue_resizing: bool,
-    /// Piste précédente connue par l'UI (pour purger ses textures `_sq` / `_blur2` dès changement)
+    /// Piste précédente connue par l'UI (pour purger ses textures `_sq` / `_blur3` dès changement)
     last_art_track_id: Option<i64>,
     last_art_paths: Vec<PathBuf>,
 
@@ -1084,10 +1084,11 @@ impl SonydyApp {
                             && app.settings.beat_pulse
                             && app.settings.ambient_glow;
                         if pulse_on {
-                            let target = app.audio.beat_energy();
+                            // Les coups courts restent visibles après le lissage du détecteur.
+                            let target = app.audio.beat_energy().sqrt();
                             let prev = app.visual_beat;
                             let next =
-                                prev + (target - prev) * if target > prev { 0.55 } else { 0.18 };
+                                prev + (target - prev) * if target > prev { 0.78 } else { 0.22 };
                             app.visual_beat = if next < 0.003 { 0.0 } else { next };
                             if (app.visual_beat - prev).abs() >= 0.0025 {
                                 cx.notify();
@@ -1642,7 +1643,7 @@ impl SonydyApp {
         }
 
         // Remplacement mémoire strict : dès que le morceau actif change, on évince les
-        // textures lourdes (`_sq.jpg`, `_blur2.jpg`) du morceau précédent qui ne correspondent plus.
+        // textures lourdes (`_sq.jpg`, `_blur3.jpg`) du morceau précédent qui ne correspondent plus.
         if self.current_track_id != self.last_art_track_id {
             let new_paths = collect_active_track_art_paths(self.session.as_ref().unwrap());
             let stale: Vec<PathBuf> = self

@@ -1,9 +1,7 @@
 use crate::app::{ActiveInput, SonydyApp};
-use crate::models::track::format_seconds;
-use crate::models::RepeatMode;
 use crate::theme::{rgba_u8, Radii, ThemePalette};
 use crate::ui::components::artwork::{artwork_box, artwork_box_pulsing};
-use crate::ui::components::button::{eq_bars, glass_button, icon_button, icon_svg, play_circle_button};
+use crate::ui::components::button::{eq_bars, glass_button, icon_button, icon_svg};
 use crate::ui::components::glass_panel::format_badge;
 use crate::ui::components::slider::interactive_slider;
 use crate::ui::components::track_row::ellipsized_track_title;
@@ -42,16 +40,6 @@ pub fn render_now_playing_view(
         .as_ref()
         .map(|t| t.title.clone())
         .unwrap_or_else(|| "Aucun morceau en lecture".to_string());
-    let subtitle = current
-        .as_ref()
-        .map(|t| {
-            let base = t.display_subtitle(true, " — ");
-            match t.year {
-                Some(y) => format!("{base} ({y})"),
-                None => base,
-            }
-        })
-        .unwrap_or_else(|| "Choisissez une piste dans votre bibliothèque".to_string());
     let specs = current
         .as_ref()
         .map(|t| t.specs_label())
@@ -59,34 +47,6 @@ pub fn render_now_playing_view(
     let is_fav = current.as_ref().is_some_and(|t| t.is_favorite);
     let current_id = current.as_ref().map(|t| t.id);
 
-    let duration = app
-        .playback
-        .duration_secs
-        .max(current.as_ref().map(|t| t.duration_secs).unwrap_or(0.0));
-    let position = app.playback.position_secs.min(duration.max(0.0));
-    let progress = if duration > 0.05 {
-        (position / duration) as f32
-    } else {
-        0.0
-    };
-
-    let repeat_icon = match app.settings.repeat {
-        RepeatMode::One => "icons/repeat-one.svg",
-        _ => "icons/repeat.svg",
-    };
-    let repeat_color = if app.settings.repeat == RepeatMode::Off {
-        palette.text_secondary
-    } else {
-        palette.accent
-    };
-    let shuffle_color = if app.settings.shuffle {
-        palette.accent
-    } else {
-        palette.text_secondary
-    };
-
-    let seek_handle = cx.entity().clone();
-    let vol_handle = cx.entity().clone();
     let vol_ratio = if app.playback.muted {
         0.0
     } else {
@@ -129,16 +89,14 @@ pub fn render_now_playing_view(
         stage_w
     };
     // La pochette reste fixe et rigide (seule son ombre colorée pulse autour)
+    let tools_on_top = is_desktop && left_stage_w >= 600.;
     let overhead_v = if is_desktop {
-        (if tight_v { 342.0 } else { 366.0 }) + (if show_specs { 30.0 } else { 0.0 })
+        (if tools_on_top { 310. } else { 363. }) + (if show_specs { 30.0 } else { 0.0 })
     } else {
-        // Hauteur réelle cumulée en mode Mini :
-        // paddings (24) + Bibliothèque (38+10) + barre basse File (38+10) + titres (48) +
-        // slider & transport (86) + gaps (28) + respiration (20) = 302 px
-        (if tight_v { 290.0 } else { 306.0 }) + (if show_specs { 28.0 } else { 0.0 })
+        (if tight_v { 320.0 } else { 346.0 }) + (if show_specs { 28.0 } else { 0.0 })
     };
     let max_art = match layout {
-        LayoutMode::Wide => 372.0,
+        LayoutMode::Wide => (stage_h * 0.45).clamp(220., 380.),
         LayoutMode::Desktop => 348.0,
         LayoutMode::Tablet => 340.0,
         LayoutMode::Mobile => 316.0,
@@ -154,8 +112,6 @@ pub fn render_now_playing_view(
     };
     let art_radius = if art_size < 160.0 { 16.0 } else { 22.0 };
     let art_use_large = art_size > 190.0;
-    let play_btn_sz = if tight_v { 48.0 } else { 56.0 };
-
     let beat = if app.settings.beat_pulse && app.playback.is_playing {
         app.visual_beat.clamp(0.0, 1.0)
     } else {
@@ -184,6 +140,67 @@ pub fn render_now_playing_view(
         .wrapping_mul(100_003)
         .wrapping_add(current_id.unwrap_or(0) as usize);
 
+    let audio_tools = |cx: &mut Context<SonydyApp>| {
+        let vol_handle = cx.entity().clone();
+        div()
+            .px(px(12.0))
+            .py(px(1.0))
+            .rounded(px(Radii::PILL))
+            .bg(palette.surface_elevated)
+            .border_1()
+            .border_color(palette.border)
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .when_some(current_id, |bar, tid| {
+                bar.child(
+                    icon_button(
+                        "np-add-playlist",
+                        "icons/plus.svg",
+                        15.5,
+                        32.0,
+                        palette.text_secondary,
+                        palette,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.open_add_to_playlist_modal(tid);
+                        cx.notify();
+                    })),
+                )
+                .child(div().w(px(1.0)).h(px(18.0)).bg(palette.border_strong))
+            })
+            .child(
+                icon_button(
+                    "np-mute",
+                    if app.playback.muted || vol_ratio <= 0.001 {
+                        "icons/volume-mute.svg"
+                    } else {
+                        "icons/volume.svg"
+                    },
+                    15.5,
+                    30.0,
+                    palette.text_secondary,
+                    palette,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.toggle_mute();
+                    cx.notify();
+                })),
+            )
+            .child(div().w(px(86.0)).child(interactive_slider(
+                "np-volume-slider",
+                vol_ratio,
+                palette,
+                move |r, _, cx| {
+                    vol_handle.update(cx, |this, cx| {
+                        this.set_volume(r);
+                        cx.notify();
+                    });
+                },
+            )))
+    };
     let queue_resizing = app.queue_resizing;
     let accent_color = palette.accent;
     let border_strong = palette.border_strong;
@@ -282,6 +299,7 @@ pub fn render_now_playing_view(
                                 cx.notify();
                             })),
                         )
+                        .when(tools_on_top, |d| d.child(audio_tools(cx)))
                         .when(is_desktop, |d| {
                             d.child(
                                 div()
@@ -290,7 +308,7 @@ pub fn render_now_playing_view(
                                     .px(px(13.0))
                                     .rounded(px(Radii::PILL))
                                     .bg(if show_side_queue {
-                                        palette.accent_soft
+                                        palette.surface
                                     } else {
                                         palette.surface_elevated
                                     })
@@ -393,294 +411,20 @@ pub fn render_now_playing_view(
                                     ),
                             )
                         })
+                        .when(show_specs, |d| d.child(format_badge(specs, palette)))
                         .child(
-                            div()
-                                .w_full()
-                                .max_w(px(460.0))
-                                .flex()
-                                .flex_col()
-                                .items_center()
-                                .gap(px(4.0))
-                                .when(show_specs, |d| d.child(format_badge(specs, palette)))
-                                .child(
-                                    div()
-                                        .w_full()
-                                        .font_weight(gpui::FontWeight::EXTRA_BOLD)
-                                        .text_color(palette.text_primary)
-                                        .child(crate::ui::components::track_row::title_line(
-                                            &title,
-                                            if tight_v {
-                                                18.5
-                                            } else if is_mobile {
-                                                20.
-                                            } else {
-                                                24.
-                                            },
-                                            palette,
-                                            true,
-                                        )),
-                                )
-                                .child(
-                                    div()
-                                        .max_w_full()
-                                        .text_size(px(if is_mobile { 13.2 } else { 15.0 }))
-                                        .text_color(palette.text_secondary)
-                                        .truncate()
-                                        .child(subtitle),
-                                )
-                                .with_animation(
-                                    ("np-meta-rise", app.np_anim_epoch),
-                                    Animation::new(Duration::from_millis(320))
-                                        .with_easing(ease_out_quint()),
-                                    |el, t| el.opacity(0.15 + 0.85 * t).pt(px((1.0 - t) * 16.0)),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .w_full()
-                                .max_w(px(440.0))
-                                .flex()
-                                .flex_col()
-                                .items_center()
-                                .gap(px(if tight_v { 8.0 } else { 12.0 }))
-                                .child(
-                                    div()
-                                        .w_full()
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(10.0))
-                                        .child(
-                                            div()
-                                                .w(px(44.0))
-                                                .flex_shrink_0()
-                                                .text_size(px(12.0))
-                                                .font_weight(gpui::FontWeight::MEDIUM)
-                                                .text_color(palette.text_muted)
-                                                .child(format_seconds(position)),
-                                        )
-                                        .child(div().flex_1().child(
-                                            crate::ui::components::slider::waveform_slider(
-                                                "np-seek-slider",
-                                                progress,
-                                                palette,
-                                                app.waveform.clone(),
-                                                move |r, _, cx| {
-                                                    seek_handle.update(cx, |this, cx| {
-                                                        if duration > 0.05 {
-                                                            this.seek_to(r as f64 * duration);
-                                                            cx.notify();
-                                                        }
-                                                    });
-                                                },
-                                            ),
-                                        ))
-                                        .child(
-                                            div()
-                                                .w(px(44.0))
-                                                .flex_shrink_0()
-                                                .flex()
-                                                .justify_end()
-                                                .text_size(px(12.0))
-                                                .font_weight(gpui::FontWeight::MEDIUM)
-                                                .text_color(palette.text_muted)
-                                                .child(format_seconds(duration)),
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .gap(px(if is_mobile { 10.0 } else { 16.0 }))
-                                        .child(
-                                            icon_button(
-                                                "np-shuffle",
-                                                "icons/shuffle.svg",
-                                                17.0,
-                                                36.0,
-                                                shuffle_color,
-                                                palette,
-                                            )
-                                            .on_click(
-                                                cx.listener(|this, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                    this.toggle_shuffle();
-                                                    cx.notify();
-                                                }),
-                                            ),
-                                        )
-                                        .child(
-                                            icon_button(
-                                                "np-prev",
-                                                "icons/prev.svg",
-                                                19.0,
-                                                40.0,
-                                                palette.text_primary,
-                                                palette,
-                                            )
-                                            .on_click(
-                                                cx.listener(|this, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                    this.prev_track();
-                                                    cx.notify();
-                                                }),
-                                            ),
-                                        )
-                                        .child(
-                                            play_circle_button(
-                                                "np-play",
-                                                app.playback.is_playing,
-                                                play_btn_sz,
-                                                palette,
-                                            )
-                                            .on_click(
-                                                cx.listener(|this, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                    this.toggle_play();
-                                                    cx.notify();
-                                                }),
-                                            ),
-                                        )
-                                        .child(
-                                            icon_button(
-                                                "np-next",
-                                                "icons/next.svg",
-                                                19.0,
-                                                40.0,
-                                                palette.text_primary,
-                                                palette,
-                                            )
-                                            .on_click(
-                                                cx.listener(|this, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                    this.next_track();
-                                                    cx.notify();
-                                                }),
-                                            ),
-                                        )
-                                        .child(
-                                            icon_button(
-                                                "np-repeat",
-                                                repeat_icon,
-                                                17.0,
-                                                36.0,
-                                                repeat_color,
-                                                palette,
-                                            )
-                                            .on_click(
-                                                cx.listener(|this, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                    this.cycle_repeat();
-                                                    cx.notify();
-                                                }),
-                                            ),
-                                        ),
-                                )
-                                // Barre utilitaire Bureau (loi de Fitts) : ♥ Favori · + Playlist · 🔊 Volume
-                                .when(is_desktop, |d| {
-                                    d.child(
-                                        div()
-                                            .pt(px(4.0))
-                                            .px(px(12.0))
-                                            .py(px(6.0))
-                                            .rounded(px(Radii::PILL))
-                                            .bg(palette.surface_elevated)
-                                            .border_1()
-                                            .border_color(palette.border)
-                                            .flex()
-                                            .items_center()
-                                            .gap(px(8.0))
-                                            .when_some(current_id, |bar, tid| {
-                                                bar.child(
-                                                    div()
-                                                        .id("np-fav")
-                                                        .size(px(32.0))
-                                                        .rounded(px(Radii::PILL))
-                                                        .flex()
-                                                        .items_center()
-                                                        .justify_center()
-                                                        .cursor_pointer()
-                                                        .on_click(cx.listener(
-                                                            move |this, _, _, cx| {
-                                                                cx.stop_propagation();
-                                                                this.toggle_favorite(tid);
-                                                                cx.notify();
-                                                            },
-                                                        ))
-                                                        .child(icon_svg(
-                                                            if is_fav {
-                                                                "icons/heart-filled.svg"
-                                                            } else {
-                                                                "icons/heart.svg"
-                                                            },
-                                                            16.5,
-                                                            if is_fav {
-                                                                palette.heart
-                                                            } else {
-                                                                palette.text_secondary
-                                                            },
-                                                        )),
-                                                )
-                                                .child(
-                                                    icon_button(
-                                                        "np-add-playlist",
-                                                        "icons/plus.svg",
-                                                        15.5,
-                                                        32.0,
-                                                        palette.text_secondary,
-                                                        palette,
-                                                    )
-                                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                                        cx.stop_propagation();
-                                                        this.open_add_to_playlist_modal(tid);
-                                                        cx.notify();
-                                                    })),
-                                                )
-                                                .child(
-                                                    div()
-                                                        .w(px(1.0))
-                                                        .h(px(18.0))
-                                                        .bg(palette.border_strong),
-                                                )
-                                            })
-                                            .child(
-                                                icon_button(
-                                                    "np-mute",
-                                                    if app.playback.muted || vol_ratio <= 0.001 {
-                                                        "icons/volume-mute.svg"
-                                                    } else {
-                                                        "icons/volume.svg"
-                                                    },
-                                                    15.5,
-                                                    30.0,
-                                                    palette.text_secondary,
-                                                    palette,
-                                                )
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                    this.toggle_mute();
-                                                    cx.notify();
-                                                })),
-                                            )
-                                            .child(div().w(px(118.0)).child(interactive_slider(
-                                                "np-volume-slider",
-                                                vol_ratio,
-                                                palette,
-                                                move |r, _, cx| {
-                                                    vol_handle.update(cx, |this, cx| {
-                                                        this.set_volume(r);
-                                                        cx.notify();
-                                                    });
-                                                },
-                                            ))),
-                                    )
-                                })
-                                .with_animation(
-                                    ("np-controls-rise", app.np_anim_epoch),
-                                    Animation::new(Duration::from_millis(360))
-                                        .with_easing(ease_out_quint()),
-                                    |el, t| el.opacity(0.15 + 0.85 * t).pt(px((1.0 - t) * 22.0)),
-                                ),
+                            crate::ui::layout::player_bar::playback_controls(
+                                app, true, is_desktop, palette, cx,
+                            )
+                            .when(is_desktop && !tools_on_top, |d| {
+                                d.child(div().mx_auto().child(audio_tools(cx)))
+                            })
+                            .with_animation(
+                                ("np-controls-rise", app.np_anim_epoch),
+                                Animation::new(Duration::from_millis(360))
+                                    .with_easing(ease_out_quint()),
+                                |el, t| el.opacity(0.15 + 0.85 * t).pt(px((1.0 - t) * 22.0)),
+                            ),
                         ),
                 )
                 // Pied mobile / tablette : [+ playlist] — [∧ File] — [♥ favori] sur la même ligne

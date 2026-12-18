@@ -757,34 +757,7 @@ fn side_player(
 ) -> impl IntoElement {
     let current = app.current_track();
     let title = current.map_or("Prêt à écouter", |t| t.title.as_str());
-    let artist = current.map_or("Choisissez un morceau", |t| t.artist.as_str());
-    let duration = app
-        .playback
-        .duration_secs
-        .max(current.map_or(0., |t| t.duration_secs));
-    let position = app.playback.position_secs.min(duration.max(0.));
-    let progress = if duration > 0.05 {
-        (position / duration) as f32
-    } else {
-        0.
-    };
     let art_size = ((height - 370.) * 0.59).clamp(96., 270.);
-    let repeat_icon = match app.settings.repeat {
-        RepeatMode::One => "icons/repeat-one.svg",
-        _ => "icons/repeat.svg",
-    };
-    let repeat_color = if app.settings.repeat == RepeatMode::Off {
-        palette.text_secondary
-    } else {
-        palette.accent
-    };
-    let shuffle_color = if app.settings.shuffle {
-        palette.accent
-    } else {
-        palette.text_secondary
-    };
-
-    let seek_handle = cx.entity().clone();
     div()
         .relative()
         .w_full()
@@ -836,6 +809,54 @@ fn side_player(
                     palette,
                 )),
         )
+        .child(playback_controls(app, false, true, palette, cx))
+}
+
+pub(crate) fn playback_controls(
+    app: &SonydyApp,
+    expanded: bool,
+    show_favorite: bool,
+    palette: &ThemePalette,
+    cx: &mut Context<SonydyApp>,
+) -> gpui::Div {
+    let current = app.current_track();
+    let title = current.map_or("Prêt à écouter", |t| t.title.as_str());
+    let artist = current.map_or("Choisissez un morceau", |t| {
+        t.artist.strip_suffix(" - Topic").unwrap_or(&t.artist)
+    });
+    let duration = app
+        .playback
+        .duration_secs
+        .max(current.map_or(0., |t| t.duration_secs));
+    let position = app.playback.position_secs.min(duration.max(0.));
+    let progress = if duration > 0.05 {
+        (position / duration) as f32
+    } else {
+        0.
+    };
+
+    let repeat_icon = match app.settings.repeat {
+        RepeatMode::One => "icons/repeat-one.svg",
+        _ => "icons/repeat.svg",
+    };
+    let repeat_color = if app.settings.repeat == RepeatMode::Off {
+        palette.text_primary
+    } else {
+        palette.accent
+    };
+    let shuffle_color = if app.settings.shuffle {
+        palette.accent
+    } else {
+        palette.text_primary
+    };
+
+    let seek_handle = cx.entity().clone();
+    div()
+        .w_full()
+        .max_w(px(480.))
+        .flex()
+        .flex_col()
+        .gap(px(if expanded { 12. } else { 10. }))
         .child(
             div()
                 .flex()
@@ -863,7 +884,7 @@ fn side_player(
                                 .child(artist.to_owned()),
                         ),
                 )
-                .when_some(current, |d, t| {
+                .when_some(current.filter(|_| show_favorite), |d, t| {
                     let id = t.id;
                     d.child(
                         icon_button(
@@ -928,11 +949,23 @@ fn side_player(
             glass_elevated(palette)
                 .rounded_full()
                 .w_full()
-                .max_w(px(360.))
+                .max_w(px(364.))
                 .mx_auto()
-                .px(px(12.))
-                .py(px(5.))
-                .bg(palette.floating_player_background(app.settings.ambient_glow))
+                .px(px(15.))
+                .py(px(if expanded { 6. } else { 5. }))
+                .bg(palette.surface.opacity(0.74))
+                .when(
+                    app.settings.ambient_glow && app.blurred_backdrop.is_some(),
+                    |d| {
+                        let [r, g, b] = palette.ambient_rgb;
+                        d.shadow(vec![gpui::BoxShadow {
+                            color: rgba_u8(r, g, b, 0.26 + app.visual_beat * 0.28),
+                            offset: gpui::point(px(0.), px(-4.)),
+                            blur_radius: px(25. + app.visual_beat * 12.),
+                            spread_radius: px(3. + app.visual_beat * 6.),
+                        }])
+                    },
+                )
                 .flex()
                 .items_center()
                 .justify_between()
@@ -967,12 +1000,17 @@ fn side_player(
                     })),
                 )
                 .child(
-                    play_circle_button("wide-play-toggle", app.playback.is_playing, 42.0, palette)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.toggle_play();
-                            cx.notify();
-                        })),
+                    play_circle_button(
+                        "wide-play-toggle",
+                        app.playback.is_playing,
+                        if expanded { 46. } else { 42. },
+                        palette,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.toggle_play();
+                        cx.notify();
+                    })),
                 )
                 .child(
                     icon_button(

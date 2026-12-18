@@ -125,6 +125,19 @@ pub fn render_shell(
                         .bg(palette.now_playing_background(app.visual_beat))
                         .flex()
                         .flex_col()
+                        .when(
+                            app.settings.ambient_glow
+                                && app.blurred_backdrop.is_some()
+                                && !app.lyrics.open,
+                            |d| {
+                                d.child(crate::ui::components::artwork::backdrop(
+                                    app,
+                                    &palette,
+                                    inset_pane_r,
+                                    true,
+                                ))
+                            },
+                        )
                         .child(views::now_playing::render_now_playing_view(
                             app,
                             layout,
@@ -494,6 +507,18 @@ pub fn render_shell(
                 cx.notify();
             }
         }))
+        .when(
+            is_mobile
+                && app.now_playing_open
+                && !app.lyrics.open
+                && app.settings.ambient_glow
+                && app.blurred_backdrop.is_some(),
+            |d| {
+                d.child(crate::ui::components::artwork::backdrop(
+                    app, &palette, inner_r, true,
+                ))
+            },
+        )
         .child(render_titlebar(
             app,
             layout,

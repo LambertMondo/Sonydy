@@ -55,6 +55,7 @@ fn base_stem(artwork_path: &Path) -> String {
         .unwrap_or("cover");
     stem.strip_suffix("_sq")
         .or_else(|| stem.strip_suffix("_th"))
+        .or_else(|| stem.strip_suffix("_blur3"))
         .or_else(|| stem.strip_suffix("_blur2"))
         .or_else(|| stem.strip_suffix("_blur"))
         .unwrap_or(stem)
@@ -86,30 +87,20 @@ fn generate_square_variant(img: &DynamicImage, size: u32, dest: &Path) {
     save_rgb_jpeg(&cropped, dest);
 }
 
-/// Génère un véritable flou atmosphérique velouté façon Gapless :
-/// 1. Réduction douce 56×56 + léger rehaussement de saturation (évite le gris terne)
-/// 2. Double passe gaussienne large (σ = 10.5 puis σ = 7.5 → équivalent σ ≈ 135 px plein écran)
-/// 3. Rééchantillonnage Catmull-Rom 144×144 + vignettage radial subtil sur les bords.
+/// Flou à basse résolution, saturé après filtrage pour garder les couleurs des zones voisines.
 fn generate_blurred_from_image(img: &DynamicImage, dest: &Path) {
     if dest.exists() {
         return;
     }
-    let mut small = img.resize_to_fill(56, 56, FilterType::Triangle).to_rgba8();
-    // Rehaussement chromatique subtil (+36 % saturation) pour un halo riche façon Gapless
-    for p in small.pixels_mut() {
-        let r = p[0] as f32;
-        let g = p[1] as f32;
-        let b = p[2] as f32;
-        let luma = 0.299 * r + 0.587 * g + 0.114 * b;
-        let sat = 1.36;
-        p[0] = (luma + (r - luma) * sat).clamp(0.0, 255.0) as u8;
-        p[1] = (luma + (g - luma) * sat).clamp(0.0, 255.0) as u8;
-        p[2] = (luma + (b - luma) * sat).clamp(0.0, 255.0) as u8;
+    let small = img.resize_to_fill(56, 56, FilterType::Triangle).to_rgb8();
+    let mut pass2 = image::imageops::blur(&small, 6.0);
+    for p in pass2.pixels_mut() {
+        let luma = 0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32;
+        for channel in &mut p.0 {
+            *channel = (luma + (*channel as f32 - luma) * 1.8).clamp(0., 255.) as u8;
+        }
     }
-
-    let pass1 = image::imageops::blur(&small, 10.5);
-    let pass2 = image::imageops::blur(&pass1, 7.5);
-    let mut smooth = DynamicImage::ImageRgba8(pass2)
+    let mut smooth = DynamicImage::ImageRgb8(pass2)
         .resize_exact(BLUR_SIZE, BLUR_SIZE, FilterType::CatmullRom)
         .to_rgb8();
 
@@ -189,7 +180,7 @@ pub fn ensure_blurred_artwork(artwork_path: &Path) -> Option<PathBuf> {
         return Some(cached.clone());
     }
 
-    let dest = sibling_path(artwork_path, "_blur2.jpg");
+    let dest = sibling_path(artwork_path, "_blur3.jpg");
     if !dest.exists() {
         if !artwork_path.exists() {
             return None;
@@ -219,7 +210,7 @@ pub fn cache_artwork_bytes(raw_bytes: &[u8]) -> Option<ProcessedArtwork> {
     let cache_dir = artwork_cache_dir();
     let cached_path = cache_dir.join(format!("{hash:016x}_sq.jpg"));
     let thumb_path = cache_dir.join(format!("{hash:016x}_th.jpg"));
-    let blur_path = cache_dir.join(format!("{hash:016x}_blur2.jpg"));
+    let blur_path = cache_dir.join(format!("{hash:016x}_blur3.jpg"));
 
     let img = if cached_path.exists() {
         image::open(&cached_path).ok()?

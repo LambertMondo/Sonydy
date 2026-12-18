@@ -163,36 +163,48 @@ pub fn artwork_box_pulsing(
     ))
 }
 
-/// Le flou est calculé une fois par pochette. Seule son opacité suit le son.
+/// Le flou est calculé une fois par pochette. Le son module son opacité et la hauteur du fondu.
 pub fn halo(app: &crate::app::SonydyApp, palette: &ThemePalette) -> Div {
+    backdrop(app, palette, 19., false)
+}
+
+pub fn backdrop(
+    app: &crate::app::SonydyApp,
+    palette: &ThemePalette,
+    radius: f32,
+    expanded: bool,
+) -> Div {
     let bg = palette.surface;
+    let beat = app.visual_beat.clamp(0., 1.);
     div()
         .absolute()
         .inset_0()
-        .rounded_t(px(19.))
-        .overflow_hidden()
+        .rounded_t(px(radius))
+        .when(expanded, |d| d.rounded_b(px(radius)))
         .bg(bg)
         .when(app.settings.ambient_glow, |d| {
             d.when_some(app.blurred_backdrop.clone(), |d, path| {
-                let opacity = if palette.is_dark { 0.5 } else { 0.32 };
+                // Fill garde le masque dans les limites du panneau, même en portrait.
                 d.child(
                     img(path)
                         .absolute()
                         .inset_0()
                         .size_full()
-                        .rounded_t(px(19.))
+                        .rounded_t(px(radius))
+                        .when(expanded, |i| i.rounded_b(px(radius)))
                         .object_fit(ObjectFit::Fill)
-                        .opacity(opacity + 0.38 * app.visual_beat),
+                        .opacity(0.48 + 0.44 * beat),
                 )
                 .child(
                     div()
                         .absolute()
                         .inset_0()
-                        .rounded_t(px(19.))
+                        .rounded_t(px(radius))
+                        .when(expanded, |d| d.rounded_b(px(radius)))
                         .bg(linear_gradient(
                             180.,
-                            linear_color_stop(bg.opacity(0.1), 0.),
-                            linear_color_stop(bg, 0.78),
+                            linear_color_stop(bg.opacity(0.), 0.12 * beat),
+                            linear_color_stop(bg, if expanded { 1. } else { 0.92 }),
                         )),
                 )
             })

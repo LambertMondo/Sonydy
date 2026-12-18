@@ -20,7 +20,7 @@ const MIN_EVICT_AGE: Duration = Duration::from_millis(2500);
 enum ImageTier {
     /// Grande pochette active (`_sq.jpg`, ~640 Ko RGBA) : 1 seul slot actif, remplacé en place !
     HeroSquare,
-    /// Fond flouté actif (`_blur2.jpg`, ~83 Ko RGBA) : 1 seul slot actif, remplacé en place !
+    /// Fond flouté actif (`_blur3.jpg`, ~83 Ko RGBA) : 1 seul slot actif, remplacé en place !
     BackdropBlur,
     /// Miniature légère de liste (`_th.jpg`, ~82 Ko RGBA) : budget LRU borné (~2,6 Mo max).
     Thumbnail,
@@ -33,7 +33,7 @@ fn classify_resource(resource: &Resource) -> ImageTier {
         if name.contains("_sq.") {
             return ImageTier::HeroSquare;
         }
-        if name.contains("_blur2.") || name.contains("_blur.") {
+        if name.contains("_blur3.") || name.contains("_blur2.") || name.contains("_blur.") {
             return ImageTier::BackdropBlur;
         }
     }
@@ -54,7 +54,7 @@ struct LruEntry {
 }
 
 /// Cache d'images GPU/RAM à remplacement en place :
-/// - Les grandes pochettes (`_sq.jpg`, 640 Ko) et fonds floutés (`_blur2.jpg`) sont gérés
+/// - Les grandes pochettes (`_sq.jpg`, 640 Ko) et fonds floutés (`_blur3.jpg`) sont gérés
 ///   en **remplacement strict 1-pour-1** : dès que la nouvelle piste est décodée, l'ancienne
 ///   texture est libérée immédiatement (zéro accumulation ~1 Mo/piste lors des sauts de morceaux).
 /// - Les miniatures de liste (`_th.jpg`, 82 Ko) restent dans un cache LRU serré (`max_thumbs`),
@@ -263,7 +263,12 @@ impl LruImageCache {
         self.pump_queue(window, cx);
     }
 
-    fn evict_thumb_overflow(&mut self, protect_key: Option<u64>, window: &mut Window, cx: &mut App) {
+    fn evict_thumb_overflow(
+        &mut self,
+        protect_key: Option<u64>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let now = Instant::now();
         loop {
             let thumb_count = self
@@ -359,7 +364,8 @@ impl ImageCache for LruImageCache {
 
         // Priorité absolue à la pochette active et au fond flouté (en tête de file)
         if tier != ImageTier::Thumbnail {
-            self.pending.push_front((key, resource.clone(), view_entity));
+            self.pending
+                .push_front((key, resource.clone(), view_entity));
         } else {
             self.pending.push_back((key, resource.clone(), view_entity));
         }
