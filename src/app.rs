@@ -974,7 +974,6 @@ pub struct SonydyApp {
     pub sidebar_anim_epoch: usize,
     pub search_anim_epoch: usize,
     pub np_anim_epoch: usize,
-    pub sheet_anim_epoch: usize,
     pub modal_anim_epoch: usize,
     pub toast_anim_epoch: usize,
 
@@ -1102,7 +1101,6 @@ impl SonydyApp {
             sidebar_anim_epoch: 0,
             search_anim_epoch: 0,
             np_anim_epoch: 0,
-            sheet_anim_epoch: 0,
             modal_anim_epoch: 0,
             toast_anim_epoch: 0,
             last_gc_at: Instant::now(),
@@ -1575,7 +1573,6 @@ impl SonydyApp {
         if !self.now_playing_mobile_queue {
             self.mini_volume_open = false;
             self.now_playing_mobile_queue = true;
-            self.sheet_anim_epoch = self.sheet_anim_epoch.wrapping_add(1);
         }
         self.scroll_queue_to_current();
     }

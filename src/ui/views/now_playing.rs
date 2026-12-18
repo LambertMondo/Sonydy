@@ -7,19 +7,19 @@ use crate::ui::components::slider::interactive_slider;
 use crate::ui::components::track_row::ellipsized_line;
 use crate::ui::layout::window_frame::effective_window_rounding;
 use crate::ui::layout::LayoutMode;
+use crate::ui::motion;
 use gpui::{
-    canvas, div, ease_out_quint, fill, point, prelude::*, px, relative, size, uniform_list,
-    Animation, AnimationExt, Bounds, BoxShadow, Context, CursorStyle, IntoElement, MouseButton,
+    canvas, div, fill, point, prelude::*, px, relative, size, uniform_list,
+    AnimationExt, Bounds, BoxShadow, Context, CursorStyle, IntoElement, MouseButton,
     MouseDownEvent, MouseMoveEvent, ScrollStrategy, UniformListScrollHandle,
 };
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::Duration;
 
 /// Immersive Now Playing view (full-frame soft blurred background):
 /// - Opens step by step from the bottom (cover grows, controls rise).
 /// - Pure 1:1 cover sized from both width AND height (no overlap).
-/// - Numbered queue (`1..N`) with thin dividers, rows fading in on scroll,
+/// - Numbered queue (`1..N`) with thin dividers,
 ///   a search field and a small scroll indicator on a thin vertical line (click + drag).
 pub fn render_now_playing_view(
     app: &SonydyApp,
@@ -28,6 +28,7 @@ pub fn render_now_playing_view(
     stage_h: f32,
     bottom_rounding: f32,
     palette: &ThemePalette,
+    window: &mut gpui::Window,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
     let is_mobile = layout == LayoutMode::Mobile;
@@ -397,17 +398,16 @@ pub fn render_now_playing_view(
                                     .justify_center()
                                     .with_animation(
                                         ("np-cover-grow", art_anim_key),
-                                        Animation::new(Duration::from_millis(340))
-                                            .with_easing(ease_out_quint()),
+                                        motion::enter(310),
                                         move |el, t| {
                                             // Once open, the cover card stays perfectly still:
                                             // only the colored shadow halo around it pulses on the sub-bass.
                                             let cur_sz = if t >= 0.999 {
                                                 art_size
                                             } else {
-                                                (art_size * (0.68 + 0.32 * t)).round()
+                                                (art_size * (0.92 + 0.08 * t)).round()
                                             };
-                                            let cur_r = art_radius * (0.72 + 0.28 * t);
+                                            let cur_r = art_radius * (0.92 + 0.08 * t);
                                             el.opacity(0.20 + 0.80 * t).child(artwork_box_pulsing(
                                                 art_path_anim.as_ref(),
                                                 &art_title_anim,
@@ -432,9 +432,8 @@ pub fn render_now_playing_view(
                             })
                             .with_animation(
                                 ("np-controls-rise", app.np_anim_epoch),
-                                Animation::new(Duration::from_millis(360))
-                                    .with_easing(ease_out_quint()),
-                                |el, t| el.opacity(0.15 + 0.85 * t).pt(px((1.0 - t) * 22.0)),
+                                motion::enter(290),
+                                |el, t| el.relative().top(px((1.0 - t) * 8.0)),
                             ),
                         ),
                 )
@@ -694,15 +693,18 @@ pub fn render_now_playing_view(
             )
         })
         // Sealed animated bottom sheet for the queue (mobile / collapsed)
-        .when(sheet_open, |d| {
-            d.child(
+        .children(motion::overlay(
+            window,
+            "player-queue-transition",
+            sheet_open.then_some(&()),
+            |_, t| {
                 div()
                     .id("np-queue-sheet-backdrop")
                     .occlude()
                     .absolute()
                     .inset_0()
                     .rounded_b(px(bottom_rounding))
-                    .bg(rgba_u8(0, 0, 0, 0.50))
+                    .bg(rgba_u8(0, 0, 0, 0.46 * t))
                     .flex()
                     .flex_col()
                     .justify_end()
@@ -834,24 +836,18 @@ pub fn render_now_playing_view(
                                 palette,
                                 cx,
                             ))
-                            .with_animation(
-                                ("np-queue-sheet-enter", app.sheet_anim_epoch),
-                                Animation::new(Duration::from_millis(260))
-                                    .with_easing(ease_out_quint()),
-                                |el, t| el.h(relative(0.45 + 0.37 * t)).opacity(0.25 + 0.75 * t),
-                            ),
-                    ),
-            )
-        })
-        // Smooth growth of the immersive player from the bottom dock
+                            .h(relative(0.82))
+                            .relative()
+                            .top(px(36. * (1. - t)))
+                            .opacity(t),
+                    )
+                    .into_any_element()
+            },
+        ))
         .with_animation(
             ("np-view-expand", app.np_anim_epoch),
-            Animation::new(Duration::from_millis(320)).with_easing(ease_out_quint()),
-            |el, t| {
-                el.opacity(0.15 + 0.85 * t)
-                    .pt(px((1.0 - t) * 42.0))
-                    .px(px((1.0 - t) * 16.0))
-            },
+            motion::enter(260),
+            |el, t| el.opacity(0.25 + 0.75 * t).top(px(12. * (1. - t))),
         )
 }
 
@@ -1242,12 +1238,6 @@ pub fn build_virtualized_queue(
                                                 .when(show_sep, |d| d.bg(sep_color)),
                                         ),
                                     )
-                                    .with_animation(
-                                        ("q-row-reveal", tid as usize),
-                                        Animation::new(Duration::from_millis(160))
-                                            .with_easing(ease_out_quint()),
-                                        |el, t| el.opacity(t),
-                                    )
                                     .into_any_element(),
                             );
                         }
@@ -1387,7 +1377,7 @@ fn mini_volume(app: &SonydyApp, ratio: f32, palette: &ThemePalette, cx: &mut Con
         .child(icon_button("mini-volume-toggle",
             if ratio < 0.001 { "icons/volume-mute.svg" } else { "icons/volume.svg" },
             17., 38., if open { palette.accent } else { palette.text_primary }, palette)
-            .bg(palette.surface_elevated).border_1().border_color(palette.border_strong)
+            .bg(palette.surface).border_1().border_color(palette.border_strong)
             .on_click(cx.listener(|this, _, _, cx| {
                 cx.stop_propagation();
                 this.mini_volume_open = !this.mini_volume_open;
@@ -1401,7 +1391,7 @@ fn mini_volume(app: &SonydyApp, ratio: f32, palette: &ThemePalette, cx: &mut Con
                     cx.notify();
                 }))
                 .child(div().id("mini-volume-track").occlude().rounded_full().w_full()
-                    .bg(palette.surface_elevated).border_1().border_color(palette.border_strong)
+                    .bg(palette.surface).border_1().border_color(palette.border_strong)
                     .py(px(14.)).shadow_md()
                     .child(crate::ui::components::slider::vertical_volume(ratio, palette, move |r, cx| {
                         handle.update(cx, |this, cx| {
@@ -1409,5 +1399,8 @@ fn mini_volume(app: &SonydyApp, ratio: f32, palette: &ThemePalette, cx: &mut Con
                             cx.notify();
                         });
                     })))
+                .with_animation("volume-open", motion::enter(170), |el, t| {
+                    el.opacity(t).bottom(px(-8. * (1. - t)))
+                })
         ))
 }

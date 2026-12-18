@@ -601,7 +601,7 @@ pub fn render_sidebar(
 }
 
 /// Floating mobile bottom bar: capsule + separate search button,
-/// 10 px from the edges, 60 px high; the 52 px button stretches into search on click.
+/// 10 px from the edges, 60 px high; search replaces the capsule on click.
 pub fn render_mobile_bottom_nav(
     app: &SonydyApp,
     palette: &ThemePalette,
@@ -629,8 +629,8 @@ pub fn render_mobile_bottom_nav(
                     )
                     .with_animation(
                         ("mob-search-pill-open", app.search_anim_epoch),
-                        Animation::new(Duration::from_millis(240)).with_easing(ease_out_quint()),
-                        |el, t| el.opacity(0.20 + 0.80 * t).pl(px((1.0 - t) * 160.0)),
+                        crate::ui::motion::enter(210),
+                        |el, t| el.relative().left(px((1. - t) * 12.)).opacity(t),
                     ),
             )
             .into_any_element();

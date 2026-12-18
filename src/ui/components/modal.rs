@@ -6,8 +6,7 @@ use crate::ui::components::button::{
 };
 use crate::ui::components::glass_panel::glass_elevated;
 use crate::ui::layout::LayoutMode;
-use gpui::{div, ease_out_quint, prelude::*, px, Animation, AnimationExt, AnyElement, Context};
-use std::time::Duration;
+use gpui::{div, prelude::*, px, AnyElement, Context};
 
 pub fn keyboard_shortcuts() -> [(&'static str, &'static str); 8] { [
     (crate::i18n::tr("Espace", "Space"), crate::i18n::tr("Lecture / Pause", "Play / Pause")),
@@ -22,11 +21,13 @@ pub fn keyboard_shortcuts() -> [(&'static str, &'static str); 8] { [
 
 pub fn render_modals(
     app: &SonydyApp,
+    modal: &ModalState,
+    t: f32,
     layout: LayoutMode,
     window_rounding: f32,
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
-) -> Option<AnyElement> {
+) -> AnyElement {
     let form_width = if layout == LayoutMode::Mobile {
         328.0
     } else {
@@ -38,9 +39,35 @@ pub fn render_modals(
         396.0
     };
 
-    match &app.modal {
-        ModalState::None => None,
-        ModalState::Titles{..}|ModalState::Metadata{..}=>Some(super::track_sheet::render(app,window_rounding,palette,cx)),
+    let backdrop = |id: &'static str| {
+        div()
+            .id(id)
+            .occlude()
+            .absolute()
+            .inset_0()
+            .rounded(px(window_rounding))
+            .bg(rgba_u8(10, 10, 14, 0.50 * t))
+            .flex()
+            .items_center()
+            .justify_center()
+    };
+    let card = |id: &'static str, width| {
+        glass_elevated(palette)
+            .bg(palette.surface)
+            .id(id)
+            .occlude()
+            .w(px(width))
+            .rounded(px(Radii::MODAL))
+            .relative()
+            .top(px(12. * (1. - t)))
+            .opacity(t)
+    };
+
+    match modal {
+        ModalState::None => unreachable!(),
+        ModalState::Titles { .. } | ModalState::Metadata { .. } => {
+            super::track_sheet::render(app, modal, t, window_rounding, palette, cx)
+        }
         ModalState::CreatePlaylist {
             name,
             description,
@@ -51,11 +78,11 @@ pub fn render_modals(
             description,
             playlist_id: _,
         } => {
-            let is_edit = matches!(&app.modal, ModalState::EditPlaylist { .. });
+            let is_edit = matches!(modal, ModalState::EditPlaylist { .. });
             let pending_note = if let ModalState::CreatePlaylist {
                 pending_track_id: Some(tid),
                 ..
-            } = &app.modal
+            } = modal
             {
                 app.track_by_id(*tid)
                     .map(|t| crate::tf!("« {} » y sera ajouté automatiquement.", "“{}” will be added automatically.", t.title))
@@ -88,17 +115,7 @@ pub fn render_modals(
             let name_empty = name.is_empty() && !name_active;
             let desc_empty = description.is_empty() && !desc_active;
 
-            Some(
-                div()
-                    .id("modal-backdrop-create")
-                    .occlude()
-                    .absolute()
-                    .inset_0()
-                    .rounded(px(window_rounding))
-                    .bg(rgba_u8(10, 10, 14, 0.56))
-                    .flex()
-                    .items_center()
-                    .justify_center()
+            backdrop("modal-backdrop-create")
                     .on_click(cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
                         this.modal = ModalState::None;
@@ -106,11 +123,7 @@ pub fn render_modals(
                         cx.notify();
                     }))
                     .child(
-                        glass_elevated(palette)
-                            .id("modal-create-card")
-                            .occlude()
-                            .w(px(form_width))
-                            .rounded(px(Radii::MODAL))
+                        card("modal-create-card", form_width)
                             .p(px(22.0))
                             .flex()
                             .flex_col()
@@ -269,16 +282,9 @@ pub fn render_modals(
                                             cx.notify();
                                         })),
                                     ),
-                            )
-                            .with_animation(
-                                ("modal-create-enter", app.modal_anim_epoch),
-                                Animation::new(Duration::from_millis(190))
-                                    .with_easing(ease_out_quint()),
-                                |el, t| el.opacity(0.2 + 0.8 * t).mt(px((1.0 - t) * 14.0)),
                             ),
                     )
-                    .into_any_element(),
-            )
+                    .into_any_element()
         }
         ModalState::ConfirmDeletePlaylist {
             playlist_id,
@@ -288,28 +294,14 @@ pub fn render_modals(
             let pl_id = *playlist_id;
             let msg = crate::tf!("La playlist « {name} » ({track_count} titre(s)) sera supprimée. Vos fichiers audio restent intacts dans votre bibliothèque.", "Delete “{name}” ({track_count} tracks)? Your audio files will stay in your library."
             );
-            Some(
-                div()
-                    .id("modal-backdrop-del-pl")
-                    .occlude()
-                    .absolute()
-                    .inset_0()
-                    .rounded(px(window_rounding))
-                    .bg(rgba_u8(10, 10, 14, 0.56))
-                    .flex()
-                    .items_center()
-                    .justify_center()
+            backdrop("modal-backdrop-del-pl")
                     .on_click(cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
                         this.modal = ModalState::None;
                         cx.notify();
                     }))
                     .child(
-                        glass_elevated(palette)
-                            .id("modal-del-pl-card")
-                            .occlude()
-                            .w(px(choice_width))
-                            .rounded(px(Radii::MODAL))
+                        card("modal-del-pl-card", choice_width)
                             .p(px(22.0))
                             .flex()
                             .flex_col()
@@ -373,16 +365,9 @@ pub fn render_modals(
                                                 cx.notify();
                                             })),
                                     ),
-                            )
-                            .with_animation(
-                                ("modal-del-enter", app.modal_anim_epoch),
-                                Animation::new(Duration::from_millis(190))
-                                    .with_easing(ease_out_quint()),
-                                |el, t| el.opacity(0.2 + 0.8 * t).mt(px((1.0 - t) * 14.0)),
                             ),
                     )
-                    .into_any_element(),
-            )
+                    .into_any_element()
         }
         ModalState::AddToPlaylist { track_id } => {
             let tid = *track_id;
@@ -504,28 +489,14 @@ pub fn render_modals(
                 }
             }
 
-            Some(
-                div()
-                    .id("modal-backdrop-add")
-                    .occlude()
-                    .absolute()
-                    .inset_0()
-                    .rounded(px(window_rounding))
-                    .bg(rgba_u8(10, 10, 14, 0.56))
-                    .flex()
-                    .items_center()
-                    .justify_center()
+            backdrop("modal-backdrop-add")
                     .on_click(cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
                         this.modal = ModalState::None;
                         cx.notify();
                     }))
                     .child(
-                        glass_elevated(palette)
-                            .id("modal-add-card")
-                            .occlude()
-                            .w(px(choice_width))
-                            .rounded(px(Radii::MODAL))
+                        card("modal-add-card", choice_width)
                             .p(px(22.0))
                             .flex()
                             .flex_col()
@@ -595,16 +566,9 @@ pub fn render_modals(
                                                 cx.notify();
                                             })),
                                     ),
-                            )
-                            .with_animation(
-                                ("modal-add-enter", app.modal_anim_epoch),
-                                Animation::new(Duration::from_millis(190))
-                                    .with_easing(ease_out_quint()),
-                                |el, t| el.opacity(0.2 + 0.8 * t).mt(px((1.0 - t) * 14.0)),
                             ),
                     )
-                    .into_any_element(),
-            )
+                    .into_any_element()
         }
         ModalState::Shortcuts => {
             let mut rows = div().flex().flex_col().gap(px(6.0));
@@ -643,28 +607,14 @@ pub fn render_modals(
                 );
             }
 
-            Some(
-                div()
-                    .id("modal-backdrop-shortcuts")
-                    .occlude()
-                    .absolute()
-                    .inset_0()
-                    .rounded(px(window_rounding))
-                    .bg(rgba_u8(10, 10, 14, 0.56))
-                    .flex()
-                    .items_center()
-                    .justify_center()
+            backdrop("modal-backdrop-shortcuts")
                     .on_click(cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
                         this.modal = ModalState::None;
                         cx.notify();
                     }))
                     .child(
-                        glass_elevated(palette)
-                            .id("modal-shortcuts-card")
-                            .occlude()
-                            .w(px(form_width))
-                            .rounded(px(Radii::MODAL))
+                        card("modal-shortcuts-card", form_width)
                             .p(px(22.0))
                             .flex()
                             .flex_col()
@@ -717,42 +667,21 @@ pub fn render_modals(
                                             cx.notify();
                                         })),
                                 ),
-                            )
-                            .with_animation(
-                                ("modal-shortcuts-enter", app.modal_anim_epoch),
-                                Animation::new(Duration::from_millis(190))
-                                    .with_easing(ease_out_quint()),
-                                |el, t| el.opacity(0.2 + 0.8 * t).mt(px((1.0 - t) * 14.0)),
                             ),
                     )
-                    .into_any_element(),
-            )
+                    .into_any_element()
         }
         ModalState::CloseConfirm { remember } => {
             let remember_checked = *remember;
             let hover_bg = palette.surface_hover;
-            Some(
-                div()
-                    .id("modal-backdrop-close-confirm")
-                    .occlude()
-                    .absolute()
-                    .inset_0()
-                    .rounded(px(window_rounding))
-                    .bg(rgba_u8(10, 10, 14, 0.56))
-                    .flex()
-                    .items_center()
-                    .justify_center()
+            backdrop("modal-backdrop-close-confirm")
                     .on_click(cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
                         this.modal = ModalState::None;
                         cx.notify();
                     }))
                     .child(
-                        glass_elevated(palette)
-                            .id("modal-close-confirm-card")
-                            .occlude()
-                            .w(px(form_width))
-                            .rounded(px(Radii::MODAL))
+                        card("modal-close-confirm-card", form_width)
                             .p(px(22.0))
                             .flex()
                             .flex_col()
@@ -945,16 +874,9 @@ pub fn render_modals(
                                                 )),
                                             ),
                                     ),
-                            )
-                            .with_animation(
-                                ("modal-close-confirm-enter", app.modal_anim_epoch),
-                                Animation::new(Duration::from_millis(190))
-                                    .with_easing(ease_out_quint()),
-                                |el, t| el.opacity(0.2 + 0.8 * t).mt(px((1.0 - t) * 14.0)),
                             ),
                     )
-                    .into_any_element(),
-            )
+                    .into_any_element()
         }
     }
 }

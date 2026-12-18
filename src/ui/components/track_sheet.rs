@@ -7,11 +7,8 @@ use crate::{
     library::metadata::{Draft, labels},
     theme::{ThemePalette, rgba_u8},
 };
-use gpui::{
-    prelude::*, div, px, relative, uniform_list, Context, AnyElement, Animation, AnimationExt,
-    ease_out_quint,
-};
-use std::{rc::Rc, time::Duration};
+use gpui::{div, prelude::*, px, relative, uniform_list, AnyElement, Context};
+use std::rc::Rc;
 
 fn artist_key(name: &str) -> String {
     name.trim().trim_end_matches(" - Topic").to_lowercase()
@@ -19,8 +16,11 @@ fn artist_key(name: &str) -> String {
 impl SonydyApp {
     fn sheet(&mut self, state: ModalState) {
         self.active_input = ActiveInput::None;
+        // Preserve the scroll position of the outgoing list while it fades.
+        if state != ModalState::None {
+            self.modal_anim_epoch = self.modal_anim_epoch.wrapping_add(1);
+        }
         self.modal = state;
-        self.modal_anim_epoch = self.modal_anim_epoch.wrapping_add(1);
     }
     pub fn track_artist_sheet(&mut self, id: i64) {
         if let Some(name) = self.track_by_id(id).map(|t| t.artist.clone()) {
@@ -114,12 +114,14 @@ impl SonydyApp {
 
 pub fn render(
     app: &SonydyApp,
+    modal: &ModalState,
+    t: f32,
     radius: f32,
     p: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> AnyElement {
-    let saving = matches!(app.modal, ModalState::Metadata { saving: true, .. });
-    let editor = matches!(app.modal, ModalState::Metadata { .. });
+    let saving = matches!(modal, ModalState::Metadata { saving: true, .. });
+    let editor = matches!(modal, ModalState::Metadata { .. });
     let mut card = div()
         .id("music-sheet")
         .occlude()
@@ -151,7 +153,7 @@ pub fn render(
             cx.notify();
         }
     }));
-    match &app.modal {
+    match modal {
         ModalState::Titles { name, artist, ids } => {
             let queue = ids.clone();
             let palette = *p;
@@ -489,7 +491,7 @@ pub fn render(
         .inset_0()
         .rounded(px(radius))
         .occlude()
-        .bg(rgba_u8(5, 7, 12, 0.44))
+        .bg(rgba_u8(5, 7, 12, 0.44 * t))
         .flex()
         .justify_center()
         .items_end()
@@ -500,10 +502,6 @@ pub fn render(
                 cx.notify();
             }
         }))
-        .child(card.with_animation(
-            ("music-sheet-rise", app.modal_anim_epoch),
-            Animation::new(Duration::from_millis(220)).with_easing(ease_out_quint()),
-            |d, t| d.opacity(t).mb(px(-90. * (1. - t))),
-        ))
+        .child(card.relative().top(px(36. * (1. - t))).opacity(t))
         .into_any_element()
 }

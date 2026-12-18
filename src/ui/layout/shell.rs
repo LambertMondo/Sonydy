@@ -11,15 +11,14 @@ use crate::ui::layout::window_frame::{
     effective_window_rounding, inner_window_rounding, render_titlebar, wrap_in_window_frame,
     LayoutMode,
 };
-use crate::ui::views;
+use crate::ui::{motion, views};
 use crate::ui::views::home::VIRTUALIZE_THRESHOLD;
 use gpui::{
-    div, ease_out_quint, prelude::*, px, Animation, AnimationExt, Context, IntoElement, Window,
+    div, prelude::*, px, AnimationExt, Context, IntoElement, Window,
 };
-use std::time::Duration;
 
 pub fn render_shell(
-    app: &SonydyApp,
+    app: &mut SonydyApp,
     window: &mut Window,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
@@ -36,7 +35,12 @@ pub fn render_shell(
     let eff_rounding = effective_window_rounding(window);
     let inner_r = inner_window_rounding(window);
     let csd_inset = if eff_rounding > 0.0 { 28.0 } else { 0.0 };
-    let modal_layer = render_modals(app, layout, inner_r, &palette, cx);
+    let modal_layer = motion::overlay(
+        window,
+        "dialog-transition",
+        (app.modal != crate::app::ModalState::None).then_some(&app.modal),
+        |modal, t| render_modals(app, modal, t, layout, inner_r, &palette, cx),
+    );
     let toast_data = app
         .toast
         .as_ref()
@@ -49,9 +53,9 @@ pub fn render_shell(
     } else if app.now_playing_open && is_mobile {
         // On mobile (< 600 px), no left rail: full-frame player under the top bar
         let stage_w = (viewport_w - csd_inset).max(320.0);
-        let stage_h = (viewport_h - csd_inset - 40.0).max(360.0);
+        let stage_h = (viewport_h - csd_inset - layout.titlebar_height()).max(360.0);
         views::now_playing::render_now_playing_view(
-            app, layout, stage_w, stage_h, inner_r, &palette, cx,
+            app, layout, stage_w, stage_h, inner_r, &palette, window, cx,
         )
         .into_any_element()
     } else {
@@ -61,9 +65,7 @@ pub fn render_shell(
         let on_settings_page =
             app.active_view == ActiveView::Settings && app.search_query.trim().is_empty();
         let pad_x = match layout {
-            LayoutMode::Wide => 24.0,
-            LayoutMode::Desktop => 28.0,
-            LayoutMode::Tablet => 20.0,
+            LayoutMode::Wide | LayoutMode::Desktop | LayoutMode::Tablet => 20.0,
             LayoutMode::Mobile => 16.0,
         };
         let sidebar_w = if is_mobile || is_wide {
@@ -73,22 +75,19 @@ pub fn render_shell(
         } else {
             SIDEBAR_WIDTH
         };
-        let frame_right_inset = if is_mobile {
-            0.0
-        } else if is_wide {
-            34.
-        } else {
-            10.
-        };
+        let gutter = if is_mobile { 0. } else { 8. };
+        let left_gutter = if is_wide { gutter } else { 0. };
+        let borders = if is_mobile { 0. } else { 2. };
+        let pane_height = viewport_h - csd_inset - layout.titlebar_height() - gutter;
         let side_player = is_wide && !on_settings_page && !app.now_playing_open;
         let queue_open = app.library_queue_open && !side_player && !on_settings_page;
         let panel_width = if side_player {
-            (viewport_w * 0.29 + 14.).clamp(332.0, 454.0)
+            (viewport_w * 0.29).clamp(318.0, 440.0) + gutter
         } else {
             0.0
         };
-        let pane_width_px =
-            (viewport_w - csd_inset - sidebar_w - frame_right_inset - panel_width).max(320.0);
+        let pane_width_px = (viewport_w - csd_inset - sidebar_w - left_gutter
+            - gutter - borders - panel_width).max(320.0);
         let content_max_w = if is_wide { 1240.0 } else { 1020.0 };
         let content_width_px = (pane_width_px - pad_x * 2.0).clamp(280.0, content_max_w);
         app.table_width.set(content_width_px);
@@ -97,12 +96,8 @@ pub fn render_shell(
 
         // Wide replaces the collapsed rail with a matching left gutter.
         if app.now_playing_open {
-            let gutter = 8.0;
-            let left_gutter = if is_wide { gutter } else { 0.0 };
-            let titlebar_h = if is_wide { 68.0 } else { 40.0 };
-            let np_stage_w =
-                (viewport_w - csd_inset - sidebar_w - left_gutter - gutter - 2.0).max(320.0);
-            let np_stage_h = (viewport_h - csd_inset - titlebar_h - gutter - 2.0).max(360.0);
+            let np_stage_w = pane_width_px;
+            let np_stage_h = (pane_height - borders).max(360.0);
             let inset_pane_r = Radii::CARD;
 
             div()
@@ -142,6 +137,7 @@ pub fn render_shell(
                             np_stage_h,
                             inset_pane_r,
                             &palette,
+                            window,
                             cx,
                         )),
                 )
@@ -170,14 +166,6 @@ pub fn render_shell(
             let body_slot = gpui::AnyView::from(app.library_view.clone())
                 .cached(gpui::StyleRefinement::default().size_full());
 
-            // Content background: one clean fill (WCAG-tinted paper when light,
-            // OLED black or slate when dark); no stacked layers, so borders stay crisp.
-            let content_pane_bg = if is_wide {
-                palette.surface
-            } else {
-                palette.window_bg
-            };
-
             div()
                 .relative()
                 .flex_1()
@@ -186,12 +174,12 @@ pub fn render_shell(
                 .when(!is_mobile, |d| {
                     d.rounded_b(px(inner_r))
                         .bg(frame_chrome_bg)
-                        .pr(px(8.0))
-                        .pb(px(8.0))
+                        .pl(px(left_gutter))
+                        .pr(px(gutter))
+                        .pb(px(gutter))
                 })
                 .flex()
                 .flex_row()
-                .when(is_wide, |d| d.px(px(16.)).pb(px(16.)))
                 .when(!is_mobile && !is_wide, |d| {
                     d.child(render_sidebar(app, layout, inner_r, &palette, cx))
                 })
@@ -199,15 +187,18 @@ pub fn render_shell(
                     d.child(
                         div()
                             .w(px(panel_width))
-                            .pr(px(14.0))
+                            .pr(px(gutter))
                             .h_full()
                             .flex_shrink_0()
                             .child(render_library_queue(
                                 app,
-                                Some(viewport_h - csd_inset - 84.),
+                                Some(pane_height),
                                 &player_palette,
                                 cx,
-                            )),
+                            ))
+                            .with_animation("side-player-enter", motion::enter(200), |el, t| {
+                                el.relative().left(px(-6. * (1. - t))).opacity(t)
+                            }),
                     )
                 })
                 .child(
@@ -224,7 +215,7 @@ pub fn render_shell(
                                 .border_color(palette.border_strong)
                         })
                         .when(is_mobile, |d| d.rounded_b(px(inner_r)))
-                        .bg(content_pane_bg)
+                        .bg(palette.surface)
                         .flex()
                         .flex_col()
                         // With the rail collapsed (tablet or collapsed desktop), show the search field on top
@@ -244,13 +235,8 @@ pub fn render_shell(
                                         .child(render_search_field(app, &palette, true, cx))
                                         .with_animation(
                                             ("rail-search-appear", app.search_anim_epoch),
-                                            Animation::new(Duration::from_millis(220))
-                                                .with_easing(ease_out_quint()),
-                                            move |el, t| {
-                                                el.opacity(0.15 + 0.85 * t)
-                                                    .pt(px(12.0 * t))
-                                                    .pr(px(pad_x + (1.0 - t) * 120.0))
-                                            },
+                                            motion::enter(210),
+                                            |el, t| el.opacity(t).relative().top(px(-6. * (1. - t))),
                                         ),
                                 )
                             },
@@ -298,14 +284,17 @@ pub fn render_shell(
                                             }),
                                     )
                                 })
-                                .when(queue_open, |d| {
-                                    d.child(
+                                .children(motion::overlay(
+                                    window,
+                                    "library-queue-transition",
+                                    queue_open.then_some(&()),
+                                    |_, t| {
                                         div()
                                             .id("library-queue-backdrop")
                                             .absolute()
                                             .inset_0()
                                             .occlude()
-                                            .bg(rgba_u8(0, 0, 0, 0.36))
+                                            .bg(rgba_u8(0, 0, 0, 0.36 * t))
                                             .flex()
                                             .flex_col()
                                             .justify_end()
@@ -321,12 +310,16 @@ pub fn render_shell(
                                                     .w_full()
                                                     .max_w(px(440.0))
                                                     .h(gpui::relative(0.86))
+                                                    .relative()
+                                                    .top(px(32. * (1. - t)))
+                                                    .opacity(t)
                                                     .child(render_library_queue(
                                                         app, None, &palette, cx,
                                                     )),
-                                            ),
-                                    )
-                                }),
+                                            )
+                                            .into_any_element()
+                                    },
+                                )),
                         ),
                 )
                 .into_any_element()
@@ -411,9 +404,9 @@ pub fn render_shell(
                 div()
                     .id("sonydy-toast")
                     .absolute()
-                    .top(px(52.0))
+                    .top(px(layout.titlebar_height() + 10.))
                     .right(px(16.0))
-                    .max_w(px(440.0))
+                    .max_w(px((viewport_w - csd_inset - 32.).clamp(1., 440.)))
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
@@ -422,6 +415,7 @@ pub fn render_shell(
                     }))
                     .child(
                         glass_elevated(&palette)
+                            .bg(palette.surface)
                             .px(px(15.0))
                             .py(px(9.0))
                             .rounded(px(Radii::PANEL))
@@ -464,9 +458,8 @@ pub fn render_shell(
                             })
                             .with_animation(
                                 ("toast-appear", app.toast_anim_epoch),
-                                Animation::new(Duration::from_millis(190))
-                                    .with_easing(ease_out_quint()),
-                                |el, t| el.opacity(0.15 + 0.85 * t).mt(px((1.0 - t) * -10.0)),
+                                motion::enter(210),
+                                |el, t| el.opacity(t).relative().top(px(-8. * (1. - t))),
                             ),
                     ),
             )
@@ -634,15 +627,6 @@ impl gpui::Render for LibraryView {
                                 .flex_col()
                                 .child(active_content),
                         )
-                        .with_animation(
-                            ("page-enter-v", page_anim_key),
-                            Animation::new(Duration::from_millis(220))
-                                .with_easing(ease_out_quint()),
-                            move |el, t| {
-                                el.opacity(0.22 + 0.78 * t)
-                                    .pt(px(outer_top_pad + (1.0 - t) * 10.0))
-                            },
-                        )
                         .into_any_element()
                 } else {
                     div()
@@ -658,18 +642,20 @@ impl gpui::Render for LibraryView {
                                 .max_w(px(content_max_w))
                                 .mx_auto()
                                 .pb(px(bottom_scroll_clearance))
-                                .child(active_content)
-                                .with_animation(
-                                    ("page-enter-s", page_anim_key),
-                                    Animation::new(Duration::from_millis(220))
-                                        .with_easing(ease_out_quint()),
-                                    |el, t| el.opacity(0.22 + 0.78 * t).pt(px((1.0 - t) * 10.0)),
-                                ),
+                                .child(active_content),
                         )
                         .into_any_element()
                 };
 
-                body_slot
+                div()
+                    .size_full()
+                    .relative()
+                    .child(body_slot)
+                    .with_animation(
+                        (if layout.is_wide() { "wide-page-enter" } else { "page-enter" }, page_anim_key),
+                        motion::enter(220),
+                        |el, t| el.opacity(0.25 + 0.75 * t).top(px(7. * (1. - t))),
+                    )
             })
             .expect("Active Sonydy window")
     }

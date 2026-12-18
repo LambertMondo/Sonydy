@@ -27,12 +27,12 @@ pub fn glass(app: &SonydyApp, palette: &ThemePalette, bar: Bar, radius: f32) -> 
     let base = palette.surface_rgb;
     let strength = 1. - palette.glass_alpha;
     let beat = app.visual_beat.clamp(0., 1.);
-    // Low detail transmission keeps the text underneath in the background.
+    // Only the blurred artwork layers should show through, never the underlying labels.
     div()
         .absolute()
         .inset_0()
         .rounded(px(radius))
-        .bg(palette.surface.opacity(1. - strength * 0.28))
+        .bg(palette.surface)
         .child(
             // GPUI applies opacity on the canvas's parent div.
             div()

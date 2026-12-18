@@ -19,6 +19,10 @@ pub enum LayoutMode {
 }
 
 impl LayoutMode {
+    pub fn titlebar_height(self) -> f32 {
+        if self.is_wide() { 52. } else { 40. }
+    }
+
     pub fn from_width(width: Pixels) -> Self {
         let w = f32::from(width);
         if w < 600.0 {
@@ -234,7 +238,7 @@ pub fn render_titlebar(
         .id("sonydy-titlebar")
         .relative()
         .w_full()
-        .h(px(if layout.is_wide() { 68. } else { 40. }))
+        .h(px(layout.titlebar_height()))
         .flex_shrink_0()
         .px(px(12.0))
         .rounded_t(px(top_rounding))
