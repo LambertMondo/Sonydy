@@ -1075,6 +1075,7 @@ pub fn render_settings_view(
                 )
                 .into_any_element()
         }
+        SettingsTab::About => crate::ui::views::about::about_tab(is_mobile, palette),
     };
 
     div()

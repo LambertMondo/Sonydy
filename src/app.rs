@@ -172,14 +172,16 @@ pub enum SettingsTab {
     Audio,
     Library,
     Application,
+    About,
 }
 
 impl SettingsTab {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Appearance,
         Self::Audio,
         Self::Library,
         Self::Application,
+        Self::About,
     ];
 
     pub fn label(self) -> &'static str {
@@ -188,6 +190,7 @@ impl SettingsTab {
             Self::Audio => "Audio",
             Self::Library => crate::i18n::tr("Bibliothèque", "Library"),
             Self::Application => "Application",
+            Self::About => crate::i18n::tr("À propos", "About"),
         }
     }
 }

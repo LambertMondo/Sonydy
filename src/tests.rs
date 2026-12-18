@@ -649,9 +649,17 @@ fn test_playlist_edit_and_ux_defaults() {
     assert_eq!(all[0].name, "Matins Calmes");
     assert_eq!(all[0].description, "Piano & café");
 
-    // Settings: 4 tabs, no `All` filter, opens on Appearance
-    assert_eq!(SettingsTab::ALL.len(), 4);
+    // Settings: 5 tabs ending on About, no `All` filter, opens on Appearance
+    assert_eq!(SettingsTab::ALL.len(), 5);
     assert_eq!(SettingsTab::ALL[0], SettingsTab::Appearance);
+    assert_eq!(SettingsTab::ALL[4], SettingsTab::About);
+
+    // About links open the project and the author's profiles over HTTPS
+    use crate::ui::views::about::{AUTHOR_GITHUB_URL, AUTHOR_LINKEDIN_URL, REPOSITORY_URL};
+    assert_eq!(REPOSITORY_URL, "https://github.com/LambertMondo/Sonydy");
+    for url in [REPOSITORY_URL, AUTHOR_GITHUB_URL, AUTHOR_LINKEDIN_URL] {
+        assert!(url.starts_with("https://"), "{url}");
+    }
     assert_eq!(AlbumSort::ALL.len(), 3);
     assert_eq!(SearchFilter::Tracks, SearchFilter::Tracks);
 
