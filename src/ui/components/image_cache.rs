@@ -9,17 +9,17 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const MAX_INFLIGHT_LOADS: usize = 2;
-/// Limite de la file d'attente de décodage : lors d'un scroll rapide sur 579 albums,
-/// on abandonne les anciennes requêtes déjà sorties de l'écran sans annuler celles visibles.
+/// Decode queue limit: during fast scrolls through hundreds of albums,
+/// stale off-screen requests are dropped while visible ones stay.
 const MAX_PENDING_LOADS: usize = 28;
-/// Les images de la dernière frame restent protégées, même au-delà du budget.
+/// Images from the last frame stay protected, even over budget.
 const MIN_EVICT_AGE: Duration = Duration::from_millis(350);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ImageTier {
-    /// Grande pochette active (`_sq.jpg`, ~640 Ko RGBA) : une par carte visible.
+    /// Large active cover (`_sq.jpg`, ~640 KB RGBA): one per visible card.
     HeroSquare,
-    /// Miniature légère de liste (`_th.jpg`, ~82 Ko RGBA) : budget LRU borné (~2,6 Mo max).
+    /// Light list thumbnail (`_th.jpg`, ~82 KB RGBA): bounded LRU budget (~2.6 MB max).
     Thumbnail,
 }
 
@@ -48,8 +48,8 @@ struct LruEntry {
     last_used_at: Instant,
 }
 
-/// Les grandes pochettes visibles partagent le cache, même au-delà du seuil de 190 px.
-/// Les miniatures utilisent un LRU distinct.
+/// Visible large covers share the cache, even past the 190 px threshold.
+/// Thumbnails use a separate LRU.
 pub struct LruImageCache {
     pub(super) frost: super::frost::Frost,
     self_handle: WeakEntity<Self>,
@@ -107,8 +107,8 @@ impl LruImageCache {
         self.clock
     }
 
-    /// Programme la libération GPU différée (220 ms après la frame courante) pour garantir
-    /// l'absence totale de use-after-free Vulkan sur l'atlas GPUI, puis rend la RAM à l'OS.
+    /// Schedules the GPU release 220 ms after the current frame, so the GPUI atlas never
+    /// hits a Vulkan use-after-free, then returns the RAM to the OS.
     pub(super) fn schedule_drop(
         &mut self,
         image: Arc<RenderImage>,
@@ -284,7 +284,7 @@ impl LruImageCache {
         }
     }
 
-    /// Libère explicitement les images devenues obsolètes (ex. changement de morceau actif).
+    /// Explicitly releases stale images (e.g. when the active track changes).
     pub fn evict_paths(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut App) {
         for p in paths {
             let key = hash(&Resource::Path(Arc::from(p.as_path())));
@@ -293,8 +293,8 @@ impl LruImageCache {
         }
     }
 
-    /// Purge les miniatures inutilisées (ex. en entrant dans *En cours de lecture*)
-    /// via la file différée 220 ms afin de ne jamais perturber une frame GPU active.
+    /// Purges unused thumbnails (e.g. when entering Now Playing)
+    /// through the 220 ms deferred queue, never disturbing an active GPU frame.
     pub fn retain_only(&mut self, keep_paths: &[PathBuf], window: &mut Window, cx: &mut App) {
         let keep_keys: HashSet<u64> = keep_paths
             .iter()
@@ -349,7 +349,7 @@ impl ImageCache for LruImageCache {
         );
         let view_entity = window.current_view();
 
-        // Priorité absolue à la pochette active (en tête de file)
+        // The active cover always goes first
         if tier != ImageTier::Thumbnail {
             self.pending
                 .push_front((key, resource.clone(), view_entity));

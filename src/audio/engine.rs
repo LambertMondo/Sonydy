@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-const RING_CAPACITY_SAMPLES: usize = 48_000 * 2; // ~1 seconde stéréo @ 48 kHz (384 Ko)
+const RING_CAPACITY_SAMPLES: usize = 48_000 * 2; // ~1 s of stereo at 48 kHz (384 KB)
 fn no_output() -> &'static str { crate::i18n::tr("Aucune sortie audio disponible", "No audio output available") }
 
 #[derive(Debug, Clone)]
@@ -111,7 +111,7 @@ impl AudioEngine {
         }
     }
 
-    /// Niveau rythmique instantané `[0.0 ..= 1.0]` (lecture atomique sans verrou).
+    /// Instant beat level `[0.0 ..= 1.0]` (lock-free atomic read).
     pub fn beat_energy(&self) -> f32 {
         self.output_shared.beat_energy()
     }
@@ -132,7 +132,7 @@ impl AudioEngine {
             .clone()
     }
 
-    /// Consomme les événements ponctuels (fin de morceau, compteur d'écoute déclenché, erreur).
+    /// Drains one-shot events (track end, play counted, error).
     pub fn take_events(&self) -> (Option<i64>, Option<i64>, Option<String>) {
         let mut s = self.snapshot.lock().expect("Audio snapshot mutex poisoned");
         (
@@ -229,7 +229,7 @@ fn audio_thread_main<S>(
                 Some(crate::i18n::tr("Sortie audio interrompue. Relancez la lecture pour réessayer.", "Audio output interrupted. Press Play to try again.").into());
         }
 
-        // 1. Traiter toutes les commandes en attente sans bloquer
+        // 1. Handle all pending commands without blocking
         while let Ok(cmd) = rx.try_recv() {
             match cmd {
                 AudioCommand::LoadAndPlay {
@@ -269,7 +269,7 @@ fn audio_thread_main<S>(
                                 .unwrap_or(duration_secs.max(0.0));
                             match StereoResampler::new(src_rate, out_rate, high_precision) {
                                 Ok(resampler) => {
-                                    // Attend brièvement que le callback RT vide le ring
+                                    // Briefly wait for the RT callback to drain the ring
                                     thread::sleep(Duration::from_millis(8));
                                     shared.frames_played.store(0, Ordering::Release);
                                     shared.is_playing.store(true, Ordering::Release);
@@ -416,14 +416,14 @@ fn audio_thread_main<S>(
             }
         }
 
-        // 2. Remplir le tampon lock-free si une piste est active
+        // 2. Fill the lock-free buffer while a track is active
         let mut did_work = false;
         if let (Some(tr), Some((_, prod, out_rate))) = (&mut active, &mut output) {
             let out_rate = *out_rate;
-            // D'abord pousser le reliquat non écrit dans le ring buffer
+            // First push leftover samples into the ring buffer
             if overflow_offset < overflow_queue.len() && prod.vacant_len() >= 2 {
                 let remaining = &overflow_queue[overflow_offset..];
-                let writable = prod.vacant_len() & !1; // toujours des paires stéréo
+                let writable = prod.vacant_len() & !1; // always stereo pairs
                 let to_push = remaining.len().min(writable);
                 if to_push > 0 {
                     let pushed = prod.push_slice(&remaining[..to_push]);
@@ -436,7 +436,7 @@ fn audio_thread_main<S>(
                 }
             }
 
-            // Décoder tant que le ring a de la place
+            // Decode while the ring has room
             while overflow_queue.is_empty() && !tr.eof_reached && prod.vacant_len() >= 4096 {
                 match tr.source.next_stereo_samples(&mut decoded_scratch) {
                     Ok(true) => {
@@ -477,7 +477,7 @@ fn audio_thread_main<S>(
                 }
             }
 
-            // Mise à jour de la position et détection compteur d'écoute / fin de morceau
+            // Update position; detect play count and track end
             let played_frames = shared.frames_played.load(Ordering::Relaxed);
             let pos = tr.base_position_secs + (played_frames as f64 / out_rate.max(1) as f64);
             let delta = (pos - tr.last_observed_pos).clamp(0.0, 1.0);

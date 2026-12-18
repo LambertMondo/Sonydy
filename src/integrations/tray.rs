@@ -1,8 +1,8 @@
-//! Icône système native Linux (`org.kde.StatusNotifierItem` + `com.canonical.dbusmenu`)
-//! et activation mono-instance D-Bus (`io.github.LambertMondo.Sonydy`).
+//! Native Linux tray icon (`org.kde.StatusNotifierItem` + `com.canonical.dbusmenu`)
+//! and single-instance D-Bus activation (`io.github.LambertMondo.Sonydy`).
 //!
-//! 100 % Rust pur via `zbus` (déjà compilé par `mpris-server`) : zéro dépendance GTK/C,
-//! ~0 Mo de RAM additionnelle, compatible GNOME AppIndicator, KDE Plasma, Waybar et XFCE.
+//! Pure Rust through `zbus` (already built for `mpris-server`): no GTK/C dependency;
+//! works with GNOME AppIndicator, KDE Plasma, Waybar and XFCE.
 
 use std::sync::mpsc::{self, Receiver, Sender};
 
@@ -94,8 +94,8 @@ impl Drop for TrayBridge {
     }
 }
 
-/// Si une instance de Sonydy tourne déjà (en arrière-plan ou au premier plan), lui demande
-/// d'afficher sa fenêtre via D-Bus et retourne `true` afin d'éviter un doublon de processus.
+/// If Sonydy already runs (hidden or not), asks it over D-Bus to show its window
+/// and returns `true`, so no second process starts.
 #[cfg(target_os = "linux")]
 pub fn try_activate_existing_instance() -> bool {
     futures_lite::future::block_on(async {
@@ -121,8 +121,8 @@ pub fn try_activate_existing_instance() -> bool {
     false
 }
 
-/// Génère une icône ARGB32 (network byte order) du disque vinyle Sonydy pour les hôtes
-/// StatusNotifier qui lisent `IconPixmap` en complément d'`IconName`.
+/// ARGB32 (network byte order) vinyl icon for StatusNotifier hosts that read
+/// `IconPixmap` besides `IconName`.
 pub fn render_tray_icon_argb32(size: i32) -> Vec<u8> {
     let n = size.max(1) as usize;
     let mut data = vec![0u8; n * n * 4];
@@ -137,7 +137,7 @@ pub fn render_tray_icon_argb32(size: i32) -> Vec<u8> {
             let fy = y as f32 + 0.5 - half;
             let dist = (fx * fx + fy * fy).sqrt();
 
-            // Fond arrondi (squircle doux)
+            // Rounded background (soft squircle)
             let box_r = rad_outer * 0.56;
             let qx = (fx.abs() - (rad_outer - box_r)).max(0.0);
             let qy = (fy.abs() - (rad_outer - box_r)).max(0.0);
@@ -148,13 +148,13 @@ pub fn render_tray_icon_argb32(size: i32) -> Vec<u8> {
                 continue;
             }
 
-            // Dégradé sombre obsidienne (#262129 -> #121015)
+            // Dark obsidian gradient (#262129 -> #121015)
             let t = ((fx + fy) / (size as f32 * 0.9) + 0.5).clamp(0.0, 1.0);
             let mut r = 38.0 * (1.0 - t) + 18.0 * t;
             let mut g = 33.0 * (1.0 - t) + 16.0 * t;
             let mut b = 41.0 * (1.0 - t) + 21.0 * t;
 
-            // Anneau vinyle caramel-crème (#F2DEC2 -> #C97A4B)
+            // Caramel-cream vinyl ring (#F2DEC2 -> #C97A4B)
             let ring_cov =
                 (1.0 - ((dist - rad_ring).abs() - ring_w * 0.5).max(0.0)).clamp(0.0, 1.0);
             if ring_cov > 0.0 {
@@ -166,7 +166,7 @@ pub fn render_tray_icon_argb32(size: i32) -> Vec<u8> {
                 b = b * (1.0 - ring_cov) + rb * ring_cov;
             }
 
-            // Triangle lecture central crème (#F7EFE3)
+            // Cream play triangle in the center (#F7EFE3)
             let tri_x = fx / (size as f32 * 0.16);
             let tri_y = fy / (size as f32 * 0.16);
             let in_tri = tri_x >= -0.45 && tri_x <= 0.85 && tri_y.abs() <= (0.85 - tri_x) * 0.62;
@@ -186,7 +186,7 @@ pub fn render_tray_icon_argb32(size: i32) -> Vec<u8> {
     data
 }
 
-/// Encode un tampon RGBA (`size × size × 4`) en octets PNG pour `com.canonical.dbusmenu` (`icon-data`).
+/// Encodes an RGBA buffer (`size × size × 4`) as PNG for `com.canonical.dbusmenu` (`icon-data`).
 pub fn encode_rgba_png(size: u32, rgba: Vec<u8>) -> Vec<u8> {
     let mut out = Vec::new();
     if let Some(img) = image::RgbaImage::from_raw(size, size, rgba) {
@@ -196,7 +196,7 @@ pub fn encode_rgba_png(size: u32, rgba: Vec<u8>) -> Vec<u8> {
     out
 }
 
-/// Génère une icône PNG 20×20 anti-aliasée dans l'esthétique Sonydy pour le menu barre système GNOME.
+/// Anti-aliased 20×20 PNG icon in Sonydy style for the GNOME tray menu.
 pub fn render_menu_icon_png(kind: &str) -> Vec<u8> {
     let s = 20u32;
     let mut rgba = vec![0u8; (s * s * 4) as usize];
@@ -224,7 +224,7 @@ pub fn render_menu_icon_png(kind: &str) -> Vec<u8> {
         }
     };
 
-    // Palette Sonydy (parchemin chaud + corail cœur + ambre caramel)
+    // Sonydy palette (warm parchment, heart coral, caramel amber)
     let (ir, ig, ib) = (245u8, 237u8, 224u8);
     let (hr, hg, hb) = (236u8, 122u8, 118u8);
     let (ar, ag, ab) = (220u8, 158u8, 106u8);
@@ -244,7 +244,7 @@ pub fn render_menu_icon_png(kind: &str) -> Vec<u8> {
             let (cr, cg, cb) = if filled { (hr, hg, hb) } else { (ir, ig, ib) };
             for y in 0..s as i32 {
                 for x in 0..s as i32 {
-                    // Courbe implicite de cœur centrée et équilibrée sur 20×20
+                    // Implicit heart curve, centered on 20×20
                     let u = (x as f32 + 0.5 - 10.0) / 6.2;
                     let v = (10.5 - (y as f32 + 0.5)) / 6.2;
                     let v2 = v - (u.abs()).sqrt() * 0.48 + 0.25;
@@ -866,7 +866,7 @@ mod linux_sni {
         }
     }
 
-    // GNOME peut charger ou relancer AppIndicator après le démarrage du lecteur.
+    // GNOME may load or restart AppIndicator after the player starts.
     async fn watch_indicator(conn: zbus::Connection) -> zbus::Result<()> {
         use futures_lite::StreamExt;
         let proxy = zbus::Proxy::new(
@@ -928,7 +928,7 @@ mod linux_sni {
             }
         };
 
-        // Enregistre le nom mono-instance (best-effort) et s'enregistre auprès de StatusNotifierWatcher
+        // Claim the single-instance name (best effort) and register with StatusNotifierWatcher
         if let Err(err) = conn.request_name(desktop::APP_ID).await {
             log::warn!("Nom D-Bus Sonydy indisponible : {err}");
             return;

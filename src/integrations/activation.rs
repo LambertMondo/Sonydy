@@ -1,4 +1,4 @@
-//! Même session graphique, même lecteur, y compris sous dbus-run-session.
+//! One player per graphical session, even under dbus-run-session.
 use std::os::unix::fs::FileTypeExt;
 use std::{fs::File, io, os::unix::net::UnixDatagram, path::Path};
 
@@ -8,7 +8,7 @@ pub struct Activation {
 }
 
 impl Activation {
-    /// Le verrou est libéré par le noyau, même après un crash.
+    /// The kernel releases the lock, even after a crash.
     pub fn bind(runtime: &Path) -> io::Result<Option<Self>> {
         let lock = File::options()
             .create(true)

@@ -83,8 +83,7 @@ enum CoreWindowSignal {
     Quit,
 }
 
-/// Associe le titre d'un morceau à son compartiment alphabétique `#` ou `'A'..='Z'`
-/// (gère les accents français courants : É/È/Ê → E, À/Â → A, Ç → C, etc.).
+/// Maps a title to its A–Z rail bucket (`#` or `'A'..='Z'`), folding accents.
 pub fn alpha_bucket(title: &str) -> char {
     let Some(first) = title.trim_start().chars().next() else {
         return '#';
@@ -117,8 +116,7 @@ fn alpha_sort_key(title: &str) -> (u8, String) {
     (rank, title.trim_start().to_lowercase())
 }
 
-/// Construit une liste aléatoire (Fisher-Yates) en plaçant `current_first` en tête (index 0)
-/// afin que Précédent et Suivant parcourent de façon déterministe et réversible l'ordre mélangé.
+/// Fisher–Yates shuffle with `current_first` at index 0, so Previous/Next stay reversible.
 pub fn build_shuffled_queue(base: &[i64], current_first: Option<i64>) -> Vec<i64> {
     let mut out = base.to_vec();
     if out.len() <= 1 {
@@ -236,8 +234,8 @@ pub enum ModalState {
     },
 }
 
-/// État persistant vivant en continu (fenêtre ouverte ET arrière-plan dans la barre système) :
-/// moteur audio, MPRIS, icône système, bibliothèque SQLite, file de lecture et préférences.
+/// Long-lived state shared by the window and the background: audio, MPRIS, tray,
+/// library, queue and settings.
 pub struct SonydySession {
     #[cfg(target_os = "linux")]
     activation: Option<crate::integrations::activation::Activation>,
@@ -260,14 +258,14 @@ pub struct SonydySession {
 
     // Playback & Queue
     pub playback: PlaybackSnapshot,
-    /// File ordonnée d'origine (contexte album / playlist / bibliothèque)
+    /// Original queue order (album, playlist or library context).
     pub base_queue: Vec<i64>,
-    /// File active réellement jouée (identique à `base_queue` ou mélangée Fisher-Yates)
+    /// Queue actually played: `base_queue` or its shuffled copy.
     pub queue: Vec<i64>,
     pub current_track_id: Option<i64>,
     pub playback_context_label: String,
 
-    // État de navigation préservé entre masquage et réouverture
+    // Navigation state kept across hide and reopen.
     pub active_view: ActiveView,
     pub now_playing_open: bool,
     pub is_compact_window: bool,
@@ -275,7 +273,7 @@ pub struct SonydySession {
     pub saved_window_size: (f32, f32),
     pub did_initial_scan: bool,
 
-    // Derniers résumés envoyés à D-Bus pour éviter le bruit
+    // Last summaries sent over D-Bus, to skip redundant updates.
     mpris_metadata: Option<Arc<TrackMetadata>>,
     last_mpris_key: (Option<i64>, bool, u64),
     last_tray_state: TrayStateUpdate,
@@ -380,7 +378,7 @@ impl SonydySession {
             self.track_index.insert(t.id, idx);
         }
 
-        // Vue « Accueil / Tous les morceaux » : tri par Nom, Lecture ou Durée (asc / desc)
+        // Home / All tracks: sort by name, plays or duration.
         let mut all_order: Vec<usize> = (0..self.tracks.len()).collect();
         let sort_mode = self.settings.all_tracks_sort;
         if matches!(
@@ -434,7 +432,7 @@ impl SonydySession {
             )
         });
 
-        // Onglet « Plus écoutés » : uniquement les morceaux déjà écoutés (play_count > 0)
+        // Most played: only tracks with play_count > 0.
         let mut played_order: Vec<usize> = self
             .tracks
             .iter()
@@ -704,8 +702,7 @@ impl SonydySession {
         (changed, err_msg, win_signal)
     }
 
-    /// Maintient Sonydy vivant sans fenêtre GPU (audio, MPRIS, barre système, enchaînement de pistes)
-    /// jusqu'à ce que l'utilisateur rouvre la fenêtre ou quitte depuis la barre système.
+    /// Keeps audio, MPRIS and the tray running without a window until reopen or quit.
     pub fn enter_background(&mut self) {
         self.push_tray_update(false);
         self.album_order.take();
@@ -723,7 +720,7 @@ impl SonydySession {
     }
 
     // =========================================================================
-    // ACTIONS LECTURE
+    // PLAYBACK ACTIONS
     // =========================================================================
 
     pub fn play_track(&mut self, track_id: i64, context_queue: Option<Vec<i64>>) {
@@ -761,8 +758,7 @@ impl SonydySession {
         self.push_mpris_update();
     }
 
-    /// Démarre une nouvelle liste aléatoire sur `context` (ou toute la bibliothèque si vide)
-    /// et lance son premier titre — Précédent et Suivant suivent ensuite cette liste exacte.
+    /// Starts a new shuffle over `context` (whole library if empty) and plays its first track.
     pub fn start_shuffled_playback(&mut self, context: Vec<i64>) {
         let base = if context.is_empty() {
             self.all_track_ids.clone()
@@ -919,7 +915,7 @@ pub struct SonydyApp {
     pub disc_hover: Option<usize>,
     pub disc_leaving: Option<usize>,
 
-    // UI Interactive state
+    // Interactive UI state
     pub search_query: String,
     pub search_filter: SearchFilter,
     pub album_sort: AlbumSort,
@@ -937,38 +933,38 @@ pub struct SonydyApp {
     pub last_titlebar_click: Option<Instant>,
     pub mobile_search_open: bool,
     pub queue_scroll_handle: UniformListScrollHandle,
-    /// Tranche réellement visible `(start, end)` dans la file virtualisée (mise à jour au rendu)
+    /// Visible `(start, end)` slice of the virtualized queue, updated on render.
     pub queue_visible_range: Rc<Cell<(usize, usize)>>,
-    /// Poignée dédiée à la file d'attente latérale en mode grand écran (`LayoutMode::Wide`)
+    /// Scroll handle of the side queue in `LayoutMode::Wide`.
     pub library_queue_open: bool,
     pub library_queue_scroll_handle: UniformListScrollHandle,
     pub library_queue_visible_range: Rc<Cell<(usize, usize)>>,
-    /// Liste virtualisée à hauteur variable de l'Accueil (en-tête scrollable + pistes)
+    /// Variable-height virtual list for Home (header + tracks).
     pub home_list_state: ListState,
     pub playlist_art: crate::ui::views::playlist_art::PlaylistArt,
     pub onboarding: crate::ui::views::onboarding::Onboarding,
     pub lyrics: crate::ui::views::lyrics::Lyrics,
     pub table_width: Cell<f32>,
-    /// Signature `(nb_items, onglet, tri, layout)` pour ne réinitialiser `home_list_state` qu'au besoin
+    /// `(items, tab, sort, layout)` key; `home_list_state` resets only when it changes.
     pub home_list_sig: Cell<(usize, u8, u8, u8)>,
-    /// État du rail alphabétique A–Z (actif uniquement pendant glisser/clic ou défilement en cours)
+    /// A–Z rail state, active only while clicking, dragging or scrolling.
     pub home_alpha_dragging: bool,
     pub home_alpha_active_letter: Option<char>,
     pub home_scroll_active_until: Option<Instant>,
-    /// Niveau visuel lissé `[0.0 ..= 1.0]` du rebond rythmique de la pochette en lecteur ouvert
+    /// Smoothed `[0.0 ..= 1.0]` beat level for the cover bounce.
     pub visual_beat: f32,
     pub halo: crate::ui::components::halo::Halo,
     pub waveform: Option<Rc<crate::audio::waveform::Envelope>>,
     waveform_track: Option<i64>,
     waveform_loading: bool,
     player_visible: bool,
-    /// Redimensionnement libre du panneau File d'attente en cours
+    /// Queue panel resize in progress.
     pub queue_resizing: bool,
-    /// Piste précédente connue par l'UI (pour purger ses textures `_sq` dès changement)
+    /// Previous track seen by the UI, to drop its `_sq` textures.
     last_art_track_id: Option<i64>,
     last_art_paths: Vec<PathBuf>,
 
-    // Animation epochs (pilotent `gpui::AnimationExt` à 60 FPS uniquement pendant les transitions)
+    // Animation epochs drive `gpui::AnimationExt` at 60 FPS during transitions only.
     pub page_anim_epoch: usize,
     pub sidebar_anim_epoch: usize,
     pub search_anim_epoch: usize,
@@ -977,7 +973,7 @@ pub struct SonydyApp {
     pub modal_anim_epoch: usize,
     pub toast_anim_epoch: usize,
 
-    // Collecteur mémoire périodique (glibc `malloc_trim(0)` + SQLite `shrink_memory`)
+    // Periodic memory reclaim (`malloc_trim(0)` + SQLite `shrink_memory`).
     last_gc_at: Instant,
     gc_pending: bool,
 
@@ -1111,7 +1107,7 @@ impl SonydyApp {
             focus_handle,
         };
 
-        // Intercepte Alt+F4 / fermeture système pour appliquer le comportement choisi (modale / arrière-plan / quitter)
+        // Intercept Alt+F4 / system close to apply the chosen close behavior.
         let weak_close = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| {
             weak_close
@@ -1119,13 +1115,13 @@ impl SonydyApp {
                 .unwrap_or(true)
         });
 
-        // Observe les changements de taille / maximisation de fenêtre
+        // Track window resize and maximize.
         cx.observe_window_appearance(window, |_, window, _| {
             window.refresh();
         })
         .detach();
 
-        // Purge différée du tas post-compilation Naga (1.2 s) puis rescan différé au 1er lancement (1.8 s)
+        // Trim the heap after Naga shader compilation (1.2 s), then run the first rescan (1.8 s).
         cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(1200))
@@ -1143,7 +1139,7 @@ impl SonydyApp {
         })
         .detach();
 
-        // Boucle périodique économique (5 Hz — aucun redessin à l'arrêt) avec accès à la fenêtre
+        // Cheap 5 Hz loop with window access; no redraw while idle.
         let window_handle = window.window_handle();
         cx.spawn(async move |this, cx| loop {
             cx.background_executor()
@@ -1160,7 +1156,7 @@ impl SonydyApp {
         })
         .detach();
 
-        // La vue agrandie suit la cadence de la maquette. Le dock se limite à 31 Hz.
+        // The open player follows the design frame rate; the docked player is capped at 31 Hz.
         cx.spawn(async move |this, cx| {
             let mut last_frame = Instant::now();
             loop {
@@ -1176,7 +1172,7 @@ impl SonydyApp {
                         if pulse_on {
                             let elapsed = last_frame.elapsed().as_secs_f32().min(0.05);
                             last_frame = Instant::now();
-                            // La position du moteur avance plus souvent que celle du compteur affiché.
+                            // Engine position updates more often than the displayed counter.
                             let (playing, track, pos) = app.audio.pulse_position();
                             let target = if !playing || track != app.current_track_id {
                                 0.
@@ -1226,7 +1222,7 @@ impl SonydyApp {
     }
 
     // =========================================================================
-    // FERMETURE FENÊTRE, MODALE DE CONFIRMATION & ARRIÈRE-PLAN
+    // WINDOW CLOSE, CONFIRMATION DIALOG & BACKGROUND
     // =========================================================================
 
     pub fn request_close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1373,7 +1369,7 @@ impl SonydyApp {
         self.waveform_loading = true;
         self.waveform_track = Some(id);
         cx.spawn(async move |this, cx| {
-            // Attendre que le choix se stabilise pendant une rafale de « suivant ».
+            // Let the choice settle during a burst of Next presses.
             cx.background_executor()
                 .timer(Duration::from_millis(300))
                 .await;
@@ -1441,7 +1437,7 @@ impl SonydyApp {
         }
     }
 
-    /// Fil d'Ariane clair pour la barre de titre (ex. « Albums › Nocturne 04 »).
+    /// Title bar breadcrumb (e.g. `Albums › Nocturne 04`).
     pub fn titlebar_breadcrumb(&self) -> String {
         if self.now_playing_open {
             return crate::i18n::tr("En cours de lecture", "Now playing").to_string();
@@ -1468,7 +1464,7 @@ impl SonydyApp {
         }
     }
 
-    /// Albums triés selon `album_sort` (A–Z, Artiste ou Année décroissante).
+    /// Albums sorted by `album_sort` (A–Z, artist or newest year).
     pub fn sorted_album_indices(&self) -> Arc<Vec<usize>> {
         if let Some((mode, order)) = self.album_order.borrow().as_ref()
             && *mode == self.album_sort
@@ -1503,7 +1499,7 @@ impl SonydyApp {
             .map(|&idx| &self.tracks[idx])
     }
 
-    /// Positionne la file d'attente exactement sur le morceau actuellement joué (en haut de liste).
+    /// Scrolls the queue so the playing track is at the top.
     pub fn scroll_queue_to_current(&self) {
         let active_queue = if self.queue.is_empty() {
             &self.all_track_ids
@@ -1518,7 +1514,7 @@ impl SonydyApp {
         }
     }
 
-    /// Positionne la file d'attente de la bibliothèque sur le morceau actif.
+    /// Scrolls the library queue to the active track.
     pub fn scroll_library_queue_to_current(&self) {
         let active_queue = if self.queue.is_empty() {
             &self.all_track_ids
@@ -1561,8 +1557,7 @@ impl SonydyApp {
 
     pub fn toggle_sidebar_collapsed(&mut self) {
         if self.now_playing_open {
-            // En lecteur ouvert dans le shell, cliquer sur le bouton déplier ferme le lecteur
-            // et rétablit le rail étendu.
+            // In the open player, the expand button closes the player and restores the rail.
             self.sidebar_collapsed = false;
             self.close_now_playing();
             return;
@@ -1743,8 +1738,7 @@ impl SonydyApp {
             needs_redraw = true;
         }
 
-        // Remplacement mémoire strict : dès que le morceau actif change, on évince les
-        // textures lourdes (`_sq.jpg`) du morceau précédent qui ne correspondent plus.
+        // When the active track changes, evict the previous track's heavy `_sq.jpg` textures.
         if self.current_track_id != self.last_art_track_id {
             let new_paths = collect_active_track_art_paths(self.session.as_ref().unwrap());
             let stale: Vec<PathBuf> = self
@@ -1811,7 +1805,7 @@ impl SonydyApp {
             }
         }
 
-        // Collecte mémoire automatique (restitution des pages libres au noyau + purge cache SQLite)
+        // Automatic memory reclaim (free pages to the kernel, purge the SQLite cache).
         let gc_due = self.gc_pending && self.last_gc_at.elapsed() >= Duration::from_secs(3);
         if gc_due && !self.is_scanning {
             self.gc_pending = false;
@@ -1839,8 +1833,7 @@ impl SonydyApp {
         self.modal_anim_epoch = self.modal_anim_epoch.wrapping_add(1);
     }
 
-    /// Ouvre la création de playlist depuis « Ajouter aux playlists » en conservant le morceau
-    /// afin qu'il soit automatiquement ajouté à la playlist créée.
+    /// Opens playlist creation from "Add to playlist" and adds the pending track to it.
     pub fn open_create_playlist_with_track(&mut self, track_id: i64) {
         self.modal = ModalState::CreatePlaylist {
             name: String::new(),
@@ -1971,7 +1964,7 @@ impl SonydyApp {
         self.modal_anim_epoch = self.modal_anim_epoch.wrapping_add(1);
     }
 
-    /// Ajoute ou retire un morceau d'une playlist sans fermer la fenêtre (multi-sélection fluide).
+    /// Adds or removes a track from a playlist without closing the dialog.
     pub fn toggle_track_in_playlist(&mut self, playlist_id: i64, track_id: i64) {
         let already = self
             .playlists
@@ -2021,7 +2014,7 @@ impl SonydyApp {
     }
 
     // =========================================================================
-    // PARAMÈTRES & BIBLIOTHÈQUE
+    // SETTINGS & LIBRARY
     // =========================================================================
 
     pub fn change_language(&mut self, language: crate::i18n::Language) {
@@ -2075,7 +2068,7 @@ impl SonydyApp {
         self.persist_settings();
     }
 
-    /// Largeur effective du panneau File d'attente sur grand écran (adaptative ou redimensionnée).
+    /// Effective queue panel width on wide screens (adaptive or resized).
     pub fn effective_queue_panel_width(&self, stage_w: f32) -> f32 {
         let max_w = (stage_w * 0.56).clamp(320.0, 680.0);
         let min_w = 280.0f32.min(max_w);
@@ -2101,7 +2094,7 @@ impl SonydyApp {
         self.persist_settings();
     }
 
-    /// Résumé élégant pour le pied du rail latéral (ex. `992 titres · FLAC · OPUS · MP3`).
+    /// Rail footer summary (e.g. `992 tracks · FLAC · OPUS · MP3`).
     pub fn library_formats_summary(&self) -> String {
         if self.is_scanning {
             return crate::i18n::tr("Analyse de la bibliothèque…", "Scanning your library…").to_string();
@@ -2280,7 +2273,7 @@ impl SonydyApp {
     }
 
     // =========================================================================
-    // CLAVIER & SAISIE TEXTE (UTF-8 complet + raccourcis globaux)
+    // KEYBOARD & TEXT INPUT (full UTF-8 + global shortcuts)
     // =========================================================================
 
     pub fn handle_key_down(

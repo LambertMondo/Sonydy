@@ -93,7 +93,7 @@ impl Database {
         Ok(())
     }
 
-    /// Libère le cache de pages SQLite inutilisé après un chargement ou un scan.
+    /// Releases unused SQLite page cache after a load or scan.
     pub fn shrink_memory(&self) {
         if let Ok(conn) = self.conn.lock() {
             let _ = conn.execute_batch("PRAGMA wal_checkpoint(PASSIVE); PRAGMA shrink_memory;");

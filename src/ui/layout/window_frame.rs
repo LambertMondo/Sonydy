@@ -8,13 +8,13 @@ use gpui::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LayoutMode {
-    /// Très grand écran (>= 981 px) : lecteur en coin gauche + file d'attente dessous
+    /// Very wide window (>= 981 px): player in the left corner, queue below
     Wide,
-    /// Fenêtre bureau classique (880..981 px)
+    /// Classic desktop window (880..981 px)
     Desktop,
-    /// Fenêtre intermédiaire / tablette (600..880 px)
+    /// Medium / tablet window (600..880 px)
     Tablet,
-    /// Fenêtre compacte / disposition mobile légère (< 600 px)
+    /// Compact window / light mobile layout (< 600 px)
     Mobile,
 }
 
@@ -83,7 +83,7 @@ pub fn inner_window_rounding(window: &Window) -> f32 {
     (effective_window_rounding(window) - 1.0).max(0.0)
 }
 
-/// Cadre CSD arrondi, ombré et redimensionnable sur les 8 bords/coins (façon Sidetty + GPUI CSD).
+/// Rounded, shadowed CSD frame, resizable from all 8 edges and corners.
 pub fn wrap_in_window_frame<T: IntoElement>(
     content: T,
     palette: &ThemePalette,
@@ -199,8 +199,8 @@ pub fn wrap_in_window_frame<T: IntoElement>(
     outer
 }
 
-/// Barre de fenêtre personnalisée draggable (clic = déplacer, double-clic = maximiser,
-/// clic droit = menu bureau, bascule compacte mobile/bureau + boutons fenêtre).
+/// Custom draggable title bar (click to move, double-click to maximize,
+/// right-click for the window menu, compact/desktop toggle + window buttons).
 pub fn render_titlebar(
     app: &SonydyApp,
     layout: LayoutMode,
@@ -222,7 +222,7 @@ pub fn render_titlebar(
         palette.text_secondary
     };
     let titlebar_bg = if app.now_playing_open && layout == LayoutMode::Mobile {
-        // Sur Mobile sans rail gauche, la barre haute fusionne dans le flou velouté du lecteur
+        // On mobile without a left rail, the top bar blends into the player's blur
         transparent_black()
     } else if app.settings.ambient_glow {
         palette.titlebar_bg
@@ -246,7 +246,7 @@ pub fn render_titlebar(
         .items_center()
         .justify_between()
         .gap(px(10.0))
-        // Zone draggable : clic gauche déplace (double-clic maximise), clic droit menu bureau
+        // Drag area: left click moves (double-click maximizes), right click opens the window menu
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _, window, cx| {
@@ -258,7 +258,7 @@ pub fn render_titlebar(
             cx.stop_propagation();
             window.show_window_menu(ev.position);
         })
-        // Gauche : Logo officiel + nom Sonydy
+        // Left: official logo + Sonydy name
         .child(
             div()
                 .flex()
@@ -287,7 +287,7 @@ pub fn render_titlebar(
         .when(app.settings.onboarding_complete && layout.is_wide(), |d| {
             d.child(osmose_navigation(app, available_width < 1190., palette, cx))
         })
-        // Espace central libre draggable
+        // Free draggable center area
         .child(div().flex_1().h_full())
         .when(app.settings.onboarding_complete && layout.is_wide(), |d| {
             d.child(
@@ -308,7 +308,7 @@ pub fn render_titlebar(
                     .child(theme_switch(app, palette, cx)),
             )
         })
-        // Droite : Paramètres (Mobile) + Bascule mode compact/bureau + Réduire / Maximiser / Fermer
+        // Right: Settings (mobile) + compact/desktop toggle + minimize / maximize / close
         .child(
             div()
                 .flex()

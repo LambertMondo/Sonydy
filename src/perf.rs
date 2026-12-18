@@ -1,4 +1,4 @@
-//! Optimisations bas-niveau processus, allocateur glibc et sélection chirurgicale GPU/Vulkan.
+//! Low-level process tuning: glibc allocator and targeted GPU/Vulkan selection.
 
 use std::path::Path;
 
@@ -15,14 +15,11 @@ const M_MMAP_THRESHOLD: i32 = -3;
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 const M_ARENA_MAX: i32 = -8;
 
-/// À appeler tout au début de `main()`, AVANT de créer le moindre thread ou contexte GPU :
-/// 1. Configure les arènes glibc (`M_ARENA_MAX=2`, seuils `trim`/`mmap` 128 Ko) pour supprimer
-///    la fragmentation multi-arènes sur les threads audio/GPUI/PipeWire.
-/// 2. Active les optimisations Vulkan 2D compactes dans `blade-graphics` (zéro Ray Tracing,
-///    tranches GPU 512 Ko–4 Mo, MSAA intermédiaire désactivé).
-/// 3. Sur Wayland multi-GPU, pré-filtre `VK_DRIVER_FILES` sur l'ICD léger de l'iGPU détecté
-///    (Intel ANV sans LLVM / AMD RADV), empêchant `libvulkan` de charger en mémoire les 100+ Mo
-///    du driver propriétaire NVIDIA + Ray Tracing pour un simple lecteur audio 2D.
+/// Call first in `main()`, before any thread or GPU context:
+/// 1. Caps glibc arenas (`M_ARENA_MAX=2`, 128 KB trim/mmap) to limit fragmentation.
+/// 2. Enables compact 2D Vulkan settings in `blade-graphics`.
+/// 3. On multi-GPU Wayland, points `VK_DRIVER_FILES` at the light iGPU ICD (ANV/RADV),
+///    so `libvulkan` skips the 100+ MB NVIDIA driver.
 pub fn configure_process_before_threads() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     unsafe {
@@ -31,7 +28,7 @@ pub fn configure_process_before_threads() {
         let _ = mallopt(M_MMAP_THRESHOLD, 128 * 1024);
     }
 
-    // SAFETY: appelé au tout début de `main()` avant la création de tout thread secondaire.
+    // SAFETY: called at the very start of `main()`, before any other thread exists.
     unsafe {
         set_default_env("BLADE_DISABLE_RAY_TRACING", "1");
         set_default_env("BLADE_PREFER_IGPU", "1");
@@ -44,8 +41,8 @@ pub fn configure_process_before_threads() {
     }
 }
 
-/// Restitue immédiatement au noyau Linux les pages de tas glibc libérées (après compilation
-/// de shaders Naga, scan de bibliothèque ou purge de cache d'images).
+/// Returns freed glibc heap pages to the kernel (after shader compilation,
+/// library scans or image cache purges).
 pub fn reclaim_unused_heap() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     unsafe {
@@ -61,9 +58,9 @@ unsafe fn set_default_env(key: &str, val: &str) {
     }
 }
 
-/// Détecte si un iGPU léger (Intel 0x8086 ou AMD 0x1002) dispose d'un ICD Vulkan dédié sur
-/// Wayland, afin d'éviter le `dlopen` simultané de 10 ICDs (NVIDIA + LLVM/lavapipe).
-/// Respecte tout choix explicite (`VK_DRIVER_FILES`, `VK_ICD_FILENAMES`, `ZED_DEVICE_ID`,
+/// Detects a light iGPU (Intel 0x8086 or AMD 0x1002) with its own Vulkan ICD on Wayland,
+/// to avoid `dlopen`ing every ICD (NVIDIA + LLVM/lavapipe).
+/// Honors any explicit choice (`VK_DRIVER_FILES`, `VK_ICD_FILENAMES`, `ZED_DEVICE_ID`,
 /// `SONYDY_GPU=discrete|nvidia`).
 pub fn select_lightweight_wayland_vulkan_icd() -> Option<String> {
     if std::env::var_os("WAYLAND_DISPLAY").is_none() {

@@ -16,11 +16,11 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
-/// Vue immersive En cours de lecture (fond flouté velouté plein cadre façon Gapless) :
-/// - Ouverture progressive pas à pas depuis le bas (croissance fluide de la pochette et montée des contrôles).
-/// - Pochette pure 1:1 redimensionnée dynamiquement selon largeur ET hauteur (zéro chevauchement).
-/// - File d'attente numérotée (`1..N`) avec séparateurs fins, apparition progressive des lignes au scroll,
-///   barre de recherche fond blanc et indicateur vertical roulant sur un trait fin (clic + glisser).
+/// Immersive Now Playing view (full-frame soft blurred background):
+/// - Opens step by step from the bottom (cover grows, controls rise).
+/// - Pure 1:1 cover sized from both width AND height (no overlap).
+/// - Numbered queue (`1..N`) with thin dividers, rows fading in on scroll,
+///   a search field and a small scroll indicator on a thin vertical line (click + drag).
 pub fn render_now_playing_view(
     app: &SonydyApp,
     layout: LayoutMode,
@@ -80,7 +80,7 @@ pub fn render_now_playing_view(
     };
     let filtered_len = filtered_queue.as_ref().map_or(total_queue_len, |v| v.len());
 
-    // Adaptation verticale et horizontale stricte : zéro chevauchement même à la taille minimale (380×620)
+    // Strict vertical and horizontal fit: no overlap even at the minimum size (380×620)
     let tight_v = stage_h < 630.0;
     let queue_w = if show_side_queue {
         app.effective_queue_panel_width(stage_w).min((stage_w - 414.).max(240.))
@@ -94,7 +94,7 @@ pub fn render_now_playing_view(
     } else {
         stage_w
     };
-    // La pochette reste fixe et rigide (seule son ombre colorée pulse autour)
+    // The cover stays still; only its colored shadow pulses
     let overhead_v = if is_desktop {
         373.0 + (if show_specs { 30.0 } else { 0.0 })
     } else {
@@ -106,8 +106,8 @@ pub fn render_now_playing_view(
         LayoutMode::Tablet => 340.0,
         LayoutMode::Mobile => 316.0,
     };
-    // Taille fixe dédiée au plus petit format (fenêtre compacte minimale) pour garantir un cadrage
-    // équilibré sans jamais toucher Bibliothèque ni la barre basse [+ / File / ♥]
+    // Fixed size for the smallest layout: a balanced frame that never touches
+    // the Library button or the bottom bar [+ / Queue / ♥]
     let avail_h = (stage_h - overhead_v).max(96.0);
     let avail_w = (left_stage_w - if is_mobile { 36.0 } else { 80.0 }).max(120.0);
     let art_size = if !is_desktop && stage_h <= 585.0 && stage_w <= 420.0 {
@@ -136,7 +136,7 @@ pub fn render_now_playing_view(
         format!("{filtered_len} / {total_queue_len}")
     };
 
-    // Clones légers pour l'animation pas-à-pas de croissance + rebond rythmique de la pochette
+    // Light clones for the step-by-step growth and the cover beat bounce
     let art_path_anim = current.as_ref().and_then(|t| t.artwork_path.clone());
     let art_title_anim = title.clone();
     let art_palette_anim = *palette;
@@ -251,7 +251,7 @@ pub fn render_now_playing_view(
                 }
             }),
         )
-        // Scène principale : en-tête fixe + pochette rebondissante + contrôles + barre basse Mini
+        // Main stage: fixed header + cover + controls + bottom Mini bar
         .child(
             div()
                 .relative()
@@ -275,7 +275,7 @@ pub fn render_now_playing_view(
                         ))
                     },
                 )
-                // Barre d'action haute : retour à la bibliothèque et accès à la file
+                // Top action bar: back to the library and queue access
                 .child(
                     div()
                         .w_full()
@@ -375,7 +375,7 @@ pub fn render_now_playing_view(
                             )
                         }),
                 )
-                // Centre : pochette qui grandit (68 % → 100 %) + rebond rythmique & ombre colorée pulsante
+                // Center: growing cover (68 % → 100 %) + beat bounce and pulsing colored shadow
                 .child(
                     div()
                         .flex_1()
@@ -409,8 +409,8 @@ pub fn render_now_playing_view(
                                         Animation::new(Duration::from_millis(340))
                                             .with_easing(ease_out_quint()),
                                         move |el, t| {
-                                            // La carte pochette reste 100 % immobile et rigide une fois ouverte :
-                                            // seul le halo d'ombre coloré tout autour pulse sur les sous-basses.
+                                            // Once open, the cover card stays perfectly still:
+                                            // only the colored shadow halo around it pulses on the sub-bass.
                                             let cur_sz = if t >= 0.999 {
                                                 art_size
                                             } else {
@@ -447,7 +447,7 @@ pub fn render_now_playing_view(
                             ),
                         ),
                 )
-                // Actions du mini-lecteur
+                // Mini player actions
                 .when(!is_desktop, |d| {
                     d.child(
                         div()
@@ -563,7 +563,7 @@ pub fn render_now_playing_view(
                 .flex().flex_col().justify_center().px(px(32.))
                 .child(super::lyrics::view(app, (stage_h - 144.).clamp(180., 640.), palette, cx)))
         })
-        // Poignée de redimensionnement libre + Panneau flottant circulaire File d'attente (Desktop)
+        // Free resize handle + floating round queue panel (desktop)
         .when(show_side_queue, |d| {
             d.child(
                 div()
@@ -699,7 +699,7 @@ pub fn render_now_playing_view(
                     ),
             )
         })
-        // Bottom Sheet étanche animée de la file d'attente (Mobile / Rétracté)
+        // Sealed animated bottom sheet for the queue (mobile / collapsed)
         .when(sheet_open, |d| {
             d.child(
                 div()
@@ -849,7 +849,7 @@ pub fn render_now_playing_view(
                     ),
             )
         })
-        // Croissance fluide du lecteur immersif depuis le dock bas
+        // Smooth growth of the immersive player from the bottom dock
         .with_animation(
             ("np-view-expand", app.np_anim_epoch),
             Animation::new(Duration::from_millis(320)).with_easing(ease_out_quint()),
@@ -861,9 +861,9 @@ pub fn render_now_playing_view(
         )
 }
 
-/// Champ de recherche dédié à la file d'attente :
-/// - Au repos : blanc pur en thème clair, sombre thématisé (`surface_subtle`) en Noir OLED & Darcula.
-/// - Au clic (focus) : passe en blanc pur `#FFFFFF` haute lisibilité sur les 3 thèmes.
+/// Queue search field:
+/// - At rest: pure white in light themes, themed dark (`surface_subtle`) in OLED black & Darcula.
+/// - On focus: high-contrast pure white `#FFFFFF` in all 3 themes.
 fn render_queue_search_field(
     app: &SonydyApp,
     palette: &ThemePalette,
@@ -967,8 +967,8 @@ fn render_queue_search_field(
         })
 }
 
-/// Calcule le ratio exact `[0.0 ..= 1.0]` de défilement de la file (`offset / max_scroll`)
-/// directement depuis `UniformListScrollState`, avec repli sûr sur la tranche visible.
+/// Exact queue scroll ratio `[0.0 ..= 1.0]` (`offset / max_scroll`)
+/// from `UniformListScrollState`, falling back safely to the visible slice.
 fn queue_scroll_ratio(
     handle: &UniformListScrollHandle,
     visible_range: &Cell<(usize, usize)>,
@@ -995,8 +995,8 @@ fn queue_scroll_ratio(
     Some(((vis_start as f32 / max_start as f32).clamp(0.0, 1.0), 0.0))
 }
 
-/// File d'attente virtualisée numérotée (`1..N`) avec séparateurs fins, apparition fluide
-/// des éléments au défilement et petit indicateur qui roule verticalement sur un trait fin.
+/// Numbered virtual queue (`1..N`) with thin dividers, items fading in
+/// on scroll and a small indicator rolling along a thin vertical line.
 pub fn build_virtualized_queue(
     id: &'static str,
     count: usize,
@@ -1050,7 +1050,7 @@ pub fn build_virtualized_queue(
         .flex_row()
         .gap(px(6.0))
         .on_scroll_wheel(cx.listener(|_, _, _, cx| {
-            // Repeint l'indicateur vertical en temps réel à chaque cran de molette
+            // Repaint the vertical indicator on every wheel notch
             cx.notify();
         }))
         .child(
@@ -1263,7 +1263,7 @@ pub fn build_virtualized_queue(
             .min_h_0()
             .w_full(),
         )
-        // Trait vertical représentant la file + petit indicateur arrondi qui roule dessus
+        // Vertical line for the queue + small round indicator rolling on it
         .child(
             div()
                 .id((id, 900_002usize))
@@ -1320,7 +1320,7 @@ pub fn build_virtualized_queue(
                                 f32::from(bounds.origin.x) + f32::from(bounds.size.width) * 0.5;
                             let top_y = f32::from(bounds.origin.y);
 
-                            // 1. Trait vertical fin (2 px de large, rayon 1 px <= w/2 pour quad_sdf net)
+                            // 1. Thin vertical line (2 px wide, 1 px radius <= w/2 for a crisp quad_sdf)
                             let line_w = 2.0f32;
                             let rail_bounds = Bounds::new(
                                 point(px(cx_pos - line_w * 0.5), px(top_y)),
@@ -1328,13 +1328,13 @@ pub fn build_virtualized_queue(
                             );
                             window.paint_quad(fill(rail_bounds, rail_color).corner_radii(px(1.0)));
 
-                            // 2. Petit indicateur tactile (8×26 px, rayon 4 px == w/2) qui roule sur le trait
+                            // 2. Small touch indicator (8×26 px, 4 px radius == w/2) rolling on the line
                             let ind_w = 8.0f32;
                             let ind_h = 26.0f32;
                             let travel = (h - ind_h).max(0.0);
                             let ind_y = top_y + travel * ratio;
 
-                            // Halo discret 1 px autour de l'indicateur pour le détacher du trait
+                            // Subtle 1 px halo around the indicator to separate it from the line
                             let ring_bounds = Bounds::new(
                                 point(px(cx_pos - (ind_w + 2.0) * 0.5), px(ind_y - 1.0)),
                                 size(px(ind_w + 2.0), px(ind_h + 2.0)),

@@ -7,8 +7,8 @@ pub fn load_settings() -> AppSettings {
     match std::fs::read_to_string(&path) {
         Ok(raw) => {
             let mut settings: AppSettings = serde_json::from_str(&raw).unwrap_or_default();
-            // Migration douce v1 -> v2 : les badges de format audio sont masqués par défaut
-            // (l'utilisateur peut toujours les réactiver dans Paramètres).
+            // Soft v1 -> v2 migration: format badges are hidden by default
+            // (they can be re-enabled in Settings).
             let raw_has_schema = raw.contains("settings_schema_version");
             if !raw_has_schema || settings.settings_schema_version < CURRENT_SETTINGS_SCHEMA {
                 settings.show_format_badges = false;

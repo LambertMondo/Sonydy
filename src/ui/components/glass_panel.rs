@@ -1,9 +1,8 @@
 use crate::theme::{PageFamily, Radii, ThemePalette};
 use gpui::{div, point, prelude::*, px, BoxShadow, Div, SharedString};
 
-/// Carte de contenu propre (« The Clean Aperture ») :
-/// aplat solide net, bordure fine 1 px, rayon canonique `Radii::CARD` (12 px),
-/// aucune ombre en thème Noir OLED (séparation par contours purs).
+/// Clean content card: solid fill, thin 1 px border, `Radii::CARD` (12 px) radius,
+/// no shadow in OLED black (borders only).
 pub fn glass_card(palette: &ThemePalette) -> Div {
     let mut card = div()
         .relative()
@@ -23,8 +22,8 @@ pub fn glass_card(palette: &ThemePalette) -> Div {
     card
 }
 
-/// Chrome flottante en verre (réservée au dock lecteur, barre mobile capsule,
-/// pastille sur pochette, toasts et modales — jamais aux cartes de contenu).
+/// Floating glass chrome (player dock, mobile bar, cover pill, toasts and dialogs;
+/// never content cards).
 pub fn glass_elevated(palette: &ThemePalette) -> Div {
     let mut chrome = div()
         .relative()
@@ -44,8 +43,8 @@ pub fn glass_elevated(palette: &ThemePalette) -> Div {
     chrome
 }
 
-/// Groupe de réglages/choix façon `ChoiceGroup` CamerInd :
-/// un seul cadre bordé (`Radii::CARD`), lignes uniformes séparées d'un filet 1 px.
+/// Settings/choice group: one bordered frame (`Radii::CARD`),
+/// uniform rows split by 1 px dividers.
 pub fn choice_group(palette: &ThemePalette) -> Div {
     div()
         .w_full()

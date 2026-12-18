@@ -47,7 +47,7 @@ pub fn render_shell(
     let content_body = if !app.settings.onboarding_complete {
         views::onboarding::view(app, &palette, window, cx).into_any_element()
     } else if app.now_playing_open && is_mobile {
-        // Sur Mobile (< 600 px), pas de rail gauche : lecteur immersif plein cadre sous la barre haute
+        // On mobile (< 600 px), no left rail: full-frame player under the top bar
         let stage_w = (viewport_w - csd_inset).max(320.0);
         let stage_h = (viewport_h - csd_inset - 40.0).max(360.0);
         views::now_playing::render_now_playing_view(
@@ -95,9 +95,9 @@ pub fn render_shell(
 
         let frame_chrome_bg = palette.sidebar_bg;
 
-        // Mode Desktop / Tablette / Grand écran : lecteur ouvert DANS le shell à côté du rail replié 68 px
-        // → [Rail fermé 68px | Lecteur ouvert (1 seul fond mono-couleur sans parasites) | File flottante]
-        // Rayon concentrique exact : fenêtre 20 px − gouttière 8 px = panneau incrusté 12 px.
+        // Desktop / tablet / wide: the open player lives in the shell next to the 68 px collapsed rail
+        // -> [Collapsed rail 68 px | Open player (single-color background) | Floating queue]
+        // Concentric radius: window 20 px − gutter 8 px = inset panel 12 px.
         if app.now_playing_open {
             let np_stage_w = (viewport_w - csd_inset - sidebar_w - frame_right_inset).max(320.0);
             let np_stage_h = (viewport_h - csd_inset - if is_wide { 84. } else { 50. }).max(360.0);
@@ -168,8 +168,8 @@ pub fn render_shell(
             let body_slot = gpui::AnyView::from(app.library_view.clone())
                 .cached(gpui::StyleRefinement::default().size_full());
 
-            // Fond de la zone de contenu : aplat 100 % propre (papier teinté WCAG en clair,
-            // noir OLED ou ardoise en sombre), zéro empilement de calques -> bordures nettes.
+            // Content background: one clean fill (WCAG-tinted paper when light,
+            // OLED black or slate when dark); no stacked layers, so borders stay crisp.
             let content_pane_bg = if is_wide {
                 palette.surface
             } else {
@@ -225,8 +225,8 @@ pub fn render_shell(
                         .bg(content_pane_bg)
                         .flex()
                         .flex_col()
-                        // En mode rail replié (Tablette ou Desktop replié), afficher le champ de recherche
-                        // en haut uniquement quand la recherche est activée ; sur Mobile, c'est le rond loupe bas !
+                        // With the rail collapsed (tablet or collapsed desktop), show the search field on top
+                        // only while search is active; on mobile, the bottom search button handles it.
                         .when(
                             !is_mobile
                                 && !is_wide
@@ -375,7 +375,7 @@ pub fn render_shell(
                 ))
             },
         )
-        // Le voile couvre les commandes puis se fond dans la pochette sans trait horizontal.
+        // The veil covers the controls, then fades into the cover with no horizontal seam.
         .when(is_mobile && app.now_playing_open, |d| {
             d.child(
                 div()
@@ -402,7 +402,7 @@ pub fn render_shell(
         ))
         .child(content_body)
         .when_some(modal_layer, |d, modal| d.child(modal))
-        // Toast discret : apparition fluide, clic pour fermer, bouton « Annuler » si réversible
+        // Subtle toast: smooth entrance, click to close, Undo button when reversible
         .when_some(toast_data, |d, (msg, has_undo)| {
             let undo_hover = palette.accent_soft;
             d.child(
@@ -473,7 +473,7 @@ pub fn render_shell(
     wrap_in_window_frame(inner_root, &palette, window)
 }
 
-// Les pulsations du lecteur ne doivent pas reconstruire les rangées de la bibliothèque.
+// Player pulses must not rebuild the library rows.
 pub struct LibraryView {
     parent: gpui::WeakEntity<SonydyApp>,
     params: Option<LibraryParams>,

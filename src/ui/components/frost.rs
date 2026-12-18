@@ -1,5 +1,5 @@
-//! GPUI ne fournit pas de backdrop-filter. On recompose les pochettes derrière
-//! chaque capsule à 1/6 de la résolution, sans relire l'écran ni décoder de fichier.
+//! GPUI has no backdrop-filter, so the covers behind each capsule are recomposed
+//! at 1/6 resolution, without reading the screen or decoding files.
 use super::image_cache::LruImageCache;
 use crate::{app::SonydyApp, theme::ThemePalette};
 use gpui::{Bounds, Corners, Div, Pixels, RenderImage, canvas, div, img, prelude::*, px};
@@ -27,14 +27,14 @@ pub fn glass(app: &SonydyApp, palette: &ThemePalette, bar: Bar, radius: f32) -> 
     let base = palette.surface_rgb;
     let strength = 1. - palette.glass_alpha;
     let beat = app.visual_beat.clamp(0., 1.);
-    // Une faible transmission des détails laisse les textes du dessous en retrait.
+    // Low detail transmission keeps the text underneath in the background.
     div()
         .absolute()
         .inset_0()
         .rounded(px(radius))
         .bg(palette.surface.opacity(1. - strength * 0.28))
         .child(
-            // GPUI applique l'opacité sur le Div parent du canvas.
+            // GPUI applies opacity on the canvas's parent div.
             div()
                 .absolute()
                 .inset_0()

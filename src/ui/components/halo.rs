@@ -1,4 +1,4 @@
-//! Textures du morceau actif. Le filtrage est fait une fois hors du thread de rendu.
+//! Active-track textures, filtered once off the render thread.
 use crate::app::SonydyApp;
 use crate::library::artwork::{ensure_blurred_artwork, resolve_display_artwork};
 use gpui::{Context, RenderImage, Window};
@@ -75,8 +75,8 @@ impl Textures {
         })
     }
 
-    // Le mélange des deux cadrages approxime le zoom CSS sans sortir du masque arrondi.
-    // GPUI compose les calques successivement, le deuxième atténue le premier.
+    // Blending both crops approximates CSS zoom inside the rounded mask.
+    // GPUI composes layers in order; the second softens the first.
     pub fn panel(&self, beat: f32) -> [(Arc<RenderImage>, f32); 2] {
         let upper = 0.92 * beat;
         [

@@ -15,7 +15,7 @@ const EMBEDDED_FONTS: &[&[u8]] = &[
 ];
 
 impl SonydyAssets {
-    /// Enregistre la police de marque Plus Jakarta Sans (5 graisses embarquées localement).
+    /// Registers the bundled Plus Jakarta Sans font (5 weights).
     pub fn register_fonts(cx: &App) {
         let fonts = EMBEDDED_FONTS
             .iter()

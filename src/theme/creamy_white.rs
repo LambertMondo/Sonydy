@@ -1,26 +1,26 @@
 use crate::theme::tokens::{rgba_u8, ThemePalette};
 
-/// Thème natif 1 : Glassy Blanc Crème (« The Clean Aperture » — papier `#FDFBF7`,
-/// cartes blanches `#FFFFFF` nettes, chrome flottante en verre dépoli lumineux).
+/// Native theme 1: Glassy Cream White (paper `#FDFBF7`, crisp white `#FFFFFF` cards,
+/// bright frosted-glass floating chrome).
 pub fn palette(glass_alpha: f32) -> ThemePalette {
-    let accent_rgb = [164, 88, 49]; // Caramel profond (5.4:1 WCAG AA sur #FDFBF7)
+    let accent_rgb = [164, 88, 49]; // Deep caramel (5.4:1 WCAG AA on #FDFBF7)
     let accent = rgba_u8(accent_rgb[0], accent_rgb[1], accent_rgb[2], 1.0);
-    let window_bg_rgb = [253, 251, 247]; // #FDFBF7 papier chaud
-    let surface_rgb = [255, 255, 255]; // #FFFFFF cartes nettes
-    let text_primary_rgb = [28, 25, 23]; // #1C1917 encre chaude
+    let window_bg_rgb = [253, 251, 247]; // #FDFBF7 warm paper
+    let surface_rgb = [255, 255, 255]; // #FFFFFF crisp cards
+    let text_primary_rgb = [28, 25, 23]; // #1C1917 warm ink
     let text_secondary_rgb = [78, 72, 66]; // >8:1
-    let text_muted_rgb = [108, 101, 94]; // >5.2:1 sur #FDFBF7
+    let text_muted_rgb = [108, 101, 94]; // >5.2:1 on #FDFBF7
 
     ThemePalette {
         is_dark: false,
         no_shadows: false,
         window_bg: rgba_u8(window_bg_rgb[0], window_bg_rgb[1], window_bg_rgb[2], 1.0),
-        // Barre haute & rail latéral unifiés : même porcelaine par défaut légèrement translucide
-        // laissant affleurer le flou velouté de la pochette active de façon homogène.
+        // Top bar and rail share one slightly translucent porcelain
+        // that lets the active cover's blur show through evenly.
         titlebar_bg: rgba_u8(248, 245, 239, 1.0),
         sidebar_bg: rgba_u8(248, 245, 239, 1.0),
-        surface: rgba_u8(surface_rgb[0], surface_rgb[1], surface_rgb[2], 1.0), // Cartes blanches propres
-        surface_elevated: rgba_u8(255, 254, 251, (glass_alpha + 0.14).clamp(0.86, 0.97)), // Chrome flottante
+        surface: rgba_u8(surface_rgb[0], surface_rgb[1], surface_rgb[2], 1.0), // Clean white cards
+        surface_elevated: rgba_u8(255, 254, 251, (glass_alpha + 0.14).clamp(0.86, 0.97)), // Floating chrome
         surface_subtle: rgba_u8(244, 241, 235, 1.0),
         surface_hover: rgba_u8(120, 106, 90, 0.08),
         surface_active: rgba_u8(120, 106, 90, 0.14),

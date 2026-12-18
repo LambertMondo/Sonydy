@@ -1,25 +1,24 @@
-//! Icône de la fenêtre Sonydy dans la barre des tâches, le dock et le lanceur d'applications.
+//! Sonydy's window icon in the taskbar, dock and app launcher.
 //!
-//! Sous Wayland, le compositeur associe l'icône d'une fenêtre au fichier `.desktop` dont le nom
-//! (ou `StartupWMClass`) correspond à l'`app_id`. Au lancement, Sonydy installe donc de manière
-//! atomique son logo SVG officiel et son entrée `.desktop` dans `~/.local/share` (sur le même
-//! modèle que Sidetty).
+//! On Wayland, the compositor matches a window to the `.desktop` file named after its
+//! `app_id` (or `StartupWMClass`), so Sonydy atomically installs its SVG logo and
+//! `.desktop` entry in `~/.local/share` at launch.
 
 use std::path::{Path, PathBuf};
 
-/// `app_id` Wayland et `StartupWMClass` de Sonydy.
+/// Wayland `app_id` and `StartupWMClass`.
 pub const APP_ID: &str = "io.github.LambertMondo.Sonydy";
 
-/// Logo vectoriel officiel de Sonydy embarqué dans le binaire.
+/// Official vector logo, embedded in the binary.
 pub const ICON_SVG: &str = include_str!("../../assets/sonydy.svg");
 
-/// Dossier contenant le logo vectoriel officiel `io.github.LambertMondo.Sonydy.svg`.
+/// Folder of the official `io.github.LambertMondo.Sonydy.svg` logo.
 pub fn icon_theme_dir() -> PathBuf {
     data_home().join("icons/hicolor/scalable/apps")
 }
 
-/// Installe ou met à jour l'icône et le fichier `.desktop` dans `~/.local/share`.
-/// Ne réécrit rien si déjà à jour ; silencieux en cas d'erreur de permission.
+/// Installs or updates the icon and `.desktop` file in `~/.local/share`.
+/// No-op when up to date; silent on permission errors.
 pub fn install_desktop_integration() {
     let exe = resolve_preferred_exe();
     let Some(exe_str) = exe.to_str() else {

@@ -233,12 +233,12 @@ impl AllTracksSort {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum CloseBehavior {
-    /// Demande à l'utilisateur à chaque fermeture (avec option de mémorisation)
+    /// Ask on every close (with a remember option)
     #[default]
     Ask,
-    /// Maintient Sonydy actif en arrière-plan dans la barre système
+    /// Keep Sonydy running in the tray
     KeepInBackground,
-    /// Quitte complètement l'application
+    /// Quit the app
     Quit,
 }
 
@@ -299,7 +299,7 @@ impl Default for AppSettings {
         Self {
             settings_schema_version: CURRENT_SETTINGS_SCHEMA,
             language: crate::i18n::Language::Fr,
-            // Les profils antérieurs à la sélection de langue sont déjà configurés.
+            // Profiles older than the language picker are already set up.
             onboarding_complete: true,
             theme: ThemeId::Graphite,
             accent: AccentPreset::ThemeDefault,

@@ -1,4 +1,4 @@
-//! La fenêtre, le moteur et la barre système partagent la langue de la session.
+//! The window, the engine and the tray share the session language.
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -28,7 +28,7 @@ pub fn tr(fr: &'static str, en: &'static str) -> &'static str {
     }
 }
 
-// Les deux messages sont validés par format! à la compilation, y compris les arguments nommés.
+// `format!` checks both messages at compile time, named arguments included.
 #[macro_export]
 macro_rules! tf {
     ($fr:literal, $en:literal $(, $arg:expr)* $(,)?) => {
@@ -40,8 +40,8 @@ macro_rules! tf {
     };
 }
 
-// Ces valeurs de repli sont déjà présentes dans les bibliothèques existantes.
-// Ne jamais les réécrire dans les tags ni dans les clés de regroupement.
+// These fallback values already exist in user libraries.
+// Never write them back to tags or grouping keys.
 pub fn artist(value: &str) -> &str {
     if value == "Artiste inconnu" && english() {
         "Unknown artist"

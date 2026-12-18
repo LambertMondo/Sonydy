@@ -13,7 +13,7 @@ pub struct OutputShared {
     pub volume_bits: AtomicU32,
     pub flush_requested: AtomicBool,
     pub frames_played: AtomicU64,
-    /// Énergie rythmique temps réel (basses ~150 Hz + RMS, [0.0 ..= 1.0]) pour le rebond pochette.
+    /// Real-time bass energy `[0.0 ..= 1.0]` for the cover bounce.
     pub beat_energy_bits: AtomicU32,
 }
 
@@ -44,7 +44,7 @@ impl OutputShared {
             return 0.0;
         }
         let v = f32::from_bits(self.volume_bits.load(Ordering::Relaxed));
-        // Courbe perceptive douce pour un contrôle de volume naturel
+        // Gentle perceptual curve for natural volume control
         v * v
     }
 }
@@ -138,9 +138,8 @@ impl AudioOutput {
     }
 }
 
-/// Analyseur temps réel strictement calibré sur la bande sous-basses / kick (`35–135 Hz`,
-/// pente 24 dB/octave) avec normalisation adaptative de crête — identique au comportement
-/// de la vidéo showcase (ignore les voix, guitares et aigus, réagit uniquement aux basses).
+/// Real-time sub-bass/kick analyzer (`35–135 Hz`, 24 dB/oct) with adaptive peak normalization.
+/// Ignores vocals, guitars and highs; reacts to bass only.
 pub struct SubBassDetector {
     hp_coeff: f32,
     lp_alpha: f32,
@@ -157,12 +156,12 @@ pub struct SubBassDetector {
 impl SubBassDetector {
     pub fn new(sample_rate: u32) -> Self {
         let sr = sample_rate.max(8_000) as f32;
-        // Passe-haut 32 Hz (supprime le DC et les infrasons)
+        // 32 Hz high-pass (removes DC and infrasound)
         let rc_hp = 1.0 / (std::f32::consts::TAU * 32.0);
         let dt = 1.0 / sr;
         let hp_coeff = (rc_hp / (rc_hp + dt)).clamp(0.90, 0.999);
-        // Passe-bas 4 pôles en cascade (24 dB/oct) avec fc effective ~135 Hz
-        // Pour N=4 étages identiques : f_stage = f_eff / sqrt(2^(1/4) - 1) ≈ 135 / 0.435 ≈ 310 Hz
+        // Cascaded 4-pole low-pass (24 dB/oct), effective fc ~135 Hz
+        // For N=4 identical stages: f_stage = f_eff / sqrt(2^(1/4) - 1) ≈ 135 / 0.435 ≈ 310 Hz
         let rc_lp = 1.0 / (std::f32::consts::TAU * 310.0);
         let lp_alpha = (dt / (rc_lp + dt)).clamp(0.005, 0.45);
         Self {
@@ -204,21 +203,21 @@ impl SubBassDetector {
         self.lp4
     }
 
-    /// Met à jour l'enveloppe à partir de la somme des carrés filtrés sur un bloc audio.
+    /// Updates the envelope from a block's sum of filtered squares.
     pub fn finish_block(&mut self, bass_sq_sum: f32, frames: u64, muted: bool) -> f32 {
         if muted || frames == 0 {
             self.env *= 0.78;
             return self.env;
         }
         let bass_rms = (bass_sq_sum / frames as f32).sqrt();
-        // Suivi adaptatif du niveau de basses du morceau (équivalent temps réel de p98.5)
+        // Adaptive tracking of the track's bass level (real-time p98.5 equivalent)
         if bass_rms > self.peak_ref {
             self.peak_ref += (bass_rms - self.peak_ref) * 0.10;
         } else {
             self.peak_ref = (self.peak_ref * 0.9975).max(0.08);
         }
         let norm = (bass_rms / self.peak_ref.max(0.08)).clamp(0.0, 1.15);
-        // Courbe de contraste douce : calme sous les basses faibles, ressort proprement les kicks
+        // Soft contrast curve: quiet on weak bass, kicks stand out
         let shaped = ((norm - 0.18).max(0.0) / 0.88).powf(1.35).clamp(0.0, 1.0);
         let coeff = if shaped > self.env { 0.58 } else { 0.15 };
         self.env += (shaped - self.env) * coeff;

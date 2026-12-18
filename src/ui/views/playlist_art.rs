@@ -1,4 +1,4 @@
-//! GPUI ne tourne pas les images. Composer les pochettes une fois hors du rendu.
+//! GPUI cannot rotate images, so covers are composed once off the render path.
 use crate::{
     app::{ActiveView, SonydyApp},
     library::artwork::resolve_display_artwork,
@@ -94,7 +94,7 @@ fn fan(covers: &[RgbaImage]) -> RgbaImage {
                 let dy = y as f32 - top;
                 let u = dx * cos + dy * sin;
                 let v = dy * cos - dx * sin;
-                // Rectangle de 304 px, coins de 18 px. Les cartes du centre passent devant.
+                // 304 px rectangle with 18 px corners; center cards go in front.
                 let a = (u.abs() - 134.).max(0.);
                 let b = (v.abs() - 134.).max(0.);
                 let d = a * a + b * b;
@@ -109,7 +109,7 @@ fn fan(covers: &[RgbaImage]) -> RgbaImage {
                     let [r, g, b, _] = cover
                         .get_pixel(sx.min(cover.width() - 1), sy.min(cover.height() - 1))
                         .0;
-                    Rgba([b, g, r, 255]) // GPUI stocke les pixels dans l’ordre BGRA.
+                    Rgba([b, g, r, 255]) // GPUI stores pixels in BGRA order.
                 };
                 out.put_pixel(x, y, color);
             }

@@ -118,7 +118,7 @@ pub fn scan_track_file(path: &Path) -> Result<Track> {
         }
     }
 
-    // Fallback durée / fréquence via Symphonia si Lofty n'a pas extrait la durée
+    // Duration / sample-rate fallback through Symphonia when Lofty finds no duration
     if duration_secs <= 0.05
         && let Ok(src) = SymphoniaSource::open(path)
     {
@@ -224,7 +224,7 @@ pub fn scan_folders(folders: &[PathBuf], db: &Database) -> ScanReport {
                 }
             }
         }
-        // Un point de montage peut rester visible sans ses fichiers audio après démontage.
+        // A mount point can stay visible without its audio files after unmounting.
         if traversal_failed || report.scanned == previously_scanned {
             protected_roots.push(root.as_path());
         } else {

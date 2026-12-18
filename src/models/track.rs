@@ -44,7 +44,7 @@ impl Track {
         format_seconds(self.duration_secs)
     }
 
-    /// Sous-titre propre sans doublon artiste/album (évite « Artiste · Artiste »).
+    /// Clean subtitle without artist/album duplicates (avoids `Artist · Artist`).
     pub fn display_subtitle(&self, include_album: bool, sep: &str) -> String {
         let artist = self.artist.trim();
         let album = self.album.trim();

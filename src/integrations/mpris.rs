@@ -176,7 +176,7 @@ async fn run_mpris_loop(cmd_tx: Sender<MprisCommand>, update_rx: Receiver<MprisS
     let updater = async {
         let mut previous = None;
         loop {
-            // Draine jusqu'à la dernière mise à jour disponible
+            // Drain up to the latest update
             let mut latest: Option<MprisStateUpdate> = None;
             while let Ok(u) = update_rx.try_recv() {
                 latest = Some(u);

@@ -1,4 +1,4 @@
-//! Une mesure RMS des basses toutes les 40 ms, commune au halo et à la forme d’onde.
+//! Bass RMS every 40 ms, shared by the halo and the waveform.
 use std::{path::Path, process::Command};
 
 const HZ: usize = 25;
@@ -17,7 +17,7 @@ impl Envelope {
     }
 }
 
-// Coefficients de la maquette à 60 Hz, adaptés à l’intervalle réel entre deux rendus.
+// Design coefficients at 60 Hz, scaled to the real interval between frames.
 pub fn smooth(previous: f32, target: f32, elapsed: f32) -> f32 {
     let retention: f32 = if target > previous { 0.45 } else { 0.86 };
     target + (previous - target) * retention.powf(elapsed * 60.)
@@ -70,7 +70,7 @@ fn envelope(pcm: &[u8]) -> Option<Envelope> {
     if rms.is_empty() {
         return None;
     }
-    // Percentile 98 avec interpolation linéaire, comme numpy.percentile dans prepare.py.
+    // 98th percentile with linear interpolation, like `numpy.percentile`.
     let mut sorted = rms.clone();
     sorted.sort_unstable_by(f32::total_cmp);
     let rank = (sorted.len() - 1) as f64 * 0.98;

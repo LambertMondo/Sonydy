@@ -1,4 +1,4 @@
-//! Édition des tags sur une copie de travail, puis remplacement après relecture.
+//! Edits tags on a working copy, then replaces the file after verification.
 use crate::models::Track;
 use anyhow::{Context, Result, ensure};
 use lofty::{

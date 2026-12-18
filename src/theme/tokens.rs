@@ -2,23 +2,23 @@ use crate::models::{AccentPreset, AppSettings, ThemeId};
 use crate::theme::{creamy_darcula, creamy_white, deep_black};
 use gpui::{linear_color_stop, linear_gradient, Background, Hsla, Rgba};
 
-/// Échelle canonique de rayons (« The Clean Aperture » — CamerInd AppRadii).
+/// Canonical corner radius scale.
 pub struct Radii;
 impl Radii {
-    /// Contrôles compacts, puces, petites cellules.
+    /// Compact controls, chips, small cells.
     pub const CONTROL: f32 = 8.0;
-    /// Cartes de contenu, albums, champs, ChoiceGroup.
+    /// Content cards, albums, fields, choice groups.
     pub const CARD: f32 = 12.0;
-    /// Panneaux majeurs, dock lecteur, fenêtre CSD.
+    /// Major panels, player dock, CSD window.
     pub const PANEL: f32 = 16.0;
-    /// Modales et feuilles.
+    /// Dialogs and sheets.
     pub const MODAL: f32 = 20.0;
-    /// Pilules, badges, boutons ronds.
+    /// Pills, badges, round buttons.
     pub const PILL: f32 = 999.0;
 }
 
-/// Familles chromatiques d'orientation (règle 60-30-10 inspirée de `PageFamily` CamerInd) :
-/// colore uniquement le picto actif et sa pastille douce (14–16 %), jamais le bouton Play principal.
+/// Page color families (60-30-10 rule): tint only the active icon
+/// and its soft pill (14–16 %), never the main Play button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PageFamily {
     Home,
@@ -49,7 +49,7 @@ pub fn mix_rgb(base: [u8; 3], tint: [u8; 3], factor: f32) -> [u8; 3] {
     ]
 }
 
-/// Luminance relative WCAG 2.1 d'un triplet sRGB `[r, g, b]`.
+/// WCAG 2.1 relative luminance of an sRGB `[r, g, b]` triplet.
 pub fn relative_luminance_rgb(rgb: [u8; 3]) -> f64 {
     fn channel(c: u8) -> f64 {
         let s = c as f64 / 255.0;
@@ -62,7 +62,7 @@ pub fn relative_luminance_rgb(rgb: [u8; 3]) -> f64 {
     0.2126 * channel(rgb[0]) + 0.7152 * channel(rgb[1]) + 0.0722 * channel(rgb[2])
 }
 
-/// Rapport de contraste WCAG 2.1 entre deux couleurs opaques sRGB (de 1.0 à 21.0).
+/// WCAG 2.1 contrast ratio between two opaque sRGB colors (1.0 to 21.0).
 pub fn contrast_ratio_rgb(a: [u8; 3], b: [u8; 3]) -> f64 {
     let la = relative_luminance_rgb(a);
     let lb = relative_luminance_rgb(b);
@@ -70,10 +70,9 @@ pub fn contrast_ratio_rgb(a: [u8; 3], b: [u8; 3]) -> f64 {
     (hi + 0.05) / (lo + 0.05)
 }
 
-/// Port exact de `AppColors.paperTintFor` (CamerInd) :
-/// teinte le papier crème `#FDFBF7` de 22 % de la couleur dominante de la pochette active,
-/// puis l'éclaircit automatiquement vers le blanc jusqu'à garantir `min_contrast` (4.5:1 WCAG AA)
-/// pour `text_muted` ET `accent`. Les cartes de contenu restent blanches `#FFFFFF`.
+/// Tints cream paper `#FDFBF7` with 22 % of the cover's dominant color, then lightens it
+/// toward white until `text_muted` and `accent` reach `min_contrast` (4.5:1 WCAG AA).
+/// Content cards stay white `#FFFFFF`.
 pub fn paper_tint_for(
     base_paper: [u8; 3],
     album_rgb: [u8; 3],
@@ -108,28 +107,28 @@ pub fn paper_tint_for(
 #[derive(Debug, Clone, Copy)]
 pub struct ThemePalette {
     pub is_dark: bool,
-    /// En thème Noir OLED pur (`#000000`), on privilégie des contours nets sans ombres portées.
+    /// Pure OLED black (`#000000`) prefers crisp borders over drop shadows.
     pub no_shadows: bool,
-    /// Fond racine 100 % opaque (papier `#FDFBF7` teinté WCAG en clair, `#000000` en Noir OLED).
+    /// Fully opaque root background (WCAG-tinted paper when light, `#000000` in OLED black).
     pub window_bg: Hsla,
     pub titlebar_bg: Hsla,
     pub sidebar_bg: Hsla,
-    /// Surface de carte de contenu (aplat propre : `#FFFFFF` en clair, `#111111` en Noir OLED).
+    /// Content card surface (`#FFFFFF` when light, `#111111` in OLED black).
     pub surface: Hsla,
-    /// Chrome flottante en verre (dock lecteur, barre mobile capsule, pastille cœur, toasts, modales).
+    /// Floating glass chrome (player dock, mobile bar, heart pill, toasts, dialogs).
     pub surface_elevated: Hsla,
     pub surface_subtle: Hsla,
     pub surface_hover: Hsla,
     pub surface_active: Hsla,
-    /// Contour fin de carte au repos (`AppBorders.card()`).
+    /// Thin resting card border.
     pub border: Hsla,
-    /// Contour renforcé / chrome flottante.
+    /// Stronger border for floating chrome.
     pub border_strong: Hsla,
-    /// Contour d'une carte interactive au survol (`accent` à 38 %).
+    /// Hovered interactive card border (`accent` at 38 %).
     pub border_hover: Hsla,
-    /// Remplissage teinté d'un bouton secondaire (`accent` à 8–10 %).
+    /// Tinted secondary button fill (`accent` at 8–10 %).
     pub tinted_bg: Hsla,
-    /// Contour d'un bouton secondaire teinté (`accent` à 38 %).
+    /// Tinted secondary button border (`accent` at 38 %).
     pub tinted_border: Hsla,
     pub text_primary: Hsla,
     pub text_secondary: Hsla,
@@ -140,9 +139,9 @@ pub struct ThemePalette {
     pub heart: Hsla,
     pub slider_track: Hsla,
     pub shadow_color: Hsla,
-    /// Couleur unique dominante issue de la pochette active (base de tous les fonds atmosphériques).
+    /// Dominant color of the active cover (base of every ambient background).
     pub ambient_rgb: [u8; 3],
-    /// Opacité utilisateur `[0.55 ..= 0.96]` des surfaces flottantes.
+    /// User opacity `[0.55 ..= 0.96]` of floating surfaces.
     pub glass_alpha: f32,
     #[allow(dead_code)]
     pub ambient_primary: Hsla,
@@ -151,7 +150,7 @@ pub struct ThemePalette {
     #[allow(dead_code)]
     pub now_playing_veil: Hsla,
 
-    // Valeurs sRGB de référence pour tests WCAG automatisés
+    // Reference sRGB values for automated WCAG tests
     pub window_bg_rgb: [u8; 3],
     #[allow(dead_code)]
     pub surface_rgb: [u8; 3],
@@ -201,8 +200,8 @@ impl ThemePalette {
                 palette.ambient_primary = rgba_u8(c1[0], c1[1], c1[2], strength);
                 palette.ambient_secondary = rgba_u8(c2[0], c2[1], c2[2], strength * 0.78);
 
-                // Cadre barre haute + rail : une seule couleur unifiée 100 % opaque légèrement
-                // nuancée par la teinte unique du morceau (zéro calques empilés = zéro bordure parasite)
+                // Top bar + rail: one fully opaque color, lightly tinted by the track
+                // (no stacked layers, so no stray borders)
                 let chrome_base = if ThemeId::OSMOSE.contains(&settings.theme) {
                     palette.window_bg_rgb
                 } else if !palette.is_dark {
@@ -218,7 +217,7 @@ impl ThemePalette {
                 palette.titlebar_bg = chrome_col;
                 palette.sidebar_bg = chrome_col;
 
-                // En thème clair Blanc Crème : papier teinté WCAG AA >= 4.5:1
+                // Cream White: WCAG AA (>= 4.5:1) tinted paper
                 if settings.theme == ThemeId::CreamyWhite {
                     let tinted = paper_tint_for(
                         palette.window_bg_rgb,
@@ -239,9 +238,9 @@ impl ThemePalette {
         palette
     }
 
-    /// Fond atmosphérique mono-couleur à variation d'opacité pour le lecteur agrandi :
-    /// un seul quad GPU (dégradé doux d'une seule couleur sur le fond du thème) ->
-    /// zéro superposition, zéro parasite sur les bordures arrondies.
+    /// Single-color ambient background for the open player:
+    /// one GPU quad (soft gradient over the theme background),
+    /// no overlap, no artifacts on rounded borders.
     pub fn now_playing_background(&self, beat: f32) -> Background {
         let base = self.window_bg_rgb;
         let (hi, lo) = if self.is_dark {
@@ -258,21 +257,21 @@ impl ThemePalette {
         )
     }
 
-    /// Renvoie `(couleur_icône_et_texte, fond_pastille_douce)` pour une famille de page
-    /// avec contraste WCAG AA >= 4,5:1 sur `surface` et `sidebar_bg`.
+    /// Returns `(icon_and_text_color, soft_pill_bg)` for a page family,
+    /// with WCAG AA (>= 4.5:1) contrast on `surface` and `sidebar_bg`.
     pub fn family_colors(&self, family: PageFamily) -> (Hsla, Hsla) {
         let fg = match (family, self.is_dark) {
             (PageFamily::Home, _) => self.accent,
-            // Ambre doré (Populaires / Plus écoutés)
-            (PageFamily::MostPlayed, false) => rgba_u8(154, 91, 6, 1.0), // #9A5B06 (>5.2:1 sur blanc)
-            (PageFamily::MostPlayed, true) => rgba_u8(246, 196, 83, 1.0), // #F6C453 (>11:1 sur noir)
-            // Océan / Ardoise (Albums)
-            (PageFamily::Albums, false) => rgba_u8(21, 94, 117, 1.0), // #155E75 (>7:1 sur blanc)
-            (PageFamily::Albums, true) => rgba_u8(103, 212, 232, 1.0), // #67D4E8 (>10:1 sur noir)
-            // Rose / Corail (Favoris)
+            // Golden amber (Most played)
+            (PageFamily::MostPlayed, false) => rgba_u8(154, 91, 6, 1.0), // #9A5B06 (>5.2:1 on white)
+            (PageFamily::MostPlayed, true) => rgba_u8(246, 196, 83, 1.0), // #F6C453 (>11:1 on black)
+            // Ocean / slate (Albums)
+            (PageFamily::Albums, false) => rgba_u8(21, 94, 117, 1.0), // #155E75 (>7:1 on white)
+            (PageFamily::Albums, true) => rgba_u8(103, 212, 232, 1.0), // #67D4E8 (>10:1 on black)
+            // Rose / coral (Favorites)
             (PageFamily::Favorites, false) => rgba_u8(180, 52, 74, 1.0), // #B4344A (>5.9:1)
             (PageFamily::Favorites, true) => rgba_u8(244, 128, 146, 1.0), // #F48092 (>7.6:1)
-            // Améthyste (Playlists)
+            // Amethyst (Playlists)
             (PageFamily::Playlists, false) => rgba_u8(109, 64, 168, 1.0), // #6D40A8 (>6.8:1)
             (PageFamily::Playlists, true) => rgba_u8(188, 152, 240, 1.0), // #BC98F0 (>8.5:1)
         };
@@ -316,15 +315,15 @@ impl ThemePalette {
     }
 }
 
-/// Accents calibrés WCAG AA (>= 4.5:1 sur fond clair `#FDFBF7` et sur fond sombre `#111111`).
+/// WCAG AA accents (>= 4.5:1 on light `#FDFBF7` and dark `#111111`).
 fn accent_colors_rgb(preset: AccentPreset, is_dark: bool) -> ([u8; 3], [u8; 3]) {
     match (preset, is_dark) {
         (AccentPreset::Caramel, false) => ([164, 88, 49], [255, 251, 247]),
         (AccentPreset::Caramel, true) => ([222, 154, 106], [20, 14, 10]),
         (AccentPreset::Champagne, false) => ([136, 98, 34], [255, 252, 246]),
         (AccentPreset::Champagne, true) => ([232, 196, 140], [18, 15, 10]),
-        (AccentPreset::Sauge, false) => ([10, 95, 90], [247, 253, 252]), // Teal Clean Aperture #0A5F5A
-        (AccentPreset::Sauge, true) => ([17, 181, 174], [7, 28, 27]),    // Teal sombre #11B5AE
+        (AccentPreset::Sauge, false) => ([10, 95, 90], [247, 253, 252]), // Clean teal #0A5F5A
+        (AccentPreset::Sauge, true) => ([17, 181, 174], [7, 28, 27]),    // Dark teal #11B5AE
         (AccentPreset::Ardoise, false) => ([49, 86, 126], [248, 251, 255]),
         (AccentPreset::Ardoise, true) => ([135, 180, 224], [12, 19, 28]),
         (AccentPreset::Prune, false) => ([124, 62, 98], [255, 248, 252]),

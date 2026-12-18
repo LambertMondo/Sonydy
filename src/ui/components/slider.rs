@@ -6,7 +6,7 @@ use gpui::{
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// Slider interactif (clic + glisser) qui mesure automatiquement sa largeur réelle via `canvas`.
+/// Interactive slider (click + drag) that measures its real width through `canvas`.
 pub fn interactive_slider<F>(
     id: impl Into<ElementId>,
     ratio: f32,
@@ -57,7 +57,7 @@ where
         .flex()
         .items_center()
         .cursor_pointer()
-        // Calque invisible qui capture les bornes exactes après layout
+        // Invisible layer capturing the exact bounds after layout
         .child(
             canvas(
                 move |bounds, _, _| {
@@ -70,7 +70,7 @@ where
         )
         .when(wave.is_none(), |d| {
             d
-                // Piste de fond + remplissage actif
+                // Track background + active fill
                 .child(
                     div()
                         .relative()
@@ -88,7 +88,7 @@ where
                             )
                         }),
                 )
-                // Curseur circulaire positionné proportionnellement
+                // Round thumb placed proportionally
                 .child(
                     div()
                         .absolute()

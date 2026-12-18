@@ -30,7 +30,7 @@ pub fn render_album_card(
     let accent = palette.accent;
     let accent_contrast = palette.accent_contrast;
 
-    // La pochette masque une partie du disque qui sort de la pochette au survol.
+    // The cover hides part of the record that slides out on hover.
     let art_sz = (card_w * 0.84).floor();
     let disc = art_sz * 0.94;
     let ink = rgba_u8(26, 24, 31, 1.0);
@@ -120,7 +120,7 @@ pub fn render_album_card(
                         Radii::CONTROL,
                         palette,
                     ))
-                    // Pastille égaliseur discrète sur l'album actuellement en lecture
+                    // Subtle equalizer pill on the album now playing
                     .when(is_current_album, |d| {
                         d.child(
                             div()
@@ -140,7 +140,7 @@ pub fn render_album_card(
                                 )),
                         )
                     })
-                    // Pochette 100 % pure au repos : le bouton Play se révèle uniquement au survol de la carte
+                    // Clean cover at rest: the Play button appears only on card hover
                     .when_some(first_track, |d, tid| {
                         let ctx_label = crate::tf!("Depuis « {album_title} »", "From “{album_title}”");
                         d.child(

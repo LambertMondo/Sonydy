@@ -22,7 +22,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-/// Seuil au-delà duquel Favoris / Recherche basculent en `uniform_list` virtualisée pleine hauteur.
+/// Size above which Favorites / Search switch to a full-height virtualized `uniform_list`.
 pub const VIRTUALIZE_THRESHOLD: usize = 100;
 
 const ALPHA_ASC_LETTERS: [char; 27] = [
@@ -30,11 +30,11 @@ const ALPHA_ASC_LETTERS: [char; 27] = [
     'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
 ];
 
-/// Vue Accueil (« Tous les morceaux ») entièrement scrollable (`gpui::list`) :
-/// - Slot 0 : en-tête épuré (Bureau : Tout lire + Aléatoire ; Mobile : 2 ronds blancs `[★]` et `[🔀]`)
-/// - Slot 1 (Bureau / Tablette) : bandeau compact « Reprendre l'écoute » (4 morceaux récents distincts)
-/// - En-tête du tableau triable `[ # | Nom ↑/↓ | Artiste | Lecture ↑/↓ | Durée ↑/↓ ]`
-/// - Lignes du tableau virtualisées + rail de navigation alphabétique `# A–Z` interactif à droite.
+/// Scrollable Home view ("All tracks", `gpui::list`):
+/// - Slot 0: header (desktop: Play all + Shuffle; mobile: round `[★]` and `[🔀]` buttons)
+/// - Slot 1 (desktop / tablet): compact "Continue listening" strip (4 distinct recent tracks)
+/// - Sortable table header `[ # | Name ↑/↓ | Artist | Plays ↑/↓ | Duration ↑/↓ ]`
+/// - Virtualized rows + interactive `# A–Z` rail on the right.
 pub fn render_home_view(
     app: &SonydyApp,
     layout: LayoutMode,
@@ -69,8 +69,8 @@ pub fn render_home_view(
     )
 }
 
-/// Vue dédiée « Populaires » (`ActiveView::MostPlayed`, entrée `★` du rail et icône `★` sur Mobile) :
-/// affiche uniquement les morceaux déjà écoutés (`play_count > 0`) classés par écoutes décroissantes.
+/// Most played view (`ActiveView::MostPlayed`, `★` in the rail and on mobile):
+/// only tracks already played (`play_count > 0`), most played first.
 pub fn render_most_played_view(
     app: &SonydyApp,
     layout: LayoutMode,
@@ -153,7 +153,7 @@ fn render_scrollable_track_table(
 
     let list_el = list(app.home_list_state.clone(), move |slot, _window, cx| {
         view_entity.update(cx, |this, cx| {
-            // Slot 0 : En-tête de vue scrollable
+            // Slot 0: scrollable view header
             if slot == 0 {
                 return render_view_header(
                     this,
@@ -167,7 +167,7 @@ fn render_scrollable_track_table(
                 .into_any_element();
             }
 
-            // État vide de la page Populaires
+            // Empty state of the Most played page
             if is_empty_played {
                 return div()
                     .w_full()
@@ -200,13 +200,13 @@ fn render_scrollable_track_table(
                     .into_any_element();
             }
 
-            // Slot optionnel : Bandeau compact « Reprendre l'écoute » (morceaux récents distincts)
+            // Optional slot: compact "Continue listening" strip (distinct recent tracks)
             if show_resume_strip && slot == 1 {
                 return render_quick_resume_strip(this, resume_count, &palette_copy, cx)
                     .into_any_element();
             }
 
-            // En-tête des colonnes du tableau (cliquable pour trier Nom / Lecture / Durée)
+            // Table column header (click to sort by name / plays / duration)
             if slot == table_header_slot {
                 return div()
                     .w_full()
@@ -227,7 +227,7 @@ fn render_scrollable_track_table(
                     .into_any_element();
             }
 
-            // Dernier slot : dégagement bas transparent pour la chrome flottante
+            // Last slot: transparent bottom space for the floating chrome
             if slot == first_row_slot + track_count {
                 return div().w_full().h(px(bottom_clearance)).into_any_element();
             }
@@ -296,10 +296,10 @@ fn render_scrollable_track_table(
         return list_el.w_full().into_any_element();
     }
 
-    // Rail alphabétique interactif (# A..Z en ordre ascendant, Z..A # en ordre descendant) :
-    // - Cliquer ou glisser sur une lettre saute immédiatement au 1er morceau de cette lettre.
-    // - Pendant le défilement (molette ou glisser), la lettre courante se met en évidence.
-    // - Dès qu'on relâche / arrête de scroller, la mise en évidence s'efface proprement.
+    // Interactive alphabet rail (# A..Z ascending, Z..A # descending):
+    // - Click or drag on a letter to jump to its first track.
+    // - While scrolling (wheel or drag), the current letter is highlighted.
+    // - The highlight clears once the pointer is released or scrolling stops.
     let alpha_rail = render_alphabet_scroll_rail(
         app,
         &active_ids,
@@ -343,7 +343,7 @@ fn render_scrollable_track_table(
         .into_any_element()
 }
 
-/// Construit le rail de scroll alphabétique `# A..Z` à droite de la liste des morceaux.
+/// Builds the `# A..Z` scroll rail to the right of the track list.
 #[allow(clippy::too_many_arguments)]
 fn render_alphabet_scroll_rail(
     app: &SonydyApp,
@@ -363,7 +363,7 @@ fn render_alphabet_scroll_rail(
         letters.reverse();
     }
 
-    // Associe chaque lettre à l'index du PREMIER morceau correspondant dans `active_ids`
+    // Map each letter to the index of its FIRST track in `active_ids`
     let mut first_index_by_letter: [Option<usize>; 27] = [None; 27];
     for (idx, &tid) in active_ids.iter().enumerate() {
         if let Some(t) = app.track_by_id(tid) {
@@ -375,7 +375,7 @@ fn render_alphabet_scroll_rail(
         }
     }
 
-    // Détermine la lettre mise en évidence UNIQUEMENT pendant un clic/glisser ou un scroll actif
+    // Highlight a letter ONLY during click/drag or active scrolling
     let wheel_active = app
         .home_scroll_active_until
         .is_some_and(|until| Instant::now() < until);
@@ -394,8 +394,8 @@ fn render_alphabet_scroll_rail(
         None
     };
 
-    // Fonction de résolution d'une lettre -> index de piste cible (avec repli sur la lettre
-    // peuplée la plus proche afin qu'un glisser fluide ne reste jamais bloqué sur une lettre vide)
+    // Resolve a letter to a target track index, falling back to the nearest populated
+    // letter so a smooth drag never sticks on an empty one
     let letters_rc = Rc::new(letters.clone());
     let resolve_target = move |pos_in_rail: usize| -> (char, Option<usize>) {
         let ch = letters_rc[pos_in_rail];
@@ -499,7 +499,7 @@ fn render_alphabet_scroll_rail(
         );
     }
 
-    // Pastille loupe flottante positionnée à hauteur exacte de la lettre active (disparaît dès le relâchement)
+    // Floating magnifier pill at the active letter's height (hidden on release)
     let loupe_badge = highlighted_letter.map(|ch| {
         let pos_idx = letters.iter().position(|&c| c == ch).unwrap_or(0);
         let ratio =
@@ -603,7 +603,7 @@ fn render_alphabet_scroll_rail(
                     }),
                 )
                 .child(letter_col)
-                // Canvas transparent capturant la géométrie exacte du rail pour le clic / glisser
+                // Transparent canvas capturing the rail's exact geometry for click / drag
                 .child(
                     canvas(
                         move |bounds, _window, _cx| {
@@ -626,8 +626,8 @@ fn letter_to_slot(ch: char) -> usize {
     }
 }
 
-/// Bandeau compact « Reprendre l'écoute » : jusqu'à 4 morceaux récents distincts (identifiés
-/// strictement par `track.id` afin d'éviter toute confusion entre deux titres du même dossier).
+/// Compact "Continue listening" strip: up to 4 distinct recent tracks, keyed
+/// strictly by `track.id` so two titles from the same folder never collide.
 fn render_quick_resume_strip(
     app: &SonydyApp,
     limit: usize,
@@ -698,8 +698,8 @@ fn render_quick_resume_strip(
 
         row = row.child(
             tile.child(
-                // Pochette avec pastille Play/Pause centrée dessus (au survol ou si ce morceau exact joue)
-                // -> libère 100 % de la largeur droite pour le titre et l'artiste sans troncature !
+                // Cover with a centered Play/Pause pill (on hover or when this exact track plays)
+                // -> leaves the full right width to the title and artist, untruncated
                 div()
                     .relative()
                     .flex_shrink_0()
@@ -920,9 +920,9 @@ fn render_view_header(
                         ),
                 ),
         )
-        // Actions à droite :
-        // - Sur Mobile : ronds blancs épurés `[★]` (Populaires) + `[🔀]` (Aléatoire) sur la même ligne
-        // - Sur Bureau/Tablette : CTA primaire « Tout lire » + bouton teinté « Aléatoire »
+        // Right-hand actions:
+        // - Mobile: round `[★]` (Most played) + `[🔀]` (Shuffle) buttons on one line
+        // - Desktop / tablet: primary "Play all" button + tinted "Shuffle" button
         .child(
             div()
                 .flex()
@@ -1098,8 +1098,8 @@ fn render_empty_onboarding(
         .child(div().pt(px(10.0)).max_w(px(600.0)).child(format_row))
 }
 
-/// Résultats de recherche : affiche directement les morceaux par défaut (`SearchFilter::Tracks`),
-/// avec filtres rapides (Morceaux / Albums / Tout) et bouton « Tout lire ».
+/// Search results: tracks by default (`SearchFilter::Tracks`),
+/// with quick filters (Tracks / Albums / All) and a Play all button.
 pub fn render_search_view(
     app: &SonydyApp,
     layout: LayoutMode,

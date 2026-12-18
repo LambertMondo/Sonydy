@@ -34,7 +34,7 @@ pub fn render_settings_view(
     let active_tab = app.settings_tab;
     let card_pad = if is_mobile { 14.0 } else { 18.0 };
 
-    // Onglets de section (sans filtre « Tout » : on commence directement sur Apparence)
+    // Section tabs (no `All` filter: opens directly on Appearance)
     let mut tabs_bar = div()
         .max_w_full()
         .p(px(4.0))
@@ -192,7 +192,7 @@ pub fn render_settings_view(
 
     let tab_body = match active_tab {
         SettingsTab::Appearance => {
-            // Aperçu en direct du lecteur flottant (compense le masquage du dock dans Paramètres)
+            // Live preview of the floating player (the dock is hidden in Settings)
             let cur_track = app.current_track();
             let preview_title = cur_track
                 .as_ref()
@@ -313,7 +313,7 @@ pub fn render_settings_view(
                         ),
                 );
 
-            // 1. Cartes des thèmes natifs
+            // 1. Native theme cards
             let mut theme_row = div().flex().w_full().flex_wrap().gap(px(12.0));
 
             for theme_id in ThemeId::ALL {
@@ -423,7 +423,7 @@ pub fn render_settings_view(
                 );
             }
 
-            // 2. Couleurs d'accent
+            // 2. Accent colors
             let mut accent_row = div().w_full().flex().flex_wrap().gap(px(8.0));
             for preset in AccentPreset::ALL {
                 let active = s.accent == preset;

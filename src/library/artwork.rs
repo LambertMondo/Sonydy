@@ -97,7 +97,7 @@ fn generate_square_variant(img: &DynamicImage, size: u32, dest: &Path) {
 pub fn blurred_colors(img: &DynamicImage, sigma: f32, saturation: f32) -> image::RgbImage {
     let small = img.resize_to_fill(56, 56, FilterType::Triangle).to_rgb8();
     let mut blurred = image::imageops::blur(&small, sigma);
-    // Matrice de saturation des filtres CSS.
+    // Saturation matrix of CSS filters.
     for p in blurred.pixels_mut() {
         let luma = 0.213 * p[0] as f32 + 0.715 * p[1] as f32 + 0.072 * p[2] as f32;
         for c in &mut p.0 {
@@ -107,7 +107,7 @@ pub fn blurred_colors(img: &DynamicImage, sigma: f32, saturation: f32) -> image:
     blurred
 }
 
-/// Flou à basse résolution, saturé après filtrage pour garder les couleurs des zones voisines.
+/// Low-res blur, saturated after filtering to keep neighboring colors.
 fn generate_blurred_from_image(img: &DynamicImage, dest: &Path) {
     if dest.exists() {
         return;
@@ -120,12 +120,11 @@ fn generate_blurred_from_image(img: &DynamicImage, dest: &Path) {
     let _ = smooth.save(dest);
 }
 
-/// Résout une variante carrée 1:1 optimisée pour l'affichage GPUI :
-/// - `large = false` : miniature 144×144 (`_th.jpg`, ~82 Ko RGBA → 12× moins de RAM/VRAM)
-/// - `large = true`  : pochette 400×400 (`_sq.jpg`, recadrée 1:1 pour coins arrondis GPU parfaits)
+/// Resolves a square 1:1 variant for GPUI display:
+/// - `large = false`: 144×144 thumbnail (`_th.jpg`, ~82 KB RGBA, 12× less RAM/VRAM)
+/// - `large = true`: 400×400 cover (`_sq.jpg`, 1:1 crop for clean GPU rounded corners)
 ///
-/// Migre paresseusement toute ancienne pochette `.png` non carrée dès le premier accès,
-/// puis mémorise le chemin en RAM pour 0 appel système sur les frames suivantes.
+/// Lazily migrates old non-square `.png` covers on first access, then caches the path.
 pub fn resolve_display_artwork(artwork_path: &Path, large: bool) -> Option<PathBuf> {
     let key = (artwork_path.to_path_buf(), u8::from(large));
     if let Ok(map) = resolved_cache().lock()
@@ -171,7 +170,7 @@ pub fn resolve_display_artwork(artwork_path: &Path, large: bool) -> Option<PathB
     Some(final_path)
 }
 
-/// Retourne le chemin d'une version floutée légère (`144×144` JPEG, flou gaussien réel).
+/// Path of a light blurred version (`144×144` JPEG, real Gaussian blur).
 pub fn ensure_blurred_artwork(artwork_path: &Path) -> Option<PathBuf> {
     let key = (artwork_path.to_path_buf(), 2u8);
     if let Ok(map) = resolved_cache().lock()
@@ -199,8 +198,8 @@ pub fn ensure_blurred_artwork(artwork_path: &Path) -> Option<PathBuf> {
     }
 }
 
-/// Sauvegarde la pochette recadrée 1:1 en cache (`_sq.jpg` + `_th.jpg` + `_blur.jpg`)
-/// et extrait deux teintes ambiantes harmonieuses.
+/// Caches the 1:1 cropped cover (`_sq.jpg` + `_th.jpg` + `_blur.jpg`)
+/// and extracts two matching ambient tints.
 pub fn cache_artwork_bytes(raw_bytes: &[u8]) -> Option<ProcessedArtwork> {
     if raw_bytes.is_empty() {
         return None;
@@ -232,7 +231,7 @@ pub fn cache_artwork_bytes(raw_bytes: &[u8]) -> Option<ProcessedArtwork> {
     })
 }
 
-/// Cherche une pochette locale dans le même dossier que le fichier audio (`cover.jpg`, `folder.png`...).
+/// Looks for a local cover next to the audio file (`cover.jpg`, `folder.png`…).
 pub fn find_folder_artwork(track_path: &Path) -> Option<ProcessedArtwork> {
     let parent = track_path.parent()?;
     for candidate in FOLDER_COVER_CANDIDATES {

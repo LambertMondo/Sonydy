@@ -1,15 +1,15 @@
 use crate::theme::tokens::{rgba_u8, ThemePalette};
 
-/// Thème natif 3 : Darcula Crémeux (Ardoise torréfiée veloutée & parchemin chaud,
-/// surfaces nettes et contours fins, verre uniquement sur la chrome flottante).
+/// Native theme 3: Creamy Darcula (roasted slate and warm parchment,
+/// crisp surfaces and thin borders; glass only on floating chrome).
 pub fn palette(glass_alpha: f32) -> ThemePalette {
-    let accent_rgb = [220, 158, 106]; // Miel ambré Darcula (>7.5:1 sur #26232C)
+    let accent_rgb = [220, 158, 106]; // Darcula amber honey (>7.5:1 on #26232C)
     let accent = rgba_u8(accent_rgb[0], accent_rgb[1], accent_rgb[2], 1.0);
-    let window_bg_rgb = [26, 24, 30]; // #1A181E ardoise profonde
-    let surface_rgb = [38, 35, 44]; // #26232C carte solide
-    let text_primary_rgb = [245, 237, 224]; // Parchemin chaud
+    let window_bg_rgb = [26, 24, 30]; // #1A181E deep slate
+    let surface_rgb = [38, 35, 44]; // #26232C solid card
+    let text_primary_rgb = [245, 237, 224]; // Warm parchment
     let text_secondary_rgb = [198, 188, 174];
-    let text_muted_rgb = [154, 145, 134]; // >5.1:1 sur #26232C
+    let text_muted_rgb = [154, 145, 134]; // >5.1:1 on #26232C
 
     ThemePalette {
         is_dark: true,

@@ -22,7 +22,7 @@ pub fn codec_registry() -> &'static CodecRegistry {
     CODEC_REGISTRY.get_or_init(|| {
         let mut registry = CodecRegistry::new();
         symphonia::default::register_enabled_codecs(&mut registry);
-        // Décodeur Opus 100% Rust pur (RFC 6716 / 7845 / 8251)
+        // Pure-Rust Opus decoder (RFC 6716 / 7845 / 8251)
         registry.register_audio_decoder_at_tier::<OpusDecoder>(Tier::Fallback);
         registry
     })
@@ -34,8 +34,7 @@ pub enum DecodedSource {
 }
 
 impl DecodedSource {
-    /// Ouvre n'importe quel fichier audio : essaie Symphonia + Opus en pur Rust,
-    /// puis bascule automatiquement sur FFmpeg pour les formats rares (WMA, APE, DSD, etc.).
+    /// Opens any audio file: Symphonia + pure-Rust Opus first, then FFmpeg for rare formats.
     pub fn open(path: &Path, target_sample_rate: u32) -> Result<Self> {
         match SymphoniaSource::open(path) {
             Ok(src) => Ok(Self::Symphonia(src)),
@@ -67,8 +66,8 @@ impl DecodedSource {
         }
     }
 
-    /// Décode le prochain paquet en échantillons stéréo f32 entrelacés.
-    /// Retourne `Ok(true)` si des échantillons ont été produits, `Ok(false)` en fin de fichier.
+    /// Decodes the next packet into interleaved stereo f32 samples.
+    /// Returns `Ok(true)` when samples were produced, `Ok(false)` at end of file.
     pub fn next_stereo_samples(&mut self, out: &mut Vec<f32>) -> Result<bool> {
         match self {
             Self::Symphonia(s) => s.next_stereo_samples(out),
@@ -338,7 +337,7 @@ fn downmix_to_stereo(interleaved: &[f32], channels: usize, out: &mut Vec<f32>) {
             let frames = interleaved.len() / n;
             out.reserve(frames * 2);
             for frame in interleaved.chunks_exact(n) {
-                // Prend avant gauche / avant droit (avec léger apport centre si 5.1+)
+                // Take front left/right, with a little center for 5.1+
                 let center = if n >= 3 { frame[2] * 0.5 } else { 0.0 };
                 let l = (frame[0] + center).clamp(-1.0, 1.0);
                 let r = (frame[1] + center).clamp(-1.0, 1.0);

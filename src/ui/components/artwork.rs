@@ -14,12 +14,12 @@ fn fallback_gradient_for_seed(seed: &str) -> (Hsla, Hsla) {
         hash = hash.wrapping_mul(0x100000001b3);
     }
     const PRESETS: [([u8; 3], [u8; 3]); 6] = [
-        ([236, 212, 186], [176, 118, 84]),  // Ivoire & caramel
-        ([42, 52, 78], [22, 26, 40]),       // Nocturne indigo
-        ([192, 214, 200], [92, 134, 114]),  // Sauge verre
-        ([222, 192, 164], [148, 84, 56]),   // Dunes porcelaine
-        ([68, 46, 62], [38, 28, 38]),       // Velours sombre
-        ([198, 210, 222], [102, 126, 150]), // Brume alpine
+        ([236, 212, 186], [176, 118, 84]),  // Ivory & caramel
+        ([42, 52, 78], [22, 26, 40]),       // Indigo nocturne
+        ([192, 214, 200], [92, 134, 114]),  // Sage glass
+        ([222, 192, 164], [148, 84, 56]),   // Porcelain dunes
+        ([68, 46, 62], [38, 28, 38]),       // Dark velvet
+        ([198, 210, 222], [102, 126, 150]), // Alpine mist
     ];
     let (a, b) = PRESETS[(hash as usize) % PRESETS.len()];
     (
@@ -28,9 +28,8 @@ fn fallback_gradient_for_seed(seed: &str) -> (Hsla, Hsla) {
     )
 }
 
-/// Pochette carrée 1:1 avec coins arrondis GPU nets (`ObjectFit::Fill` sur image déjà
-/// recadrée 1:1 → `quad_sdf` arrondit exactement les 4 coins visibles) et choix automatique
-/// entre miniature légère (144×144) et grande pochette (400×400).
+/// Square 1:1 cover with crisp GPU rounded corners (pre-cropped image + `ObjectFit::Fill`),
+/// picking the light 144×144 thumbnail or the 400×400 cover.
 pub fn artwork_box(
     artwork_path: Option<&PathBuf>,
     seed: &str,
@@ -48,8 +47,8 @@ pub fn artwork_box(
     )
 }
 
-/// Variante à niveau de texture explicite (`use_large`) pour animer la taille d'une pochette
-/// en continu (60 FPS) sans basculer entre miniature `_th` et grande image `_sq` en cours d'animation.
+/// Variant with an explicit texture level (`use_large`), so a cover can animate its size
+/// at 60 FPS without swapping `_th` and `_sq` mid-animation.
 pub fn artwork_box_with_tier(
     artwork_path: Option<&PathBuf>,
     seed: &str,
@@ -70,8 +69,8 @@ pub fn artwork_box_with_tier(
     )
 }
 
-/// Variante dédiée au lecteur agrandi avec halo d'ombre ambiant coloré (issu de la pochette)
-/// pulsant au rythme temps réel de la musique (`pulse` dans `[0.0 ..= 1.0]`).
+/// Open-player variant with a colored ambient shadow halo
+/// pulsing with the music (`pulse` in `[0.0 ..= 1.0]`).
 #[allow(clippy::too_many_arguments)]
 pub fn artwork_box_pulsing(
     artwork_path: Option<&PathBuf>,
@@ -94,7 +93,7 @@ pub fn artwork_box_pulsing(
         .border_color(palette.border);
 
     if let Some([ar, ag, ab]) = ambient_rgb {
-        // Le mouvement est porté par le fond. L’ombre de la pochette reste discrète.
+        // The background carries the motion; the cover shadow stays subtle.
         if !palette.no_shadows {
             base = base.shadow(vec![
                 BoxShadow {
@@ -162,7 +161,7 @@ pub fn artwork_box_pulsing(
     ))
 }
 
-/// Le flou est calculé une fois par pochette. Le son module son opacité et la hauteur du fondu.
+/// The blur is computed once per cover; audio drives its opacity and fade height.
 pub fn halo(app: &crate::app::SonydyApp, palette: &ThemePalette) -> Div {
     backdrop(app, palette, 19., false)
 }

@@ -26,12 +26,12 @@ pub fn render_player_bar(
         .as_ref()
         .map(|t| crate::i18n::title(&t.title).to_owned())
         .unwrap_or_else(|| crate::i18n::tr("Prêt à écouter", "Ready to play").to_string());
-    // Mini-lecteur mobile : un seul nom (artiste uniquement) pour libérer la place du bouton Précédent
+    // Mobile mini player: a single name (artist only) to make room for Previous
     let mobile_subtitle = current
         .as_ref()
         .map(|t| t.display_subtitle(false, " · "))
         .unwrap_or_else(|| crate::i18n::tr("Ajoutez vos musiques", "Add music").to_string());
-    // Dock bureau : dédoublonnage strict (jamais « Artiste · Artiste »)
+    // Desktop dock: strict dedup (never `Artist · Artist`)
     let dock_subtitle = current
         .as_ref()
         .map(|t| t.display_subtitle(true, " · "))
@@ -52,8 +52,8 @@ pub fn render_player_bar(
         0.0
     };
 
-    // Mini-lecteur compact pour la disposition mobile / panneau très étroit (< 540 px) :
-    // sous-titre simple (sans doublon album) + contrôles complets [Préc.] [Play/Pause] [Suiv.]
+    // Compact mini player for mobile / very narrow panels (< 540 px):
+    // plain subtitle (no album duplicate) + full controls [Prev] [Play/Pause] [Next]
     if layout == LayoutMode::Mobile || pane_width_px < 540.0 {
         return div()
             .w_full()
@@ -214,7 +214,7 @@ pub fn render_player_bar(
                                     ),
                             ),
                     )
-                    // Fine ligne de progression arrondie et rentrée dans la courbe de la pilule
+                    // Thin rounded progress line, inset within the pill's curve
                     .child(
                         div().relative().w_full().px(px(12.0)).pb(px(7.0)).child(
                             div()
@@ -261,8 +261,8 @@ pub fn render_player_bar(
     let vol_handle = cx.entity().clone();
     let is_tablet = layout == LayoutMode::Tablet;
 
-    // Budget de largeur strictement calculé sur la largeur réelle du panneau (`pane_width_px`)
-    // pour garantir un centrage exact de Play et ZÉRO chevauchement quelle que soit la taille.
+    // Width budget computed from the real panel width (`pane_width_px`)
+    // so Play stays centered with no overlap at any size.
     let outer_px = if pane_width_px < 680.0 {
         12.0
     } else if is_tablet {
@@ -315,7 +315,7 @@ pub fn render_player_bar(
                 .flex()
                 .items_center()
                 .gap(px(col_gap))
-                // Gauche : Pochette cliquable (chevron ↑ au survol) + Titre / Artiste pleine largeur
+                // Left: clickable cover (↑ chevron on hover) + full-width title / artist
                 .child(
                     div()
                         .relative()
@@ -436,7 +436,7 @@ pub fn render_player_bar(
                                 ),
                         ),
                 )
-                // Centre : Contrôles transport + barre de progression
+                // Center: transport controls + progress bar
                 .child(
                     div()
                         .flex_1()
@@ -575,7 +575,7 @@ pub fn render_player_bar(
                                 ),
                         ),
                 )
-                // Droite : Format (si activé) + Favori ♥ + File ☰ + Volume (sans jamais rogner le titre)
+                // Right: format (if enabled) + favorite ♥ + queue ☰ + volume (never clipping the title)
                 .child(
                     div()
                         .w(px(side_w))
@@ -978,7 +978,7 @@ pub(crate) fn playback_controls(
                     )
                 }),
         )
-        // Barre de progression interactive + temps
+        // Interactive progress bar + time
         .child(
             div()
                 .w_full()

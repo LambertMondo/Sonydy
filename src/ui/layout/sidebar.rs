@@ -9,7 +9,7 @@ use gpui::{
 };
 use std::time::Duration;
 
-/// Barre de recherche interactive réutilisable (rail bureau & barre flottante mobile).
+/// Reusable search bar (desktop rail and floating mobile bar).
 pub const SIDEBAR_WIDTH: f32 = 192.0;
 
 pub fn render_search_field(
@@ -103,8 +103,8 @@ pub fn render_search_field(
 
 }
 
-/// Rail de navigation latéral repliable manuellement (« The Clean Aperture ») :
-/// liste unique sans titres de section, familles chromatiques douces, pied épinglé compact.
+/// Manually collapsible side navigation rail: one list without section titles,
+/// soft color families and a compact pinned footer.
 pub fn render_sidebar(
     app: &SonydyApp,
     layout: LayoutMode,
@@ -112,8 +112,8 @@ pub fn render_sidebar(
     palette: &ThemePalette,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
-    // Sur Tablette, en repli manuel OU lorsque le lecteur agrandi est ouvert dans le shell,
-    // le rail latéral s'affiche en mode icônes compact (68 px) toujours accessible.
+    // On tablet, when collapsed manually OR when the open player is in the shell,
+    // the rail shows as a compact 68 px icon bar, always reachable.
     let is_rail = layout == LayoutMode::Tablet || app.sidebar_collapsed || app.now_playing_open;
     let scale = app.font_scale();
     let fav_count = app.tracks.iter().filter(|t| t.is_favorite).count();
@@ -278,7 +278,7 @@ pub fn render_sidebar(
         .flex()
         .flex_col()
         .gap(px(12.0))
-        // Haut du rail : recherche + bouton repli/dépli manuel
+        // Rail top: search + collapse/expand button
         .when(!is_rail, |d| {
             d.child(
                 div()
@@ -354,7 +354,7 @@ pub fn render_sidebar(
                     ),
             )
         })
-        // Liste unique sans sur-titres de section (façon rail CamerInd)
+        // Single list without section headings
         .child(
             div()
                 .id("sidebar-scroll")
@@ -476,7 +476,7 @@ pub fn render_sidebar(
                     )
                 }),
         )
-        // Pied épuré façon Clean Aperture : entrée pleine largeur « Paramètres » + résumé titres & formats
+        // Clean footer: full-width Settings entry + tracks & formats summary
         .child(
             div()
                 .pt(px(10.0))
@@ -600,8 +600,8 @@ pub fn render_sidebar(
         )
 }
 
-/// Barre basse mobile flottante en capsule + rond loupe séparé (« AppGlass » CamerInd / Apple Music) :
-/// détachée de 10 px des bords, 60 px de haut en capsule + rond de 52 px qui s'étire en recherche au clic.
+/// Floating mobile bottom bar: capsule + separate search button,
+/// 10 px from the edges, 60 px high; the 52 px button stretches into search on click.
 pub fn render_mobile_bottom_nav(
     app: &SonydyApp,
     palette: &ThemePalette,
@@ -683,7 +683,7 @@ pub fn render_mobile_bottom_nav(
         .flex()
         .items_center()
         .gap(px(8.0))
-        // Pilule flottante des 4 destinations musicales (60 px de haut, même teinte floutée que le lecteur)
+        // Floating pill with the 4 music destinations (60 px high, same blurred tint as the player)
         .child(
             glass_elevated(palette)
                 .relative()
@@ -742,7 +742,7 @@ pub fn render_mobile_bottom_nav(
                     cx,
                 )),
         )
-        // Rond de loupe séparé (52×52 px) centré sur la pilule — même teinte floutée que le lecteur
+        // Separate 52×52 px search button next to the pill, same blurred tint as the player
         .child(
             glass_elevated(palette)
                 .id("mob-search-orb")

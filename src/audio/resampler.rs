@@ -8,7 +8,7 @@ use rubato::{
 const CHUNK_FRAMES: usize = 512;
 const STEREO_CHANNELS: usize = 2;
 
-/// Rééchantillonneur stéréo temps réel (passthrough si src_rate == dst_rate).
+/// Real-time stereo resampler (passthrough when src_rate == dst_rate).
 pub struct StereoResampler {
     src_rate: u32,
     dst_rate: u32,
@@ -74,7 +74,7 @@ impl StereoResampler {
         }
     }
 
-    /// Pousse des échantillons stéréo entrelacés et ajoute les échantillons rééchantillonnés dans `out`.
+    /// Pushes interleaved stereo samples and appends the resampled output to `out`.
     pub fn process(&mut self, input_stereo: &[f32], out: &mut Vec<f32>) {
         let Some(resampler) = &mut self.resampler else {
             out.extend_from_slice(input_stereo);

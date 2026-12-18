@@ -12,7 +12,7 @@ use crate::ui::layout::LayoutMode;
 use gpui::{div, point, prelude::*, px, BoxShadow, Context, Div, IntoElement};
 use std::rc::Rc;
 
-/// Mosaïque 2×2 de la grille Playlists.
+/// 2×2 mosaic for the Playlists grid.
 fn playlist_mosaic(
     tracks: &[&Track],
     seed_name: &str,
@@ -311,8 +311,8 @@ pub fn render_playlists_view(
         })
 }
 
-/// Vue Détail Playlist alignée sur la Hero Card d'Album (mosaïque 2×2 + Lire + Aléatoire
-/// + boutons Modifier et Supprimer sécurisé par confirmation).
+/// Playlist detail view, matching the album hero card (2×2 mosaic + Play + Shuffle
+/// + Edit and a confirmed Delete).
 pub fn render_playlist_detail_view(
     app: &SonydyApp,
     playlist_id: i64,

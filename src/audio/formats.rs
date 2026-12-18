@@ -1,10 +1,10 @@
 use std::path::Path;
 
 pub const SUPPORTED_EXTENSIONS: &[&str] = &[
-    // Pur Rust natif via Symphonia + symphonia-opus
+    // Pure Rust through Symphonia + symphonia-opus
     "flac", "mp3", "mp2", "mp1", "wav", "wave", "aiff", "aif", "aifc", "ogg", "oga", "opus",
     "m4a", "m4b", "mp4", "aac", "alac", "caf", "mkv", "mka", "webm",
-    // Formats étendus pris en charge automatiquement via fallback FFmpeg
+    // Extra formats handled through the FFmpeg fallback
     "wma", "ape", "wv", "mpc", "dsf", "dff", "ac3", "amr", "spx", "au", "snd",
 ];
 

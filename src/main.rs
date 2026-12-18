@@ -21,7 +21,7 @@ use gpui::{
 };
 
 fn main() {
-    // Optimisation allocateur glibc + sélection iGPU légère AVANT tout thread / init Vulkan
+    // glibc allocator tuning + light iGPU selection BEFORE any thread or Vulkan init
     perf::configure_process_before_threads();
 
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("sonydy=info"))
@@ -39,12 +39,12 @@ fn main() {
             None => None,
         };
 
-    // Si Sonydy tourne déjà (en arrière-plan ou au premier plan), réveille sa fenêtre et quitte
+    // If Sonydy already runs (hidden or not), raise its window and exit
     if try_activate_existing_instance() {
         return;
     }
 
-    // Installe/met à jour le logo officiel et l'entrée .desktop (icône du processus Wayland/GNOME)
+    // Install or update the logo and .desktop entry (Wayland/GNOME process icon)
     desktop::install_desktop_integration();
 
     let session = SonydySession::boot(
@@ -57,7 +57,7 @@ fn main() {
     });
 }
 
-// Une seule boucle GPUI pour toute la durée de vie du lecteur.
+// One GPUI loop for the whole lifetime of the player.
 fn play_in_background(mut session: SonydySession, cx: &mut App) {
     cx.spawn(async move |cx| {
         session.enter_background();
@@ -94,8 +94,8 @@ fn show_window(session: SonydySession, cx: &mut App) {
             appears_transparent: true,
             ..Default::default()
         }),
-        // Transparent uniquement pour la marge d'ombre externe des coins arrondis CSD ;
-        // le cadre interne de l'application est 100% opaque avec fond flouté.
+        // Transparent only for the CSD rounded-corner shadow margin;
+        // the app frame itself is fully opaque with a blurred background.
         window_background: WindowBackgroundAppearance::Transparent,
         window_decorations: Some(WindowDecorations::Client),
         app_id: Some(desktop::APP_ID.to_string()),

@@ -14,8 +14,8 @@ use gpui::{
 use std::rc::Rc;
 use std::time::Duration;
 
-/// Grille d'albums virtualisée (`uniform_list` par rangée de cartes) avec tri A–Z / Artiste / Année :
-/// même avec 500+ albums, seules les ~4 rangées visibles sont rendues en mémoire.
+/// Virtualized album grid (`uniform_list` per row) sorted A–Z / artist / year:
+/// even with 500+ albums, only the ~4 visible rows are rendered.
 pub fn render_albums_view(
     app: &SonydyApp,
     layout: LayoutMode,

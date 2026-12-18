@@ -12,7 +12,7 @@ pub fn icon_svg(path: &'static str, size_px: f32, color: Hsla) -> Svg {
         .flex_shrink_0()
 }
 
-/// Badge vectoriel officiel Sonydy (cohérent avec `assets/sonydy.svg`), net à toutes les tailles.
+/// Official Sonydy vector badge (matches `assets/sonydy.svg`), crisp at any size.
 pub fn sonydy_brand_mark(size_px: f32, palette: &ThemePalette) -> Div {
     let radius = (size_px * 0.26).clamp(5.0, 18.0);
     div()
@@ -36,7 +36,7 @@ pub fn sonydy_brand_mark(size_px: f32, palette: &ThemePalette) -> Div {
         ))
 }
 
-/// Action principale unique par surface (aplat plein `accent`, règle CamerInd).
+/// The single primary action of a surface (solid `accent` fill).
 pub fn primary_button(
     id: impl Into<ElementId>,
     icon: Option<&'static str>,
@@ -66,7 +66,7 @@ pub fn primary_button(
     btn.child(label.into())
 }
 
-/// Action secondaire teintée (`ActionChoiceButton` CamerInd : fond accent 8–12 %, contour 38 %).
+/// Tinted secondary action (accent fill 8–12 %, border 38 %).
 pub fn tinted_button(
     id: impl Into<ElementId>,
     icon: Option<&'static str>,
@@ -100,7 +100,7 @@ pub fn tinted_button(
     btn.child(label.into())
 }
 
-/// Bouton neutre discret (retour, action tertiaire).
+/// Subtle neutral button (back, tertiary action).
 pub fn glass_button(
     id: impl Into<ElementId>,
     icon: Option<&'static str>,
@@ -135,7 +135,7 @@ pub fn glass_button(
     btn.child(label.into())
 }
 
-/// Bouton destructif discret (Supprimer playlist — évite le style neutre dangereux).
+/// Subtle destructive button (e.g. delete playlist).
 pub fn danger_ghost_button(
     id: impl Into<ElementId>,
     icon: Option<&'static str>,
@@ -177,7 +177,7 @@ pub fn danger_ghost_button(
     btn.child(label.into())
 }
 
-/// Bouton destructif plein (confirmation de suppression dans modale).
+/// Solid destructive button (delete confirmation in dialogs).
 pub fn danger_primary_button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -222,7 +222,7 @@ fn equalizer_keeps_original_period_and_amplitudes() {
     }
 }
 
-/// Les quatre barres gardent la même emprise. Seule leur hauteur peinte varie en lecture.
+/// The four bars keep the same footprint; only their painted height moves while playing.
 pub fn eq_bars(id: impl Into<ElementId>, is_playing: bool, color: Hsla) -> AnyElement {
     div()
         .id(id)
@@ -250,7 +250,7 @@ pub fn eq_bars(id: impl Into<ElementId>, is_playing: bool, color: Hsla) -> AnyEl
         .into_any_element()
 }
 
-/// Bouton texte léger (Annuler dans les modales — charte `AppDialogActions` CamerInd).
+/// Light text button (Cancel in dialogs).
 pub fn text_button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,

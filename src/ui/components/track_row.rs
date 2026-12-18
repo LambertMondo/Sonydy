@@ -121,8 +121,8 @@ fn title_has_priority_on_narrow_screens() {
     assert!(Columns::for_width(680., false, true).counts);
 }
 
-/// Géométrie partagée des colonnes du tableau (`[# | Miniature+Nom | Artiste | Lecture | Durée]`)
-/// afin d'assurer un alignement vertical exact au pixel entre l'en-tête et chaque ligne.
+/// Shared column geometry (`[# | Thumbnail+Name | Artist | Plays | Duration]`)
+/// so the header and every row align to the pixel.
 fn table_col_widths(layout: LayoutMode) -> (f32, f32, f32, f32, f32, f32) {
     // (row_px, col_gap, num_w, artist_w, plays_w, dur_w)
     match layout {
@@ -133,8 +133,8 @@ fn table_col_widths(layout: LayoutMode) -> (f32, f32, f32, f32, f32, f32) {
     }
 }
 
-/// En-tête de tableau des morceaux :
-/// `[ # | Nom (triable) | Artiste | Lecture (triable) | Durée (triable) ]`.
+/// Track table header:
+/// `[ # | Name (sortable) | Artist | Plays (sortable) | Duration (sortable) ]`.
 pub fn render_track_table_header(
     app: &SonydyApp,
     sortable: bool,
@@ -187,7 +187,7 @@ pub fn render_track_table_header(
         .flex()
         .items_center()
         .gap(px(col_gap))
-        // Col 1 : #
+        // Col 1: #
         .child(
             div()
                 .w(px(num_w))
@@ -199,7 +199,7 @@ pub fn render_track_table_header(
                 .text_color(palette.text_muted)
                 .child("#"),
         )
-        // Col 2 : Nom (triable asc / desc)
+        // Col 2: name (sortable asc / desc)
         .child(
             div()
                 .id("tbl-col-name")
@@ -228,7 +228,7 @@ pub fn render_track_table_header(
                 })
                 .child(name_label),
         )
-        // Col 3 : Artiste (Desktop / Tablette)
+        // Col 3: artist (desktop / tablet)
         .when(!stacked, |d| {
             d.child(
                 div()
@@ -240,7 +240,7 @@ pub fn render_track_table_header(
                     .child(crate::i18n::tr("Artiste", "Artist")),
             )
         })
-        // Col 4 : Lecture (écoutes + ♥ + +, triable asc / desc)
+        // Col 4: plays (count + ♥ + +, sortable asc / desc)
         .when(show_counts, |d| {
             d.child(
                 div()
@@ -272,13 +272,13 @@ pub fn render_track_table_header(
                     .child(plays_label),
             )
         })
-        // Espace des actions aligné avec les lignes.
+        // Action space aligned with the rows.
         .child(
             div()
                 .w(px(if is_mobile { 54.0 } else { 60.0 }))
                 .flex_shrink_0(),
         )
-        // Col 6 : Durée (triable asc / desc)
+        // Col 6: duration (sortable asc / desc)
         .child(
             div()
                 .id("tbl-col-dur")
@@ -310,7 +310,7 @@ pub fn render_track_table_header(
         )
 }
 
-/// Rend une ligne unique du tableau `[ # | Miniature+Nom | Artiste | Lecture (écoutes + ♥ + +) | Durée ]`.
+/// Renders one table row `[ # | Thumbnail+Name | Artist | Plays (count + ♥ + +) | Duration ]`.
 pub fn render_single_track_row(
     app: &SonydyApp,
     track: &Track,
@@ -355,7 +355,7 @@ pub fn render_single_track_row(
         palette.surface_hover
     };
 
-    // Colonne # : au repos égaliseur animé (si actif) ou numéro ; au survol de la ligne -> ▶ / ⏸
+    // # column: animated equalizer (if active) or number at rest; ▶ / ⏸ on row hover
     let idle_rank = if is_current {
         eq_bars(
             ("trk-eq", track_id as usize),
@@ -549,7 +549,7 @@ pub fn render_single_track_row(
         .gap(px(col_gap))
         .when(is_current, |d| d.bg(palette.accent_soft))
         .hover(move |s| s.bg(hover_bg))
-        // Colonnes cliquables de lecture (# + Miniature + Nom + Artiste)
+        // Clickable play columns (# + thumbnail + name + artist)
         .child(
             div()
                 .id(("track-play", track_id as usize + idx * 100_007))
@@ -570,9 +570,9 @@ pub fn render_single_track_row(
                     }
                     cx.notify();
                 }))
-                // Col 1 : Numéro / Égaliseur actif / Play au survol
+                // Col 1: number / active equalizer / Play on hover
                 .child(rank_el)
-                // Col 2 : Miniature + Nom (+ Artiste empilé sur Mobile uniquement)
+                // Col 2: thumbnail + name (+ stacked artist on mobile only)
                 .child(
                     div()
                         .flex_1()
@@ -668,7 +668,7 @@ pub fn render_single_track_row(
                                 }),
                         ),
                 )
-                // Col 3 : Artiste dédiée (Desktop / Tablette)
+                // Col 3: artist column (desktop / tablet)
                 .when(!stacked, |d| {
                     d.child(
                         div()
@@ -690,7 +690,7 @@ pub fn render_single_track_row(
         )
         .when(show_counts, |d| d.child(plays_cell))
         .child(actions)
-        // Durée
+        // Duration
         .child(
             div()
                 .w(px(dur_w))
@@ -703,8 +703,8 @@ pub fn render_single_track_row(
         )
 }
 
-/// Tableau court de pistes (Favoris, détail d'album ou playlist, recherche courte)
-/// avec en-tête de colonnes aligné et séparateur fin 1 px entre chaque morceau.
+/// Short track table (favorites, album or playlist details, short search)
+/// with an aligned header and a 1 px divider between tracks.
 pub fn render_track_list(
     app: &SonydyApp,
     tracks: &[&Track],
@@ -751,7 +751,7 @@ pub fn render_track_list(
     list.into_any_element()
 }
 
-/// Tableau virtualisé (`uniform_list`) avec en-tête de colonnes fixe en haut de carte.
+/// Virtualized table (`uniform_list`) with a fixed column header at the top of the card.
 pub fn render_virtualized_track_list(
     app: &SonydyApp,
     id: impl Into<ElementId>,
@@ -832,7 +832,7 @@ pub fn render_virtualized_track_list(
                                         &palette_copy,
                                         cx,
                                     ))
-                                    // Séparateur uniforme 1 px entre chaque piste
+                                    // Uniform 1 px divider between tracks
                                     .child(
                                         div().w_full().px(px(10.0)).py(px(1.0)).child(
                                             div()

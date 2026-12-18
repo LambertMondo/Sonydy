@@ -63,21 +63,21 @@ fn test_sqlite_tracks_favorites_play_counts_and_playlists() {
     let id_a = db.upsert_track(&track_a).expect("insert track A");
     let id_b = db.upsert_track(&track_b).expect("insert track B");
 
-    // Incrément d'écoutes + favoris
+    // Play counts + favorites
     assert_eq!(db.increment_play_count(id_b).unwrap().0, 1);
     assert_eq!(db.increment_play_count(id_b).unwrap().0, 2);
     let (count, played_at) = db.increment_play_count(id_a).unwrap();
     assert_eq!(count, 1);
     db.set_favorite(id_a, true).unwrap();
 
-    // Re-upsert (rescan) doit préserver play_count et is_favorite !
+    // Re-upsert (rescan) must keep play_count and is_favorite
     let mut updated_a = track_a.clone();
     updated_a.file_mtime = 200;
     db.upsert_track(&updated_a).unwrap();
 
     let all = db.list_all_tracks().unwrap();
     assert_eq!(all.len(), 2);
-    // Tri par play_count DESC : track_b (2) avant track_a (1)
+    // Sorted by play_count DESC: track_b (2) before track_a (1)
     assert_eq!(all[0].id, id_b);
     assert_eq!(all[0].play_count, 2);
     assert_eq!(all[1].id, id_a);
@@ -85,7 +85,7 @@ fn test_sqlite_tracks_favorites_play_counts_and_playlists() {
     assert_eq!(all[1].last_played_at, Some(played_at));
     assert!(all[1].is_favorite);
 
-    // Agrégation d'album
+    // Album aggregation
     let albums = Album::build_from_tracks(&all);
     assert_eq!(albums.len(), 1);
     assert_eq!(albums[0].track_count, 2);
@@ -94,7 +94,7 @@ fn test_sqlite_tracks_favorites_play_counts_and_playlists() {
     // Playlists CRUD
     let pl = db.create_playlist("Nuit Calme", "Piano doux").unwrap();
     assert!(db.add_track_to_playlist(pl.id, id_a).unwrap());
-    assert!(!db.add_track_to_playlist(pl.id, id_a).unwrap()); // pas de doublon
+    assert!(!db.add_track_to_playlist(pl.id, id_a).unwrap()); // no duplicate
     assert!(db.add_track_to_playlist(pl.id, id_b).unwrap());
 
     let pls = db.list_playlists().unwrap();
@@ -196,7 +196,7 @@ fn test_all_themes_and_accents() {
 
 #[test]
 fn test_universal_audio_decoding_and_metadata_scanning() {
-    // Vérifie si ffmpeg est présent pour générer des fichiers de test multi-formats
+    // Check for ffmpeg to generate multi-format fixtures
     if Command::new("ffmpeg").arg("-version").output().is_err() {
         eprintln!("ffmpeg absent : test multi-formats ignoré");
         return;
@@ -209,7 +209,7 @@ fn test_universal_audio_decoding_and_metadata_scanning() {
     });
     img.save(&cover_png).expect("write test cover png");
 
-    // Génère des échantillons réels dans tous les formats majeurs + un format exotique (WMA)
+    // Generate real samples in every major format + one exotic format (WMA)
     let cases: &[(&str, &[&str])] = &[
         ("sample.wav", &["-c:a", "pcm_s16le"]),
         ("sample.flac", &["-c:a", "flac"]),
@@ -251,7 +251,7 @@ fn test_universal_audio_decoding_and_metadata_scanning() {
             "ffmpeg a échoué pour le format {filename}"
         );
 
-        // 1. Test décodage universel (Symphonia + Opus + fallback FFmpeg)
+        // 1. Universal decoding (Symphonia + Opus + FFmpeg fallback)
         let mut src = DecodedSource::open(&out_path, 48_000)
             .unwrap_or_else(|e| panic!("Échec ouverture {filename} : {e}"));
         let mut buf = Vec::new();
@@ -271,14 +271,14 @@ fn test_universal_audio_decoding_and_metadata_scanning() {
             "Aucun échantillon audio décodé pour {filename}"
         );
 
-        // 2. Test seek
+        // 2. Seek
         let _ = src.seek(0.4);
         let got_after_seek = src
             .next_stereo_samples(&mut buf)
             .unwrap_or_else(|e| panic!("Échec décodage après seek pour {filename} : {e}"));
         assert!(got_after_seek, "Aucune donnée après seek pour {filename}");
 
-        // 3. Test scan métadonnées + détection pochette locale + extraction couleur ambiante
+        // 3. Metadata scan + local cover detection + ambient color extraction
         let scanned = scan_track_file(&out_path).unwrap();
         let art = scanned
             .artwork_path
@@ -326,7 +326,7 @@ fn test_desktop_entry_and_responsive_window_geometry() {
 
 #[test]
 fn test_square_cropped_artwork_and_lightweight_thumbnails() {
-    // Crée une image rectangulaire 16:9 (320×180) et vérifie le recadrage 1:1 strict
+    // 16:9 image (320×180): check the strict 1:1 crop
     let rect_img = image::RgbImage::from_fn(320, 180, |x, y| {
         image::Rgb([(x % 255) as u8, (y % 255) as u8, 128])
     });
@@ -357,7 +357,7 @@ fn test_memory_reclaim_and_sqlite_shrink() {
     let db = Database::open_in_memory().expect("open memory db");
     db.shrink_memory();
     crate::perf::reclaim_unused_heap();
-    // Si une ICD Wayland est résolue, elle doit pointer sur un fichier JSON existant
+    // A resolved Wayland ICD must point to an existing JSON file
     if let Some(icd) = crate::perf::select_lightweight_wayland_vulkan_icd() {
         assert!(
             std::path::Path::new(&icd).is_file(),
@@ -387,7 +387,7 @@ fn test_theme_wcag_contrast_charter() {
                 };
                 let p = ThemePalette::resolve(&settings, Some((cover, cover)));
 
-                // Invariant Noir OLED pur (CamerInd)
+                // Pure OLED black invariant
                 if theme == ThemeId::DeepBlack {
                     assert_eq!(p.window_bg_rgb, [0, 0, 0], "DeepBlack doit être #000000 OLED");
                     assert!(p.no_shadows, "DeepBlack doit être sans ombres portées");
@@ -401,7 +401,7 @@ fn test_theme_wcag_contrast_charter() {
                     );
                 }
 
-                // Contraste WCAG AA (>= 4.5:1) garanti sur window_bg et surface
+                // WCAG AA contrast (>= 4.5:1) on window_bg and surface
                 for (bg_name, bg) in [("window_bg", p.window_bg_rgb), ("surface", p.surface_rgb)] {
                     let c_prim = contrast_ratio_rgb(p.text_primary_rgb, bg);
                     let c_sec = contrast_ratio_rgb(p.text_secondary_rgb, bg);
@@ -429,7 +429,7 @@ fn test_theme_wcag_contrast_charter() {
         }
     }
 
-    // Test direct de paper_tint_for avec couleur très sombre
+    // paper_tint_for with a very dark color
     let tinted = paper_tint_for([253, 251, 247], [15, 30, 80], [108, 101, 94], [164, 88, 49], 4.5);
     assert!(contrast_ratio_rgb([108, 101, 94], tinted) >= 4.5);
     assert!(contrast_ratio_rgb([164, 88, 49], tinted) >= 4.5);
@@ -447,7 +447,7 @@ fn test_shuffle_queue_reversible_back_and_next() {
     sorted.sort_unstable();
     assert_eq!(sorted, base, "La file mélangée doit être une permutation exacte");
 
-    // Navigation avant puis retour arrière déterministe sur la liste mélangée
+    // Forward then backward navigation on the shuffled list is deterministic
     let mut idx = 0usize;
     let first = shuffled[idx];
     idx = (idx + 1) % shuffled.len();
@@ -455,12 +455,12 @@ fn test_shuffle_queue_reversible_back_and_next() {
     idx = (idx + 1) % shuffled.len();
     let third = shuffled[idx];
 
-    // Retour arrière exact : third -> second -> first
+    // Exact backward path: third -> second -> first
     idx = (idx + shuffled.len() - 1) % shuffled.len();
     assert_eq!(shuffled[idx], second);
     idx = (idx + shuffled.len() - 1) % shuffled.len();
     assert_eq!(shuffled[idx], first);
-    // Retour avant exact : first -> second -> third
+    // Exact forward path: first -> second -> third
     idx = (idx + 1) % shuffled.len();
     assert_eq!(shuffled[idx], second);
     idx = (idx + 1) % shuffled.len();
@@ -540,13 +540,13 @@ fn test_close_behavior_and_tray_icon_pixmap() {
         assert_eq!(parsed, behavior);
     }
 
-    // L'icône ARGB32 générée pour la barre système doit être non vide et de taille exacte 32×32×4
+    // The ARGB32 tray icon must be non-empty and exactly 32×32×4
     let pix = render_tray_icon_argb32(32);
     assert_eq!(pix.len(), 32 * 32 * 4);
     let opaque_pixels = pix.chunks_exact(4).filter(|px| px[0] > 200).count();
     assert!(opaque_pixels > 400, "L'icône tray doit contenir le disque visible");
 
-    // Les icônes PNG personnalisées du menu barre système doivent être des PNG valides
+    // Custom tray menu icons must be valid PNGs
     for kind in ["sonydy", "heart-filled", "heart", "play", "pause", "next", "prev", "hide", "quit"] {
         let png = crate::integrations::tray::render_menu_icon_png(kind);
         assert!(
@@ -578,9 +578,9 @@ fn test_sub_bass_detector_selectivity_and_vocal_rejection() {
         last_env
     };
 
-    // Un kick/sous-basse à 75 Hz doit provoquer un rebond net
+    // A 75 Hz kick / sub-bass must bounce clearly
     let kick_env = measure(75.0);
-    // Une voix/mélodie aiguë à 1500 Hz doit être quasi totalement ignorée (0 rebond)
+    // A 1500 Hz voice/melody must be almost fully ignored
     let vocal_env = measure(1_500.0);
 
     assert!(
@@ -598,7 +598,7 @@ fn test_track_table_sort_cycling_and_most_played_family() {
     use crate::models::AllTracksSort;
     use crate::theme::PageFamily;
 
-    // Clics sur les en-têtes de colonnes : Nom, Lecture, Durée (asc / desc réversible)
+    // Column header clicks: name, plays, duration (asc / desc)
     assert_eq!(AllTracksSort::AlphaAsc.next_alpha(), AllTracksSort::AlphaDesc);
     assert_eq!(AllTracksSort::AlphaDesc.next_alpha(), AllTracksSort::AlphaAsc);
     assert_eq!(AllTracksSort::PlaysDesc.next_alpha(), AllTracksSort::AlphaAsc);
@@ -611,7 +611,7 @@ fn test_track_table_sort_cycling_and_most_played_family() {
     assert_eq!(AllTracksSort::DurationDesc.next_duration(), AllTracksSort::DurationAsc);
     assert_eq!(AllTracksSort::DurationAsc.next_duration(), AllTracksSort::DurationDesc);
 
-    // Vérifie que la famille chromatique `MostPlayed` existe sur tous les thèmes
+    // The `MostPlayed` color family exists in every theme
     for theme in ThemeId::ALL {
         let p = ThemePalette::resolve(&AppSettings { theme, ..Default::default() }, None);
         let (fg, bg) = p.family_colors(PageFamily::MostPlayed);
@@ -647,13 +647,13 @@ fn test_playlist_edit_and_ux_defaults() {
     assert_eq!(all[0].name, "Matins Calmes");
     assert_eq!(all[0].description, "Piano & café");
 
-    // Paramètres : 4 onglets sans filtre « Tout », démarrage direct sur Apparence
+    // Settings: 4 tabs, no `All` filter, opens on Appearance
     assert_eq!(SettingsTab::ALL.len(), 4);
     assert_eq!(SettingsTab::ALL[0], SettingsTab::Appearance);
     assert_eq!(AlbumSort::ALL.len(), 3);
     assert_eq!(SearchFilter::Tracks, SearchFilter::Tracks);
 
-    // Compartiments alphabétiques # A–Z (accents français et symboles)
+    // Alphabet buckets # A–Z (French accents and symbols)
     use crate::app::alpha_bucket;
     assert_eq!(alpha_bucket("Étoile de Verre"), 'E');
     assert_eq!(alpha_bucket("à la lune"), 'A');

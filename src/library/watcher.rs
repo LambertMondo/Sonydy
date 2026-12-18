@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-// Lire un titre (décodage, analyse de forme d’onde) ne modifie pas la bibliothèque.
+// Playing a track (decoding, waveform analysis) does not change the library.
 fn affects_library(event: &Event) -> bool {
     let changed = match event.kind {
         EventKind::Access(access) => access == AccessKind::Close(AccessMode::Write),
@@ -37,7 +37,7 @@ impl LibraryWatcher {
     }
 
     pub fn update_folders(&mut self, folders: &[PathBuf], enabled: bool) {
-        // Recrée proprement le watcher pour repartir des dossiers exacts
+        // Recreate the watcher from the exact folder list
         *self = Self::new();
         if !enabled {
             return;
