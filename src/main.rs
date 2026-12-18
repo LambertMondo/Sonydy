@@ -20,41 +20,65 @@ use gpui::{
     WindowBounds, WindowDecorations, WindowOptions, px, size,
 };
 
-fn main() {
+fn main() -> anyhow::Result<()> {
     // glibc allocator tuning + light iGPU selection BEFORE any thread or Vulkan init
     perf::configure_process_before_threads();
 
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("sonydy=info"))
         .init();
 
+    let mut args = std::env::args_os().skip(1).peekable();
+    if args.len() == 1
+        && let Some(flag) = args.peek()
+        && (flag == "--install-desktop" || flag == "--default-audio")
+    {
+        desktop::install_desktop_integration(&std::env::current_exe()?)?;
+        if flag == "--default-audio" {
+            desktop::set_default_audio()?;
+        }
+        return Ok(());
+    }
+    if args.peek().is_some_and(|arg| arg == "--") {
+        args.next();
+    }
+    // Resolve relative paths in the caller's directory before forwarding them.
+    let files = args.map(|arg| {
+        if let Some(uri) = arg.to_str().filter(|s| s.starts_with("file:")) {
+            desktop::local_uri(uri).ok_or_else(|| anyhow::anyhow!("Invalid local URI: {uri}"))
+        } else {
+            Ok(std::path::absolute(arg)?)
+        }
+    }).collect::<anyhow::Result<Vec<_>>>()?;
+
     #[cfg(target_os = "linux")]
     let activation =
-        match dirs::runtime_dir().map(|dir| integrations::activation::Activation::bind(&dir)) {
-            Some(Ok(None)) => return,
+        match dirs::runtime_dir().map(|dir| integrations::activation::Activation::bind(&dir, &files)) {
+            Some(Ok(None)) => return Ok(()),
             Some(Ok(owner)) => owner,
             Some(Err(err)) => {
-                log::warn!("Activation locale indisponible : {err}");
+                log::warn!("Local activation unavailable: {err}");
                 None
             }
             None => None,
         };
 
-    // If Sonydy already runs (hidden or not), raise its window and exit
-    if try_activate_existing_instance() {
-        return;
+    if try_activate_existing_instance(&files) {
+        return Ok(());
+    }
+    if let Err(err) = desktop::install_desktop_integration(&desktop::resolve_preferred_exe()) {
+        log::warn!("Desktop integration unavailable: {err}");
     }
 
-    // Install or update the logo and .desktop entry (Wayland/GNOME process icon)
-    desktop::install_desktop_integration();
-
-    let session = SonydySession::boot(
+    let mut session = SonydySession::boot(
         #[cfg(target_os = "linux")]
         activation,
     );
+    session.open_files(files);
     Application::new().with_assets(SonydyAssets).run(move |cx| {
         SonydyAssets::register_fonts(cx);
         show_window(session, cx);
     });
+    Ok(())
 }
 
 // One GPUI loop for the whole lifetime of the player.

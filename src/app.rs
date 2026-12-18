@@ -1,3 +1,4 @@
+mod open_files;
 use crate::audio::{list_output_devices, AudioCommand, AudioEngine, PlaybackSnapshot};
 use crate::integrations::mpris::TrackMetadata;
 use crate::integrations::{
@@ -242,6 +243,7 @@ pub enum ModalState {
 pub struct SonydySession {
     #[cfg(target_os = "linux")]
     activation: Option<crate::integrations::activation::Activation>,
+    files: open_files::OpenFiles,
     pub db: Database,
     pub audio: AudioEngine,
     pub mpris: MprisBridge,
@@ -315,6 +317,7 @@ impl SonydySession {
         let mut session = Self {
             #[cfg(target_os = "linux")]
             activation,
+            files: Default::default(),
             db,
             audio,
             mpris,
@@ -476,6 +479,7 @@ impl SonydySession {
         self.track_index
             .get(&id)
             .and_then(|&idx| self.tracks.get(idx))
+            .or_else(|| self.files.temporary.get(&id))
     }
 
     pub fn favorite_track_ids(&self) -> Vec<i64> {
@@ -591,7 +595,8 @@ impl SonydySession {
         let mut changed = false;
         let mut win_signal = CoreWindowSignal::None;
         #[cfg(target_os = "linux")]
-        if self.activation.as_ref().is_some_and(|a| a.requested()) {
+        if let Some(files) = self.activation.as_mut().and_then(|a| a.receive()) {
+            self.open_files(files);
             win_signal = CoreWindowSignal::ShowWindow;
         }
 
@@ -611,6 +616,7 @@ impl SonydySession {
         }
 
         if let Some(track_id) = counted_id
+            && track_id > 0
             && let Ok((new_count, played_at)) = self.db.increment_play_count(track_id)
         {
             if let Some(&idx) = self.track_index.get(&track_id)
@@ -623,13 +629,17 @@ impl SonydySession {
             changed = true;
         }
 
-        if let Some(done_id) = finished_id {
+        if let Some(done_id) = finished_id && self.current_track_id == Some(done_id) {
             self.handle_track_finished(done_id);
             changed = true;
         }
 
         for cmd in self.mpris.drain_commands() {
             match cmd {
+                MprisCommand::OpenFile(file) => {
+                    self.open_files(vec![file]);
+                    win_signal = CoreWindowSignal::ShowWindow;
+                }
                 MprisCommand::Raise => win_signal = CoreWindowSignal::ShowWindow,
                 MprisCommand::Play => self.play_or_resume(),
                 MprisCommand::Pause => self.audio.send(AudioCommand::Pause),
@@ -648,6 +658,10 @@ impl SonydySession {
 
         for cmd in self.tray.drain_commands() {
             match cmd {
+                TrayCommand::OpenFiles(files) => {
+                    self.open_files(files);
+                    win_signal = CoreWindowSignal::ShowWindow;
+                }
                 TrayCommand::ShowWindow => {
                     win_signal = CoreWindowSignal::ShowWindow;
                 }
@@ -750,6 +764,9 @@ impl SonydySession {
             };
         }
 
+        if !self.files.temporary.is_empty() && !self.queue.iter().any(|&id| id < 0) {
+            self.files.temporary.clear();
+        }
         self.current_track_id = Some(track.id);
         self.playback.track_id = Some(track.id);
         self.playback.duration_secs = track.duration_secs;
@@ -1775,6 +1792,8 @@ impl SonydyApp {
             CoreWindowSignal::None => {}
         }
 
+        needs_redraw |= self.poll_open_files(window, cx);
+
         while let Ok(report) = self.scan_rx.try_recv() {
             self.is_scanning = false;
             self.reload_library_from_db();
@@ -1961,6 +1980,7 @@ impl SonydyApp {
     }
 
     pub fn open_add_to_playlist_modal(&mut self, track_id: i64) {
+        if !self.require_library_track(track_id) { return; }
         self.modal = ModalState::AddToPlaylist { track_id };
         self.active_input = ActiveInput::None;
         self.modal_anim_epoch = self.modal_anim_epoch.wrapping_add(1);
@@ -2286,7 +2306,7 @@ impl SonydyApp {
     ) {
         let key = event.keystroke.key.as_str();
         let mods = event.keystroke.modifiers;
-        if !self.settings.onboarding_complete { return; }
+        if !self.settings.onboarding_complete && !self.now_playing_open { return; }
 
         if matches!(self.modal, ModalState::Metadata { saving: true, .. }) {
             return;
@@ -2549,9 +2569,9 @@ impl Render for SonydyApp {
         self.player_visible = self.now_playing_open
             || (wide
                 && (self.active_view != ActiveView::Settings || !self.search_query.is_empty()));
-        let show_wave = self.player_visible && self.settings.onboarding_complete;
+        let show_wave = self.player_visible && (self.settings.onboarding_complete || self.now_playing_open);
         self.player_visible |= self.active_view != ActiveView::Settings && !self.mobile_search_open;
-        self.player_visible &= self.settings.onboarding_complete;
+        self.player_visible &= self.settings.onboarding_complete || self.now_playing_open;
         if show_wave
             || (self.player_visible && self.settings.beat_pulse && self.settings.ambient_glow)
         {

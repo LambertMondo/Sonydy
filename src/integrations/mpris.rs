@@ -3,6 +3,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 
 #[derive(Debug, Clone)]
 pub enum MprisCommand {
+    OpenFile(PathBuf),
     Raise,
     Play,
     Pause,
@@ -91,6 +92,8 @@ async fn run_mpris_loop(cmd_tx: Sender<MprisCommand>, update_rx: Receiver<MprisS
     let player = match Player::builder("sonydy")
         .identity("Sonydy")
         .desktop_entry(super::desktop::APP_ID)
+        .supported_uri_schemes(["file"])
+        .supported_mime_types(super::desktop::AUDIO_MIME_TYPES.iter().copied())
         .can_raise(true)
         .can_play(true)
         .can_pause(true)
@@ -107,6 +110,14 @@ async fn run_mpris_loop(cmd_tx: Sender<MprisCommand>, update_rx: Receiver<MprisS
         }
     };
 
+    {
+        let tx = cmd_tx.clone();
+        player.connect_open_uri(move |_, uri| {
+            if let Some(path) = super::desktop::local_uri(uri) {
+                let _ = tx.send(MprisCommand::OpenFile(path));
+            }
+        });
+    }
     {
         let tx = cmd_tx.clone();
         player.connect_raise(move |_| {

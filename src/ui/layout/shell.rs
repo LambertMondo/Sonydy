@@ -48,7 +48,7 @@ pub fn render_shell(
 
     let is_mobile = layout == LayoutMode::Mobile;
 
-    let content_body = if !app.settings.onboarding_complete {
+    let content_body = if !app.settings.onboarding_complete && !app.now_playing_open {
         views::onboarding::view(app, &palette, window, cx).into_any_element()
     } else if app.now_playing_open && is_mobile {
         // On mobile (< 600 px), no left rail: full-frame player under the top bar

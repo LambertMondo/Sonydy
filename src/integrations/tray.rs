@@ -8,6 +8,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrayCommand {
+    OpenFiles(Vec<std::path::PathBuf>),
     ShowWindow,
     HideWindow,
     ToggleWindow,
@@ -94,10 +95,10 @@ impl Drop for TrayBridge {
     }
 }
 
-/// If Sonydy already runs (hidden or not), asks it over D-Bus to show its window
+/// If Sonydy already runs (hidden or not), asks it over D-Bus to open files or show its window
 /// and returns `true`, so no second process starts.
 #[cfg(target_os = "linux")]
-pub fn try_activate_existing_instance() -> bool {
+pub fn try_activate_existing_instance(files: &[std::path::PathBuf]) -> bool {
     futures_lite::future::block_on(async {
         let Ok(conn) = zbus::Connection::session().await else {
             return false;
@@ -112,12 +113,18 @@ pub fn try_activate_existing_instance() -> bool {
         else {
             return false;
         };
-        proxy.call_method("Raise", &()).await.is_ok()
+        if files.is_empty() {
+            proxy.call_method("Raise", &()).await.is_ok()
+        } else {
+            use std::os::unix::ffi::OsStrExt;
+            let paths: Vec<_> = files.iter().map(|p| p.as_os_str().as_bytes()).collect();
+            proxy.call_method("OpenFiles", &(paths,)).await.is_ok()
+        }
     })
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn try_activate_existing_instance() -> bool {
+pub fn try_activate_existing_instance(_files: &[std::path::PathBuf]) -> bool {
     false
 }
 
@@ -821,6 +828,15 @@ mod linux_sni {
 
     #[interface(name = "io.github.LambertMondo.Sonydy")]
     impl SingleInstanceService {
+        fn open_files(&self, paths: Vec<Vec<u8>>) {
+            use std::os::unix::ffi::OsStringExt;
+            let files = paths.into_iter()
+                .map(|bytes| std::path::PathBuf::from(std::ffi::OsString::from_vec(bytes)))
+                .filter(|path| path.is_absolute())
+                .collect();
+            let _ = self.cmd_tx.send(TrayCommand::OpenFiles(files));
+        }
+
         fn raise(&self) {
             let _ = self.cmd_tx.send(TrayCommand::ShowWindow);
         }

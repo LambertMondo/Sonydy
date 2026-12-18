@@ -1084,7 +1084,7 @@ pub fn build_virtualized_queue(
                                     .flex_col()
                                     .child(
                                         div()
-                                            .id((id, tid as usize + idx * 1009))
+                                            .id((id, (tid as usize).wrapping_add(idx * 1009)))
                                             .group("queue-action")
                                             .w_full()
                                             .px(px(8.0))
