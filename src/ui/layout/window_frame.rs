@@ -275,39 +275,47 @@ pub fn render_titlebar(
                         .text_color(palette.text_primary)
                         .child("sonydy"),
                 )
-                .when(app.settings.onboarding_complete && !layout.is_wide() && layout != LayoutMode::Mobile, |d| {
-                    d.child(
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(palette.text_muted)
-                            .child(format!("·  {title_label}")),
-                    )
-                }),
+                // The open player keeps the same short header at every width.
+                .when(
+                    app.settings.onboarding_complete
+                        && layout != LayoutMode::Mobile
+                        && (!layout.is_wide() || app.now_playing_open),
+                    |d| {
+                        d.child(
+                            div()
+                                .text_size(px(if layout.is_wide() { 15. } else { 12. }))
+                                .text_color(palette.text_muted)
+                                .child(format!("·  {title_label}")),
+                        )
+                    },
+                ),
         )
-        .when(app.settings.onboarding_complete && layout.is_wide(), |d| {
-            d.child(osmose_navigation(app, available_width < 1190., palette, cx))
-        })
+        .when(
+            app.settings.onboarding_complete && layout.is_wide() && !app.now_playing_open,
+            |d| d.child(osmose_navigation(app, available_width < 1190., palette, cx)),
+        )
         // Free draggable center area
         .child(div().flex_1().h_full())
-        .when(app.settings.onboarding_complete && layout.is_wide(), |d| {
-            d.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .when(!app.now_playing_open, |d| {
-                        d.child(
+        .when(
+            app.settings.onboarding_complete && layout.is_wide() && !app.now_playing_open,
+            |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(
                             div()
                                 .w(px(if available_width < 1190. { 132. } else { 170. }))
                                 .child(super::sidebar::render_search_field(
                                     app, palette, false, cx,
                                 )),
                         )
-                    })
-                    .child(theme_switch(app, palette, cx)),
-            )
-        })
+                        .child(theme_switch(app, palette, cx)),
+                )
+            },
+        )
         // Right: Settings (mobile) + compact/desktop toggle + minimize / maximize / close
         .child(
             div()
