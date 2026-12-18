@@ -1,10 +1,10 @@
-# Adaptations de GPUI pour Sonydy
+# GPUI changes for Sonydy
 
-Sources de la crate gpui 0.2.2, sous licence Apache-2.0. Le manifeste local omet les exemples et les tests amont. Les modifications locales sont repérées par le commentaire « Sonydy » dans les six fichiers concernés.
+Source of the gpui 0.2.2 crate, licensed under Apache-2.0 (see `LICENSE-APACHE`). The local manifest leaves out the upstream examples and tests. Every local change is marked with a `Sonydy` comment in the six files involved.
 
-- Les clients Wayland et X11 gardent la boucle active sans fenêtre. Sonydy appelle explicitement `cx.quit()` quand la session se termine. Recréer `Application` après chaque masquage laissait les anciens threads et des ressources graphiques dans le processus.
-- Le dispatcher Linux démarre au plus quatre workers. Le moteur audio et le scan utilisent leurs propres threads.
-- L’atlas Blade commence avec des pages de 512 × 512 pixels. Une tuile plus grande demande une page adaptée, sans redimensionner son contenu.
-- Dans `scene.rs` et `window.rs`, les rectangles de l’égaliseur changent de hauteur au moment de présenter la scène. La mise en page, le masque et l’ordre des calques restent en cache.
+- The Wayland and X11 clients keep the event loop running without a window. Sonydy calls `cx.quit()` explicitly when the session ends. Recreating `Application` after each hide left old threads and graphics resources in the process.
+- The Linux dispatcher starts at most four workers. The audio engine and the library scan use their own threads.
+- The Blade atlas starts with 512 × 512 pages. A larger tile gets a page of its own size, without resizing its content.
+- In `scene.rs` and `window.rs`, the equalizer bars change height when the scene is presented. Layout, mask and layer order stay cached.
 
-Après une mise à jour de GPUI, compiler avec `cargo build --release` puis exécuter `python3 scripts/test-background.py` depuis la racine du dépôt dans une session graphique Linux avec sortie audio. Le test lance un lecteur isolé et lit un WAV silencieux.
+After a GPUI update, build with `cargo build --release`, then run `python3 scripts/test-background.py` from the repository root, in a Linux graphical session with an audio output. The test starts an isolated player and plays a silent WAV.

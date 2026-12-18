@@ -1,10 +1,10 @@
 #!/bin/sh
-# Installation rapide locale de Sonydy (binaire ~/.local/bin/sonydy + logo & entrée .desktop)
+# Local Sonydy install (binary in ~/.local/bin/sonydy + logo and .desktop entry)
 #
 # Usage :
-#   ./install.sh             # Compile en --release et installe `sonydy` dans ~/.local/bin
-#   ./install.sh --debug     # Installe rapidement le binaire debug déjà compilé
-#   ./install.sh --uninstall # Supprime le binaire et les entrées bureau (conserve la config/DB)
+#   ./install.sh             # Build with --release and install `sonydy` into ~/.local/bin
+#   ./install.sh --debug     # Build and install the debug binary
+#   ./install.sh --uninstall # Remove the binary and desktop entries (keeps settings and library)
 
 set -eu
 
@@ -24,7 +24,7 @@ say() {
 
 if [ "${1:-}" = "--uninstall" ]; then
     rm -f "$BIN_TARGET" "$ICON_TARGET" "$DESKTOP_TARGET"
-    say "Sonydy désinstallé de $INSTALL_DIR (vos réglages restent dans ~/.config/sonydy et ~/.local/share/sonydy)."
+    say "Sonydy removed from $INSTALL_DIR (settings stay in ~/.config/sonydy and ~/.local/share/sonydy)."
     exit 0
 fi
 
@@ -35,23 +35,23 @@ fi
 
 cd "$SCRIPT_DIR"
 if [ "$PROFILE" = "release" ]; then
-    say "Compilation de Sonydy en mode release..."
+    say "Building Sonydy (release)..."
     cargo build --release
     SRC_BIN="$SCRIPT_DIR/target/release/sonydy"
 else
-    say "Compilation de Sonydy en mode debug..."
+    say "Building Sonydy (debug)..."
     cargo build
     SRC_BIN="$SCRIPT_DIR/target/debug/sonydy"
 fi
 
 mkdir -p "$INSTALL_DIR" "$ICON_DIR" "$DESKTOP_DIR"
 
-# Remplacement atomique du binaire pour éviter toute corruption si Sonydy tourne déjà
+# Atomic replace, safe while Sonydy is running
 cp "$SRC_BIN" "$INSTALL_DIR/.sonydy.tmp.$$"
 chmod 755 "$INSTALL_DIR/.sonydy.tmp.$$"
 mv -f "$INSTALL_DIR/.sonydy.tmp.$$" "$BIN_TARGET"
 
-# Installation du logo officiel et du lanceur .desktop (pour l'icône de fenêtre Wayland/GNOME)
+# Logo and .desktop launcher (window icon on Wayland/GNOME)
 cp "$SCRIPT_DIR/assets/sonydy.svg" "$ICON_TARGET"
 
 cat > "$DESKTOP_TARGET" <<EOF
@@ -79,10 +79,10 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
     gtk-update-icon-cache -f -t "$DATA_HOME/icons/hicolor" >/dev/null 2>&1 || true
 fi
 
-say "Sonydy installé avec succès !"
-say "  Binaire : $BIN_TARGET"
-say "  Logo    : $ICON_TARGET"
-say "  Bureau  : $DESKTOP_TARGET"
+say "Sonydy installed."
+say "  Binary:  $BIN_TARGET"
+say "  Logo:    $ICON_TARGET"
+say "  Desktop: $DESKTOP_TARGET"
 say ""
-say "Vous pouvez maintenant lancer l'application depuis n'importe quel terminal en tapant :"
+say "Run it from any terminal with:"
 say "  sonydy"
