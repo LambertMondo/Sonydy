@@ -110,7 +110,7 @@ pub fn render_now_playing_view(
     } else {
         avail_h.min(avail_w).clamp(96.0, max_art).floor()
     };
-    let art_radius = if art_size < 160.0 { 16.0 } else { 22.0 };
+    let art_radius = if is_desktop { 14. } else { 20. };
     let art_use_large = art_size > 190.0;
     let beat = if app.settings.beat_pulse && app.playback.is_playing {
         app.visual_beat.clamp(0.0, 1.0)
@@ -259,6 +259,17 @@ pub fn render_now_playing_view(
                 .flex()
                 .flex_col()
                 .gap(px(if tight_v { 8.0 } else { 12.0 }))
+                .when(
+                    !is_mobile && !app.lyrics.open && app.halo.textures.is_some(),
+                    |d| {
+                        d.child(crate::ui::components::artwork::backdrop(
+                            app,
+                            palette,
+                            bottom_rounding,
+                            true,
+                        ))
+                    },
+                )
                 // Barre d'action haute : retour à la bibliothèque et accès à la file
                 .child(
                     div()

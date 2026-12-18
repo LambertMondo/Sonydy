@@ -94,39 +94,23 @@ pub fn artwork_box_pulsing(
         .border_color(palette.border);
 
     if let Some([ar, ag, ab]) = ambient_rgb {
-        // La pochette reste 100 % immobile et rigide ; seul son halo coloré ambiant
-        // pulse tout autour au rythme des sous-basses (35–135 Hz).
-        let glow_alpha = if palette.is_dark {
-            0.26 + p * 0.44
-        } else {
-            0.20 + p * 0.38
-        };
-        let glow_blur = 18.0 + p * 34.0;
-        let glow_spread = 1.0 + p * 11.0;
-        let mut shadows = vec![BoxShadow {
-            color: rgba_u8(ar, ag, ab, glow_alpha),
-            offset: point(px(0.0), px(4.0)),
-            blur_radius: px(glow_blur),
-            spread_radius: px(glow_spread),
-        }];
+        // Le mouvement est porté par le fond. L’ombre de la pochette reste discrète.
         if !palette.no_shadows {
-            shadows.push(BoxShadow {
-                color: rgba_u8(
-                    0,
-                    0,
-                    0,
-                    if palette.is_dark {
-                        0.30
-                    } else {
-                        0.14 + p * 0.06
-                    },
-                ),
-                offset: point(px(0.0), px(10.0)),
-                blur_radius: px(24.0 + p * 8.0),
-                spread_radius: px(0.0),
-            });
+            base = base.shadow(vec![
+                BoxShadow {
+                    color: rgba_u8(0, 0, 0, 0.24),
+                    offset: point(px(0.), px(10.)),
+                    blur_radius: px(25.),
+                    spread_radius: px(0.),
+                },
+                BoxShadow {
+                    color: rgba_u8(ar, ag, ab, 0.08 * p),
+                    offset: point(px(0.), px(0.)),
+                    blur_radius: px(18.),
+                    spread_radius: px(0.),
+                },
+            ]);
         }
-        base = base.shadow(shadows);
     } else if !palette.no_shadows {
         base = base.shadow(vec![BoxShadow {
             color: palette.shadow_color,
@@ -182,31 +166,31 @@ pub fn backdrop(
         .rounded_t(px(radius))
         .when(expanded, |d| d.rounded_b(px(radius)))
         .bg(bg)
-        .when(app.settings.ambient_glow, |d| {
-            d.when_some(app.blurred_backdrop.clone(), |d, path| {
-                // Fill garde le masque dans les limites du panneau, même en portrait.
-                d.child(
-                    img(path)
+        .when_some(app.halo.textures.as_ref(), |d, textures| {
+            let mut layer = d;
+            for (texture, opacity) in textures.panel(beat) {
+                layer = layer.child(
+                    img(texture)
                         .absolute()
                         .inset_0()
                         .size_full()
                         .rounded_t(px(radius))
                         .when(expanded, |i| i.rounded_b(px(radius)))
                         .object_fit(ObjectFit::Fill)
-                        .opacity(0.48 + 0.44 * beat),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .rounded_t(px(radius))
-                        .when(expanded, |d| d.rounded_b(px(radius)))
-                        .bg(linear_gradient(
-                            180.,
-                            linear_color_stop(bg.opacity(0.), 0.12 * beat),
-                            linear_color_stop(bg, if expanded { 1. } else { 0.92 }),
-                        )),
-                )
-            })
+                        .opacity(opacity),
+                );
+            }
+            layer.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded_t(px(radius))
+                    .when(expanded, |d| d.rounded_b(px(radius)))
+                    .bg(linear_gradient(
+                        180.,
+                        linear_color_stop(bg.opacity(if expanded { 0.048 } else { 0. }), 0.),
+                        linear_color_stop(bg, if expanded { 1. } else { 0.92 }),
+                    )),
+            )
         })
 }

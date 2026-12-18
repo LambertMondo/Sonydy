@@ -23,13 +23,13 @@ pub fn waveform_slider<F>(
     id: impl Into<ElementId>,
     ratio: f32,
     palette: &ThemePalette,
-    wave: Option<Rc<[f32; crate::audio::waveform::BARS]>>,
+    wave: Option<Rc<crate::audio::waveform::Envelope>>,
     on_change: F,
 ) -> impl IntoElement
 where
     F: Fn(f32, &mut Window, &mut gpui::App) + 'static,
 {
-    let colors = (palette.accent, palette.text_secondary.opacity(0.78));
+    let colors = (palette.accent, palette.text_secondary);
     let clamped = ratio.clamp(0.0, 1.0);
     let bounds_cell: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
     let bounds_measure = Rc::clone(&bounds_cell);
@@ -53,7 +53,7 @@ where
         .id(id)
         .relative()
         .w_full()
-        .h(px(if wave.is_some() { 30. } else { 22. }))
+        .h(px(if wave.is_some() { 38. } else { 22. }))
         .flex()
         .items_center()
         .cursor_pointer()
@@ -106,21 +106,23 @@ where
                 canvas(
                     |_, _, _| (),
                     move |bounds, _, window, _| {
-                        let step = f32::from(bounds.size.width) / bars.len() as f32;
+                        let width = f32::from(bounds.size.width);
+                        let count = (width / 4.).floor().max(1.) as usize;
+                        let step = width / count as f32;
                         let h = f32::from(bounds.size.height);
-                        for (i, v) in bars.iter().enumerate() {
-                            let height = 3. + (h - 3.) * v;
+                        for i in 0..count {
+                            let height = 3. + (h - 4.) * bars.bar(i, count);
                             let x = i as f32 * step;
                             let rect = Bounds::new(
                                 bounds.origin + gpui::point(px(x), px((h - height) * 0.5)),
-                                gpui::size(px((step * 0.6).max(1.)), px(height)),
+                                gpui::size(px(2.4), px(height)),
                             );
-                            let color = if (i as f32) < clamped * bars.len() as f32 {
+                            let color = if (i as f32) <= clamped * count as f32 {
                                 colors.0
                             } else {
                                 colors.1
                             };
-                            window.paint_quad(gpui::fill(rect, color).corner_radii(px(1.)));
+                            window.paint_quad(gpui::fill(rect, color).corner_radii(px(1.2)));
                         }
                     },
                 )

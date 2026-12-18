@@ -55,6 +55,7 @@ fn base_stem(artwork_path: &Path) -> String {
         .unwrap_or("cover");
     stem.strip_suffix("_sq")
         .or_else(|| stem.strip_suffix("_th"))
+        .or_else(|| stem.strip_suffix("_blur4"))
         .or_else(|| stem.strip_suffix("_blur3"))
         .or_else(|| stem.strip_suffix("_blur2"))
         .or_else(|| stem.strip_suffix("_blur"))
@@ -87,36 +88,29 @@ fn generate_square_variant(img: &DynamicImage, size: u32, dest: &Path) {
     save_rgb_jpeg(&cropped, dest);
 }
 
+pub fn blurred_colors(img: &DynamicImage, sigma: f32, saturation: f32) -> image::RgbImage {
+    let small = img.resize_to_fill(56, 56, FilterType::Triangle).to_rgb8();
+    let mut blurred = image::imageops::blur(&small, sigma);
+    // Matrice de saturation des filtres CSS.
+    for p in blurred.pixels_mut() {
+        let luma = 0.213 * p[0] as f32 + 0.715 * p[1] as f32 + 0.072 * p[2] as f32;
+        for c in &mut p.0 {
+            *c = (luma + (*c as f32 - luma) * saturation).clamp(0., 255.) as u8;
+        }
+    }
+    blurred
+}
+
 /// Flou à basse résolution, saturé après filtrage pour garder les couleurs des zones voisines.
 fn generate_blurred_from_image(img: &DynamicImage, dest: &Path) {
     if dest.exists() {
         return;
     }
-    let small = img.resize_to_fill(56, 56, FilterType::Triangle).to_rgb8();
-    let mut pass2 = image::imageops::blur(&small, 6.0);
-    for p in pass2.pixels_mut() {
-        let luma = 0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32;
-        for channel in &mut p.0 {
-            *channel = (luma + (*channel as f32 - luma) * 1.8).clamp(0., 255.) as u8;
-        }
-    }
-    let mut smooth = DynamicImage::ImageRgb8(pass2)
-        .resize_exact(BLUR_SIZE, BLUR_SIZE, FilterType::CatmullRom)
-        .to_rgb8();
-
-    // Vignettage radial doux (centre lumineux, périphérie veloutée)
-    let half = (BLUR_SIZE as f32) * 0.5;
-    let max_d = (half * half * 2.0).sqrt();
-    for (x, y, p) in smooth.enumerate_pixels_mut() {
-        let dx = x as f32 - half;
-        let dy = y as f32 - half;
-        let norm = ((dx * dx + dy * dy).sqrt() / max_d).clamp(0.0, 1.0);
-        let vig = 1.0 - 0.18 * norm * norm;
-        p[0] = ((p[0] as f32) * vig).clamp(0.0, 255.0) as u8;
-        p[1] = ((p[1] as f32) * vig).clamp(0.0, 255.0) as u8;
-        p[2] = ((p[2] as f32) * vig).clamp(0.0, 255.0) as u8;
-    }
-
+    let smooth = DynamicImage::ImageRgb8(blurred_colors(img, 6., 1.8)).resize_exact(
+        BLUR_SIZE,
+        BLUR_SIZE,
+        FilterType::CatmullRom,
+    );
     let _ = smooth.save(dest);
 }
 
@@ -180,7 +174,7 @@ pub fn ensure_blurred_artwork(artwork_path: &Path) -> Option<PathBuf> {
         return Some(cached.clone());
     }
 
-    let dest = sibling_path(artwork_path, "_blur3.jpg");
+    let dest = sibling_path(artwork_path, "_blur4.jpg");
     if !dest.exists() {
         if !artwork_path.exists() {
             return None;
@@ -210,7 +204,7 @@ pub fn cache_artwork_bytes(raw_bytes: &[u8]) -> Option<ProcessedArtwork> {
     let cache_dir = artwork_cache_dir();
     let cached_path = cache_dir.join(format!("{hash:016x}_sq.jpg"));
     let thumb_path = cache_dir.join(format!("{hash:016x}_th.jpg"));
-    let blur_path = cache_dir.join(format!("{hash:016x}_blur3.jpg"));
+    let blur_path = cache_dir.join(format!("{hash:016x}_blur4.jpg"));
 
     let img = if cached_path.exists() {
         image::open(&cached_path).ok()?

@@ -122,22 +122,13 @@ pub fn render_shell(
                         .h_full()
                         .overflow_hidden()
                         .rounded(px(inset_pane_r))
-                        .bg(palette.now_playing_background(app.visual_beat))
+                        .bg(if app.lyrics.open || app.halo.textures.is_none() {
+                            palette.now_playing_background(0.)
+                        } else {
+                            palette.surface.into()
+                        })
                         .flex()
                         .flex_col()
-                        .when(
-                            app.settings.ambient_glow
-                                && app.blurred_backdrop.is_some()
-                                && !app.lyrics.open,
-                            |d| {
-                                d.child(crate::ui::components::artwork::backdrop(
-                                    app,
-                                    &palette,
-                                    inset_pane_r,
-                                    true,
-                                ))
-                            },
-                        )
                         .child(views::now_playing::render_now_playing_view(
                             app,
                             layout,
@@ -512,7 +503,7 @@ pub fn render_shell(
                 && app.now_playing_open
                 && !app.lyrics.open
                 && app.settings.ambient_glow
-                && app.blurred_backdrop.is_some(),
+                && app.halo.textures.is_some(),
             |d| {
                 d.child(crate::ui::components::artwork::backdrop(
                     app, &palette, inner_r, true,

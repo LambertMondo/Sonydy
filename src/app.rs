@@ -2,7 +2,7 @@ use crate::audio::{list_output_devices, AudioCommand, AudioEngine, PlaybackSnaps
 use crate::integrations::{
     MprisBridge, MprisCommand, MprisStateUpdate, TrayBridge, TrayCommand, TrayStateUpdate,
 };
-use crate::library::artwork::{ensure_blurred_artwork, resolve_display_artwork};
+use crate::library::artwork::resolve_display_artwork;
 use crate::library::{scan_folders, scan_single_files, LibraryWatcher, ScanReport};
 use crate::models::{
     AccentPreset, Album, AllTracksSort, AppSettings, CloseBehavior, FontScale, ListDensity,
@@ -251,7 +251,6 @@ pub struct SonydySession {
     pub queue: Vec<i64>,
     pub current_track_id: Option<i64>,
     pub playback_context_label: String,
-    pub blurred_backdrop: Option<PathBuf>,
 
     // État de navigation préservé entre masquage et réouverture
     pub active_view: ActiveView,
@@ -311,7 +310,6 @@ impl SonydySession {
             queue: Vec::new(),
             current_track_id: None,
             playback_context_label: "Depuis « Tous les morceaux »".to_string(),
-            blurred_backdrop: None,
             active_view: ActiveView::Home,
             now_playing_open: false,
             is_compact_window: false,
@@ -330,20 +328,12 @@ impl SonydySession {
         } else {
             session.base_queue.clone()
         };
-        session.refresh_blurred_backdrop();
         session.push_tray_update(true);
         session
     }
 
     pub fn shutdown_audio(&self) {
         self.audio.send(AudioCommand::Shutdown);
-    }
-
-    pub fn refresh_blurred_backdrop(&mut self) {
-        self.blurred_backdrop = self
-            .current_track()
-            .and_then(|t| t.artwork_path.as_deref())
-            .and_then(ensure_blurred_artwork);
     }
 
     pub fn palette(&self) -> ThemePalette {
@@ -472,7 +462,6 @@ impl SonydySession {
         if self.current_track_id.is_none() {
             self.current_track_id = self.tracks.first().map(|t| t.id);
         }
-        self.refresh_blurred_backdrop();
         self.db.shrink_memory();
         reclaim_unused_heap();
     }
@@ -695,7 +684,6 @@ impl SonydySession {
         self.playback.track_id = Some(track.id);
         self.playback.duration_secs = track.duration_secs;
         self.playback.position_secs = 0.0;
-        self.refresh_blurred_backdrop();
 
         self.audio.send(AudioCommand::LoadAndPlay {
             track_id: track.id,
@@ -895,13 +883,14 @@ pub struct SonydyApp {
     pub home_scroll_active_until: Option<Instant>,
     /// Niveau visuel lissé `[0.0 ..= 1.0]` du rebond rythmique de la pochette en lecteur ouvert
     pub visual_beat: f32,
-    pub waveform: Option<Rc<[f32; crate::audio::waveform::BARS]>>,
+    pub halo: crate::ui::components::halo::Halo,
+    pub waveform: Option<Rc<crate::audio::waveform::Envelope>>,
     waveform_track: Option<i64>,
     waveform_loading: bool,
     player_visible: bool,
     /// Redimensionnement libre du panneau File d'attente en cours
     pub queue_resizing: bool,
-    /// Piste précédente connue par l'UI (pour purger ses textures `_sq` / `_blur3` dès changement)
+    /// Piste précédente connue par l'UI (pour purger ses textures `_sq` dès changement)
     last_art_track_id: Option<i64>,
     last_art_paths: Vec<PathBuf>,
 
@@ -1001,6 +990,7 @@ impl SonydyApp {
             home_alpha_active_letter: None,
             home_scroll_active_until: None,
             visual_beat: 0.0,
+            halo: Default::default(),
             waveform: None,
             waveform_track: None,
             waveform_loading: false,
@@ -1073,41 +1063,55 @@ impl SonydyApp {
         })
         .detach();
 
-        // Halo synchronisé à 31 Hz, sans nouveau décodage de la pochette.
-        // strictement dormante (220 ms, 0 redessin, 0 % CPU) hors lecteur ouvert ou en pause.
+        // La vue agrandie suit la cadence de la maquette. Le dock se limite à 31 Hz.
         cx.spawn(async move |this, cx| {
+            let mut last_frame = Instant::now();
             loop {
-                let is_active = this
+                let delay = this
                     .update(cx, |app, cx| {
                         let pulse_on = app.player_visible
                             && app.playback.is_playing
                             && app.settings.beat_pulse
                             && app.settings.ambient_glow;
                         if pulse_on {
-                            // Les coups courts restent visibles après le lissage du détecteur.
-                            let target = app.audio.beat_energy().sqrt();
+                            let elapsed = last_frame.elapsed().as_secs_f32().min(0.05);
+                            last_frame = Instant::now();
+                            // La position du moteur avance plus souvent que celle du compteur affiché.
+                            let snap = app.audio.snapshot();
+                            let target = if snap.muted
+                                || !snap.is_playing
+                                || snap.track_id != app.current_track_id
+                            {
+                                0.
+                            } else if let Some(wave) = app
+                                .waveform
+                                .as_ref()
+                                .filter(|_| app.waveform_track == snap.track_id)
+                            {
+                                wave.level_at(snap.position_secs)
+                            } else {
+                                app.audio.beat_energy()
+                            };
                             let prev = app.visual_beat;
-                            let next =
-                                prev + (target - prev) * if target > prev { 0.78 } else { 0.22 };
+                            let next = crate::audio::waveform::smooth(prev, target, elapsed);
                             app.visual_beat = if next < 0.003 { 0.0 } else { next };
                             if (app.visual_beat - prev).abs() >= 0.0025 {
                                 cx.notify();
                             }
-                            true
+                            if app.now_playing_open { 16 } else { 32 }
                         } else {
                             if app.visual_beat > 0.0 {
                                 app.visual_beat = 0.0;
                                 cx.notify();
                             }
-                            false
+                            220
                         }
                     })
                     .ok();
 
-                let Some(active) = is_active else {
+                let Some(sleep_ms) = delay else {
                     break;
                 };
-                let sleep_ms = if active { 32 } else { 220 };
                 cx.background_executor()
                     .timer(Duration::from_millis(sleep_ms))
                     .await;
@@ -1233,9 +1237,6 @@ impl SonydyApp {
         self.gc_pending = true;
         self.scroll_queue_to_current();
         let mut keep = Vec::with_capacity(3);
-        if let Some(blur) = &self.blurred_backdrop {
-            keep.push(blur.clone());
-        }
         if let Some(art) = self.current_track().and_then(|t| t.artwork_path.as_deref()) {
             if let Some(sq) = resolve_display_artwork(art, true) {
                 keep.push(sq);
@@ -1254,6 +1255,8 @@ impl SonydyApp {
             return;
         }
         self.waveform = None;
+        self.visual_beat = 0.;
+        self.waveform_track = None;
         if self.waveform_loading {
             return;
         }
@@ -1643,7 +1646,7 @@ impl SonydyApp {
         }
 
         // Remplacement mémoire strict : dès que le morceau actif change, on évince les
-        // textures lourdes (`_sq.jpg`, `_blur3.jpg`) du morceau précédent qui ne correspondent plus.
+        // textures lourdes (`_sq.jpg`) du morceau précédent qui ne correspondent plus.
         if self.current_track_id != self.last_art_track_id {
             let new_paths = collect_active_track_art_paths(self.session.as_ref().unwrap());
             let stale: Vec<PathBuf> = self
@@ -2388,10 +2391,14 @@ impl Render for SonydyApp {
         self.player_visible = self.now_playing_open
             || (wide
                 && (self.active_view != ActiveView::Settings || !self.search_query.is_empty()));
-        if self.player_visible {
+        let show_wave = self.player_visible;
+        self.player_visible |= self.active_view != ActiveView::Settings && !self.mobile_search_open;
+        if show_wave
+            || (self.player_visible && self.settings.beat_pulse && self.settings.ambient_glow)
+        {
             self.refresh_waveform(cx);
         }
-        self.player_visible |= self.active_view != ActiveView::Settings && !self.mobile_search_open;
+        self.refresh_halo(window, cx);
         self.refresh_lyrics(cx);
         self.refresh_playlist_art(window, cx);
         render_shell(self, window, cx)
@@ -2400,9 +2407,6 @@ impl Render for SonydyApp {
 
 fn collect_active_track_art_paths(session: &SonydySession) -> Vec<PathBuf> {
     let mut paths = Vec::with_capacity(2);
-    if let Some(blur) = &session.blurred_backdrop {
-        paths.push(blur.clone());
-    }
     if let Some(art) = session
         .current_track()
         .and_then(|t| t.artwork_path.as_deref())

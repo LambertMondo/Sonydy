@@ -20,8 +20,6 @@ const MIN_EVICT_AGE: Duration = Duration::from_millis(2500);
 enum ImageTier {
     /// Grande pochette active (`_sq.jpg`, ~640 Ko RGBA) : 1 seul slot actif, remplacé en place !
     HeroSquare,
-    /// Fond flouté actif (`_blur3.jpg`, ~83 Ko RGBA) : 1 seul slot actif, remplacé en place !
-    BackdropBlur,
     /// Miniature légère de liste (`_th.jpg`, ~82 Ko RGBA) : budget LRU borné (~2,6 Mo max).
     Thumbnail,
 }
@@ -32,9 +30,6 @@ fn classify_resource(resource: &Resource) -> ImageTier {
     {
         if name.contains("_sq.") {
             return ImageTier::HeroSquare;
-        }
-        if name.contains("_blur3.") || name.contains("_blur2.") || name.contains("_blur.") {
-            return ImageTier::BackdropBlur;
         }
     }
     ImageTier::Thumbnail
@@ -54,7 +49,7 @@ struct LruEntry {
 }
 
 /// Cache d'images GPU/RAM à remplacement en place :
-/// - Les grandes pochettes (`_sq.jpg`, 640 Ko) et fonds floutés (`_blur3.jpg`) sont gérés
+/// - Les grandes pochettes (`_sq.jpg`, 640 Ko) sont gérés
 ///   en **remplacement strict 1-pour-1** : dès que la nouvelle piste est décodée, l'ancienne
 ///   texture est libérée immédiatement (zéro accumulation ~1 Mo/piste lors des sauts de morceaux).
 /// - Les miniatures de liste (`_th.jpg`, 82 Ko) restent dans un cache LRU serré (`max_thumbs`),
@@ -65,7 +60,6 @@ pub struct LruImageCache {
     clock: u64,
     inflight: usize,
     active_hero_key: Option<u64>,
-    active_blur_key: Option<u64>,
     pending: VecDeque<(u64, Resource, EntityId)>,
     entries: HashMap<u64, LruEntry>,
     deferred_drops: Vec<Arc<RenderImage>>,
@@ -80,7 +74,6 @@ impl LruImageCache {
             clock: 0,
             inflight: 0,
             active_hero_key: None,
-            active_blur_key: None,
             pending: VecDeque::new(),
             entries: HashMap::new(),
             deferred_drops: Vec::new(),
@@ -145,9 +138,6 @@ impl LruImageCache {
         }
         if self.active_hero_key == Some(key) {
             self.active_hero_key = None;
-        }
-        if self.active_blur_key == Some(key) {
-            self.active_blur_key = None;
         }
     }
 
@@ -217,8 +207,7 @@ impl LruImageCache {
                 },
             );
 
-            // Remplacement strict 1-pour-1 : dès que la nouvelle grande pochette ou le nouveau
-            // fond flouté est prêt, on libère immédiatement le précédent (0 clignotement, 0 hausse RAM).
+            // Remplacement strict 1-pour-1 : dès que la nouvelle grande pochette est prête, on libère immédiatement le précédent (0 clignotement, 0 hausse RAM).
             match tier {
                 ImageTier::HeroSquare => {
                     if let Some(prev) = self.active_hero_key.replace(key)
@@ -234,22 +223,6 @@ impl LruImageCache {
                         .map(|(k, _)| *k)
                         .collect();
                     for stale in stale_heroes {
-                        self.remove_and_drop(stale, window, cx);
-                    }
-                }
-                ImageTier::BackdropBlur => {
-                    if let Some(prev) = self.active_blur_key.replace(key)
-                        && prev != key
-                    {
-                        self.remove_and_drop(prev, window, cx);
-                    }
-                    let stale_blurs: Vec<u64> = self
-                        .entries
-                        .iter()
-                        .filter(|(k, e)| **k != key && e.tier == ImageTier::BackdropBlur)
-                        .map(|(k, _)| *k)
-                        .collect();
-                    for stale in stale_blurs {
                         self.remove_and_drop(stale, window, cx);
                     }
                 }
@@ -362,7 +335,7 @@ impl ImageCache for LruImageCache {
         );
         let view_entity = window.current_view();
 
-        // Priorité absolue à la pochette active et au fond flouté (en tête de file)
+        // Priorité absolue à la pochette active (en tête de file)
         if tier != ImageTier::Thumbnail {
             self.pending
                 .push_front((key, resource.clone(), view_entity));
