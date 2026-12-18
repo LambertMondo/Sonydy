@@ -1,9 +1,9 @@
 use crate::library::artwork::resolve_display_artwork;
-use crate::theme::{rgba_u8, ThemePalette};
+use crate::theme::{ThemePalette, rgba_u8};
 use crate::ui::components::button::icon_svg;
 use gpui::{
-    div, img, linear_color_stop, linear_gradient, point, prelude::*, px, BoxShadow, Div, Hsla,
-    ObjectFit,
+    BoxShadow, Div, Hsla, ObjectFit, div, img, linear_color_stop, linear_gradient, point,
+    prelude::*, px,
 };
 use std::path::PathBuf;
 
@@ -123,12 +123,27 @@ pub fn artwork_box_pulsing(
     if let Some(raw_path) = artwork_path
         && let Some(resolved) = resolve_display_artwork(raw_path, use_large)
     {
-        return base.child(
-            img(resolved)
-                .size_full()
-                .rounded(px(inner_r))
-                .object_fit(ObjectFit::Fill),
-        );
+        let key = gpui::hash(&gpui::Resource::Path(std::sync::Arc::from(
+            resolved.as_path(),
+        )));
+        return base
+            .on_children_prepainted(move |children, window, cx| {
+                if let Some(&area) = children.first()
+                    && area.bottom() > window.viewport_size().height - px(230.)
+                    && let Some(root) = window.root::<crate::app::SonydyApp>().flatten()
+                {
+                    let cache = root.read(cx).image_cache.clone();
+                    if cache.read(cx).frost.collecting {
+                        cache.update(cx, |cache, _| cache.frost.sources.push((area, key)));
+                    }
+                }
+            })
+            .child(
+                img(resolved)
+                    .size_full()
+                    .rounded(px(inner_r))
+                    .object_fit(ObjectFit::Fill),
+            );
     }
 
     let (c1, c2) = fallback_gradient_for_seed(seed);

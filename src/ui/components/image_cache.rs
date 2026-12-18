@@ -1,7 +1,7 @@
 use crate::perf::reclaim_unused_heap;
 use gpui::{
-    hash, App, AppContext, Asset, AssetLogger, Entity, EntityId, ImageAssetLoader, ImageCache,
-    ImageCacheError, RenderImage, Resource, WeakEntity, Window,
+    App, AppContext, Asset, AssetLogger, Entity, EntityId, ImageAssetLoader, ImageCache,
+    ImageCacheError, RenderImage, Resource, WeakEntity, Window, hash,
 };
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
@@ -51,6 +51,7 @@ struct LruEntry {
 /// Les grandes pochettes visibles partagent le cache, même au-delà du seuil de 190 px.
 /// Les miniatures utilisent un LRU distinct.
 pub struct LruImageCache {
+    pub(super) frost: super::frost::Frost,
     self_handle: WeakEntity<Self>,
     max_thumbs: usize,
     clock: u64,
@@ -66,6 +67,7 @@ impl LruImageCache {
     pub fn new(max_thumbs: usize, cx: &mut App) -> Entity<Self> {
         let entity = cx.new(|cx| Self {
             self_handle: cx.weak_entity(),
+            frost: Default::default(),
             max_thumbs: max_thumbs.max(16),
             clock: 0,
             inflight: 0,
@@ -77,6 +79,9 @@ impl LruImageCache {
         });
         cx.observe_release(&entity, |cache, cx| {
             cache.pending.clear();
+            for (_, image) in cache.frost.layers.iter_mut().filter_map(Option::take) {
+                cx.drop_image(image, None);
+            }
             for image in cache.deferred_drops.drain(..) {
                 cx.drop_image(image, None);
             }
@@ -90,6 +95,13 @@ impl LruImageCache {
         entity
     }
 
+    pub(super) fn loaded(&self, key: u64) -> Option<Arc<RenderImage>> {
+        match &self.entries.get(&key)?.state {
+            EntryState::Loaded(Ok(image)) => Some(image.clone()),
+            _ => None,
+        }
+    }
+
     fn next_tick(&mut self) -> u64 {
         self.clock = self.clock.wrapping_add(1);
         self.clock
@@ -97,7 +109,12 @@ impl LruImageCache {
 
     /// Programme la libération GPU différée (220 ms après la frame courante) pour garantir
     /// l'absence totale de use-after-free Vulkan sur l'atlas GPUI, puis rend la RAM à l'OS.
-    fn schedule_drop(&mut self, image: Arc<RenderImage>, window: &mut Window, cx: &mut App) {
+    pub(super) fn schedule_drop(
+        &mut self,
+        image: Arc<RenderImage>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         self.deferred_drops.push(image);
         if self.drop_scheduled {
             return;
@@ -135,6 +152,8 @@ impl LruImageCache {
     }
 
     pub fn begin_frame(&mut self, window: &mut Window, cx: &mut App) {
+        self.frost.sources.clear();
+        self.frost.collecting = true;
         let previous = std::mem::replace(&mut self.frame_start, self.clock);
         let stale: Vec<_> = self
             .entries

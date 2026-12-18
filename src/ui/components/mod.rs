@@ -1,6 +1,7 @@
 pub mod album_card;
 pub mod artwork;
 pub mod button;
+pub mod frost;
 pub mod glass_panel;
 pub mod halo;
 pub mod image_cache;

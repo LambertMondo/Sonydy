@@ -18,6 +18,7 @@ pub struct Textures {
     rest: Arc<RenderImage>,
     peak: Arc<RenderImage>,
     pub transport: Arc<RenderImage>,
+    pub dock: Arc<RenderImage>,
 }
 
 impl SonydyApp {
@@ -32,7 +33,7 @@ impl SonydyApp {
         let source = source.cloned();
         self.halo.source = source.clone();
         if let Some(old) = self.halo.textures.take() {
-            for image in [old.rest, old.peak, old.transport] {
+            for image in [old.rest, old.peak, old.transport, old.dock] {
                 cx.drop_image(image, Some(window));
             }
         }
@@ -64,7 +65,13 @@ impl Textures {
             .into_rgb8();
         let strip = blurred_colors(&image::open(square).ok()?, 3., 2.);
         let render = |image| Arc::new(RenderImage::new([image::Frame::new(image)]));
+        let dock = RgbaImage::from_fn(128, 24, |x, y| {
+            let [r, g, b] = panel.get_pixel(x + 8, y + 60).0;
+            let fade = 1. - (x as f32 / 128.).powf(1.45);
+            Rgba([b, g, r, (255. * fade) as u8])
+        });
         Some(Self {
+            dock: render(dock),
             rest: render(project(&panel, 1.08, false)),
             peak: render(project(&panel, 1.22, false)),
             transport: render(project(&strip, 1.14, true)),

@@ -1,3 +1,4 @@
+use crate::ui::components::frost::{glass, Bar};
 use crate::app::{ActiveInput, ActiveView, SonydyApp};
 use crate::theme::{PageFamily, Radii, ThemePalette};
 use crate::ui::components::button::{icon_button, icon_svg};
@@ -622,7 +623,8 @@ pub fn render_mobile_bottom_nav(
                             .block_mouse_except_scroll()
                             .rounded(px(26.0))
                             .p(px(5.0))
-                            .bg(palette.floating_nav_background(app.settings.ambient_glow))
+                            .bg(gpui::transparent_black())
+                            .child(glass(app, palette, Bar::Nav, 25.))
                             .child(render_search_field(app, palette, true, cx)),
                     )
                     .with_animation(
@@ -642,7 +644,7 @@ pub fn render_mobile_bottom_nav(
                target: ActiveView,
                cx: &mut Context<SonydyApp>| {
         let (fam_fg, fam_bg) = palette.family_colors(family);
-        let col = if active { fam_fg } else { palette.text_muted };
+        let col = if active { fam_fg } else { palette.text_primary.opacity(0.84) };
         div()
             .id(id)
             .flex_1()
@@ -690,7 +692,8 @@ pub fn render_mobile_bottom_nav(
                 .h(px(60.0))
                 .px(px(5.0))
                 .rounded(px(30.0))
-                .bg(palette.floating_nav_background(app.settings.ambient_glow))
+                .bg(gpui::transparent_black())
+                .child(glass(app, palette, Bar::Nav, 29.))
                 .flex()
                 .items_center()
                 .gap(px(2.0))
@@ -747,7 +750,8 @@ pub fn render_mobile_bottom_nav(
                 .block_mouse_except_scroll()
                 .size(px(52.0))
                 .rounded(px(26.0))
-                .bg(palette.floating_nav_background(app.settings.ambient_glow))
+                .bg(gpui::transparent_black())
+                .child(glass(app, palette, Bar::Search, 25.))
                 .flex_shrink_0()
                 .flex()
                 .items_center()

@@ -1,3 +1,4 @@
+use crate::ui::components::frost::{glass, Bar};
 use crate::ui::components::track_row::ellipsized_track_title;
 use crate::app::SonydyApp;
 use crate::models::track::format_seconds;
@@ -63,7 +64,8 @@ pub fn render_player_bar(
                     .relative()
                     .block_mouse_except_scroll()
                     .rounded(px(16.0))
-                    .bg(palette.floating_player_background(app.settings.ambient_glow))
+                    .bg(gpui::transparent_black())
+                    .child(glass(app, palette, Bar::Player, 15.))
                     .flex()
                     .flex_col()
                     .child(
@@ -308,7 +310,8 @@ pub fn render_player_bar(
                 .px(px(card_px))
                 .min_h(px(76.0))
                 .py(px(8.0))
-                .bg(palette.floating_player_background(app.settings.ambient_glow))
+                .bg(gpui::transparent_black())
+                .child(glass(app, palette, Bar::Player, 15.))
                 .flex()
                 .items_center()
                 .gap(px(col_gap))

@@ -258,50 +258,6 @@ impl ThemePalette {
         )
     }
 
-    /// Fond mono-couleur à opacité variable pour le lecteur flottant (dock bureau, mini-lecteur
-    /// mobile et carte lecteur grand écran) — peint directement sur le conteneur (1 seul quad).
-    pub fn floating_player_background(&self, ambient_enabled: bool) -> Background {
-        if !ambient_enabled {
-            return self.surface_elevated.into();
-        }
-        let base = self.surface_rgb;
-        let alpha = (self.glass_alpha + 0.115).clamp(0.84, 0.96);
-        let (hi, lo) = if self.is_dark {
-            (0.24, 0.10)
-        } else {
-            (0.26, 0.12)
-        };
-        let c1 = mix_rgb(base, self.ambient_rgb, hi);
-        let c2 = mix_rgb(base, self.ambient_rgb, lo);
-        linear_gradient(
-            135.0,
-            linear_color_stop(rgba_u8(c1[0], c1[1], c1[2], alpha), 0.0),
-            linear_color_stop(rgba_u8(c2[0], c2[1], c2[2], alpha), 1.0),
-        )
-    }
-
-    /// Variante plus claire et aérienne pour la barre de navigation basse mobile (capsule + loupe) :
-    /// 1 seul quad GPU, légère nuance mono-couleur et bordures 100 % uniformes.
-    pub fn floating_nav_background(&self, ambient_enabled: bool) -> Background {
-        if !ambient_enabled {
-            return self.surface_elevated.into();
-        }
-        let base = self.surface_rgb;
-        let alpha = (self.glass_alpha + 0.14).clamp(0.86, 0.97);
-        let (hi, lo) = if self.is_dark {
-            (0.14, 0.05)
-        } else {
-            (0.12, 0.05)
-        };
-        let c1 = mix_rgb(base, self.ambient_rgb, hi);
-        let c2 = mix_rgb(base, self.ambient_rgb, lo);
-        linear_gradient(
-            135.0,
-            linear_color_stop(rgba_u8(c1[0], c1[1], c1[2], alpha), 0.0),
-            linear_color_stop(rgba_u8(c2[0], c2[1], c2[2], alpha), 1.0),
-        )
-    }
-
     /// Renvoie `(couleur_icône_et_texte, fond_pastille_douce)` pour une famille de page
     /// avec contraste WCAG AA >= 4,5:1 sur `surface` et `sidebar_bg`.
     pub fn family_colors(&self, family: PageFamily) -> (Hsla, Hsla) {
