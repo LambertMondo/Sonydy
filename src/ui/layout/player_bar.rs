@@ -24,18 +24,18 @@ pub fn render_player_bar(
     let link_track = app.current_track_id;
     let title = current
         .as_ref()
-        .map(|t| t.title.clone())
-        .unwrap_or_else(|| "Prêt à écouter".to_string());
+        .map(|t| crate::i18n::title(&t.title).to_owned())
+        .unwrap_or_else(|| crate::i18n::tr("Prêt à écouter", "Ready to play").to_string());
     // Mini-lecteur mobile : un seul nom (artiste uniquement) pour libérer la place du bouton Précédent
     let mobile_subtitle = current
         .as_ref()
         .map(|t| t.display_subtitle(false, " · "))
-        .unwrap_or_else(|| "Ajoutez vos musiques".to_string());
+        .unwrap_or_else(|| crate::i18n::tr("Ajoutez vos musiques", "Add music").to_string());
     // Dock bureau : dédoublonnage strict (jamais « Artiste · Artiste »)
     let dock_subtitle = current
         .as_ref()
         .map(|t| t.display_subtitle(true, " · "))
-        .unwrap_or_else(|| "Ajoutez vos musiques".to_string());
+        .unwrap_or_else(|| crate::i18n::tr("Ajoutez vos musiques", "Add music").to_string());
     let format_label = current
         .as_ref()
         .map(|t| t.format.clone())
@@ -728,7 +728,7 @@ pub fn render_library_queue(
                                         .text_size(px(14.0))
                                         .font_weight(gpui::FontWeight::BOLD)
                                         .text_color(palette.text_primary)
-                                        .child("File d'attente"),
+                                        .child(crate::i18n::tr("File d'attente", "Queue")),
                                 )
                                 .child(
                                     div()
@@ -748,7 +748,7 @@ pub fn render_library_queue(
                                     div()
                                         .text_size(px(11.4))
                                         .text_color(palette.text_muted)
-                                        .child(format!("{queue_len} titres")),
+                                        .child(crate::i18n::tracks(queue_len)),
                                 )
                                 .child(
                                     icon_button(
@@ -807,7 +807,7 @@ fn side_player(
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
     let current = app.current_track();
-    let title = current.map_or("Prêt à écouter", |t| t.title.as_str());
+    let title = current.map_or(crate::i18n::tr("Prêt à écouter", "Ready to play"), |t| t.title.as_str());
     let art_size = ((height - 370.) * 0.59).clamp(96., 270.);
     div()
         .relative()
@@ -873,9 +873,9 @@ pub(crate) fn playback_controls(
     let current = app.current_track();
     let link_id = current.map(|t| t.id);
     let link_accent = palette.accent;
-    let title = current.map_or("Prêt à écouter", |t| t.title.as_str());
-    let artist = current.map_or("Choisissez un morceau", |t| {
-        t.artist.strip_suffix(" - Topic").unwrap_or(&t.artist)
+    let title = current.map_or(crate::i18n::tr("Prêt à écouter", "Ready to play"), |t| t.title.as_str());
+    let artist = current.map_or(crate::i18n::tr("Choisissez un morceau", "Choose a track"), |t| {
+        crate::i18n::artist(t.artist.strip_suffix(" - Topic").unwrap_or(&t.artist))
     });
     let duration = app
         .playback
@@ -1012,124 +1012,66 @@ pub(crate) fn playback_controls(
                         .child(format_seconds(duration)),
                 ),
         )
-        .child(
-            div()
-                .relative()
-                .w_full()
-                .flex()
-                .justify_center()
-                .when_some(app.halo.textures.as_ref(), |d, textures| {
-                    d.child(
-                        div()
-                            .absolute()
-                            .left(px(-22.))
-                            .right(px(-22.))
-                            .top(px(-35.))
-                            .bottom(px(-18.))
-                            .child(
-                                gpui::img(textures.transport.clone())
-                                    .size_full()
-                                    .object_fit(gpui::ObjectFit::Fill)
-                                    .opacity(0.9 * (0.48 + 0.44 * app.visual_beat)),
-                            ),
-                    )
-                })
-                .child(
-                    glass_elevated(palette)
-                        .rounded_full()
-                        .w_full()
-                        .max_w(px(364.))
-                        .px(px(15.))
-                        .py(px(if expanded { 6. } else { 5. }))
-                        .bg(palette.surface.opacity(if app.halo.textures.is_some() {
-                            0.53
-                        } else {
-                            0.8
-                        }))
-                        .when(!palette.no_shadows, |d| {
-                            d.shadow(vec![gpui::BoxShadow {
-                                color: rgba_u8(0, 0, 0, if palette.is_dark { 0.14 } else { 0.075 }),
-                                offset: gpui::point(px(0.), px(6.)),
-                                blur_radius: px(16.),
-                                spread_radius: px(0.),
-                            }])
-                        })
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            icon_button(
-                                "wide-shuffle",
-                                "icons/shuffle.svg",
-                                15.0,
-                                30.0,
-                                shuffle_color,
-                                palette,
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.toggle_shuffle();
-                                cx.notify();
-                            })),
-                        )
-                        .child(
-                            icon_button(
-                                "wide-prev",
-                                "icons/prev.svg",
-                                17.0,
-                                34.0,
-                                palette.text_primary,
-                                palette,
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.prev_track();
-                                cx.notify();
-                            })),
-                        )
-                        .child(
-                            play_circle_button(
-                                "wide-play-toggle",
-                                app.playback.is_playing,
-                                if expanded { 46. } else { 42. },
-                                palette,
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.toggle_play();
-                                cx.notify();
-                            })),
-                        )
-                        .child(
-                            icon_button(
-                                "wide-next",
-                                "icons/next.svg",
-                                17.0,
-                                34.0,
-                                palette.text_primary,
-                                palette,
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.next_track();
-                                cx.notify();
-                            })),
-                        )
-                        .child(
-                            icon_button(
-                                "wide-repeat",
-                                repeat_icon,
-                                15.0,
-                                30.0,
-                                repeat_color,
-                                palette,
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.cycle_repeat();
-                                cx.notify();
-                            })),
-                        ),
-                ),
-        )
+        .child(transport(app, expanded, shuffle_color, repeat_icon, repeat_color, palette, cx))
+}
+
+fn transport(
+    app: &SonydyApp,
+    expanded: bool,
+    shuffle: gpui::Hsla,
+    repeat_icon: &'static str,
+    repeat: gpui::Hsla,
+    palette: &ThemePalette,
+    cx: &mut Context<SonydyApp>,
+) -> gpui::Div {
+    let (outer, inner, center, gap) = if expanded {
+        (36., 46., 60., 9.)
+    } else {
+        (32., 40., 52., 7.)
+    };
+    let circle = |id: &'static str, icon, size, glyph, color, selected| {
+        icon_button(id, icon, glyph, size, color, palette)
+            .flex_shrink_0()
+            .border_1()
+            .border_color(if selected { palette.tinted_border } else { palette.border_strong })
+            .bg(if selected { palette.accent_soft } else { palette.surface_elevated })
+    };
+    div().w_full().flex().items_center().justify_center().gap(px(gap))
+        .child(circle("wide-shuffle", "icons/shuffle.svg", outer, 15., shuffle, app.settings.shuffle)
+            .on_click(cx.listener(|this, _, _, cx| {
+                cx.stop_propagation();
+                this.toggle_shuffle();
+                cx.notify();
+            })))
+        .child(circle("wide-prev", "icons/prev.svg", inner, 20., palette.text_primary, false)
+            .on_click(cx.listener(|this, _, _, cx| {
+                cx.stop_propagation();
+                this.prev_track();
+                cx.notify();
+            })))
+        .child(play_circle_button("wide-play-toggle", app.playback.is_playing, center, palette)
+            .flex_shrink_0()
+            .when(!palette.no_shadows, |d| d.shadow(vec![gpui::BoxShadow {
+                color: palette.accent.opacity(0.23),
+                offset: gpui::point(px(0.), px(4.)),
+                blur_radius: px(14.),
+                spread_radius: px(0.),
+            }]))
+            .on_click(cx.listener(|this, _, _, cx| {
+                cx.stop_propagation();
+                this.toggle_play();
+                cx.notify();
+            })))
+        .child(circle("wide-next", "icons/next.svg", inner, 20., palette.text_primary, false)
+            .on_click(cx.listener(|this, _, _, cx| {
+                cx.stop_propagation();
+                this.next_track();
+                cx.notify();
+            })))
+        .child(circle("wide-repeat", repeat_icon, outer, 15., repeat, app.settings.repeat != RepeatMode::Off)
+            .on_click(cx.listener(|this, _, _, cx| {
+                cx.stop_propagation();
+                this.cycle_repeat();
+                cx.notify();
+            })))
 }

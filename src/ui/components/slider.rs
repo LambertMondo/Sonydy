@@ -142,3 +142,45 @@ where
             }
         })
 }
+
+fn volume_at(y: f32, top: f32, height: f32) -> f32 {
+    (1. - (y - top) / height.max(1.)).clamp(0., 1.)
+}
+
+pub fn vertical_volume(
+    ratio: f32,
+    palette: &ThemePalette,
+    change: impl Fn(f32, &mut gpui::App) + 'static,
+) -> impl IntoElement {
+    let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
+    let zone = bounds.clone();
+    let update = Rc::new(move |y: Pixels, cx: &mut gpui::App| {
+        let b = bounds.get();
+        change(volume_at(y.into(), b.origin.y.into(), b.size.height.into()), cx);
+    });
+    let drag = update.clone();
+    let ratio = ratio.clamp(0., 1.);
+    div().id("vertical-volume").relative().w_full().h(px(120.)).flex()
+        .justify_center().cursor_pointer()
+        .child(canvas(move |b, _, _| zone.set(b), |_,_,_,_|{}).absolute().inset_0())
+        .child(div().relative().w(px(5.)).h_full().bg(palette.slider_track).rounded_full()
+            .child(div().absolute().bottom_0().w_full().h(relative(ratio)).rounded_full().bg(palette.accent))
+            .child(div().absolute().left(px(-4.5)).bottom(relative(ratio)).mb(px(-7.))
+                .size(px(14.)).rounded_full().bg(palette.text_primary)))
+        .on_mouse_down(MouseButton::Left, move |ev, _, cx| {
+            cx.stop_propagation();
+            update(ev.position.y, cx);
+        })
+        .on_mouse_move(move |ev, _, cx| {
+            if ev.pressed_button == Some(MouseButton::Left) {
+                drag(ev.position.y, cx);
+            }
+        })
+}
+
+#[test]
+fn vertical_volume_has_silent_bottom_and_full_top() {
+    assert_eq!(volume_at(0., 10., 120.), 1.);
+    assert_eq!(volume_at(70., 10., 120.), 0.5);
+    assert_eq!(volume_at(155., 10., 120.), 0.);
+}

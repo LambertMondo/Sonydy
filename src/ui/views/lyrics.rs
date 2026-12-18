@@ -89,15 +89,26 @@ fn load(path: &Path) -> Vec<Line> {
 #[derive(Default)]
 pub struct Lyrics {
     pub open: bool,
+    pub side: Option<bool>,
     track: Option<i64>,
     lines: Option<Vec<Line>>,
     scroll: ScrollHandle,
     active: Option<usize>,
 }
 
+impl Lyrics {
+    pub fn available(&self) -> bool {
+        self.lines.as_ref().is_some_and(|lines| !lines.is_empty())
+    }
+
+    pub fn beside_cover(&self, width: f32) -> bool {
+        width >= 920. && self.available() && self.side.unwrap_or(true)
+    }
+}
+
 impl SonydyApp {
     pub fn refresh_lyrics(&mut self, cx: &mut Context<Self>) {
-        if !self.now_playing_open || !self.lyrics.open {
+        if !self.now_playing_open {
             if self.lyrics.open || self.lyrics.track.is_some() {
                 self.lyrics = Lyrics::default();
             }
@@ -106,7 +117,7 @@ impl SonydyApp {
         let id = self.current_track_id;
         if self.lyrics.track != id {
             self.lyrics = Lyrics {
-                open: true,
+                open: false,
                 track: id,
                 ..Default::default()
             };
@@ -158,7 +169,7 @@ pub fn view(
         .overflow_y_scroll()
         .text_color(palette.text_secondary);
     match &state.lines {
-        None if state.track.is_some() => panel.child("Lecture des paroles…"),
+        None if state.track.is_some() => panel.child(crate::i18n::tr("Lecture des paroles…", "Loading lyrics…")),
         Some(lines) if !lines.is_empty() => {
             for (i,(time,text)) in lines.iter().enumerate() {
                 panel = panel.child(div().id(("verse",i)).py(px(6.)).text_size(px(18.))
@@ -171,7 +182,7 @@ pub fn view(
             }
             panel
         }
-        _ => panel.child("Aucune parole intégrée ou associée. Placez un fichier .lrc, _private.lrc ou .txt à côté du morceau avec le même nom."),
+        _ => panel.child(crate::i18n::tr("Aucune parole intégrée ou associée. Placez un fichier .lrc, _private.lrc ou .txt à côté du morceau avec le même nom.", "No lyrics found. Place a matching .lrc, _private.lrc or .txt file next to the track.")),
     }
 }
 
@@ -198,4 +209,18 @@ fn private_sidecar_and_exact_match_priority() {
     assert_eq!(load(&song)[0].1.as_ref(), "Refrain");
     std::fs::write(song.with_extension("lrc"), "[00:13]Couplet").unwrap();
     assert_eq!(load(&song)[0].0, Some(13.));
+}
+
+#[test]
+fn only_show_lyrics_when_loaded_and_respect_panel_choice() {
+    let mut lyrics = Lyrics::default();
+    assert!(!lyrics.available());
+    lyrics.lines = Some(Vec::new());
+    assert!(!lyrics.beside_cover(1200.));
+    lyrics.lines = Some(parse("[00:01]Music"));
+    assert!(lyrics.available());
+    assert!(!lyrics.beside_cover(500.));
+    assert!(lyrics.beside_cover(1200.));
+    lyrics.side = Some(false);
+    assert!(!lyrics.beside_cover(1200.));
 }

@@ -1,9 +1,8 @@
 use crate::theme::{rgba_u8, Radii, ThemePalette};
 use gpui::{
-    div, linear_color_stop, linear_gradient, prelude::*, px, svg, Animation, AnimationExt,
-    AnyElement, Div, ElementId, Hsla, SharedString, Stateful, Svg,
+    div, linear_color_stop, linear_gradient, prelude::*, px, svg, AnyElement, Div, ElementId, Hsla,
+    SharedString, Stateful, Svg,
 };
-use std::time::Duration;
 
 pub fn icon_svg(path: &'static str, size_px: f32, color: Hsla) -> Svg {
     svg()
@@ -203,40 +202,50 @@ pub fn danger_primary_button(
         .child(label.into())
 }
 
-/// Micro-égaliseur 4 barres centrées : animé en continu (boucle harmonique fluide) pendant la lecture,
-/// posé et immobile (0 % CPU) en pause.
-pub fn eq_bars(id: impl Into<ElementId>, is_playing: bool, color: Hsla) -> AnyElement {
-    let bars = move |phase: f32| {
-        let mut row = div()
-            .h(px(20.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .gap(px(2.));
-        for (i, max) in [8., 17., 12., 20.].into_iter().enumerate() {
-            let amplitude = if is_playing {
-                0.5 + 0.5 * (phase + i as f32 * 1.1).cos()
-            } else {
-                1.
-            };
-            row = row.child(
-                div()
-                    .w(px(3.))
-                    .h(px(4. + (max - 4.) * amplitude))
-                    .rounded_full()
-                    .bg(color),
-            );
+const HEIGHTS: [f32; 4] = [8., 17., 12., 20.];
+
+fn equalizer_scale(seconds: f32, index: f32) -> f32 {
+    let max = HEIGHTS[index as usize];
+    let phase = seconds * std::f32::consts::TAU / 1.04 + index * 1.1;
+    (4. + (max - 4.) * (0.5 + 0.5 * phase.cos())) / max
+}
+
+#[test]
+fn equalizer_keeps_original_period_and_amplitudes() {
+    for (i, height) in HEIGHTS.into_iter().enumerate() {
+        for step in 0..104 {
+            let time = step as f32 / 100.;
+            let scale = equalizer_scale(time, i as f32);
+            assert!((4.0..=height).contains(&(height * scale)));
+            assert!((equalizer_scale(time + 1.04, i as f32) - scale).abs() < 0.00001);
         }
-        row
-    };
-    if !is_playing {
-        return bars(0.).into_any_element();
     }
+}
+
+/// Les quatre barres gardent la même emprise. Seule leur hauteur peinte varie en lecture.
+pub fn eq_bars(id: impl Into<ElementId>, is_playing: bool, color: Hsla) -> AnyElement {
     div()
-        .with_animation(
-            id,
-            Animation::new(Duration::from_millis(1040)).repeat(),
-            move |d, t| d.child(bars(t * std::f32::consts::TAU)),
+        .id(id)
+        .w(px(18.))
+        .h(px(20.))
+        .child(
+            gpui::canvas(
+                |_, _, _| (),
+                move |bounds, _, window, _| {
+                    for (i, height) in HEIGHTS.into_iter().enumerate() {
+                        let origin = bounds.origin
+                            + gpui::point(px(i as f32 * 5.), px((20. - height) * 0.5));
+                        let rect = gpui::Bounds::new(origin, gpui::size(px(3.), px(height)));
+                        let bar = gpui::fill(rect, color).corner_radii(px(1.5));
+                        if is_playing {
+                            window.paint_animated_height(bar, i as f32, equalizer_scale);
+                        } else {
+                            window.paint_quad(bar);
+                        }
+                    }
+                },
+            )
+            .size_full(),
         )
         .into_any_element()
 }

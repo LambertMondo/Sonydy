@@ -32,14 +32,18 @@ pub fn render_now_playing_view(
 ) -> impl IntoElement {
     let is_mobile = layout == LayoutMode::Mobile;
     let is_desktop = layout.is_desktop_like();
-    let show_side_queue = is_desktop && !app.queue_panel_hidden;
+    let wide_lyrics = is_desktop && stage_w >= 920.;
+    let side_lyrics = wide_lyrics && app.lyrics.beside_cover(stage_w);
+    let inline_lyrics = !wide_lyrics && app.lyrics.open && app.lyrics.available();
+    let show_side_queue = is_desktop && !app.queue_panel_hidden && !side_lyrics;
+    let lyrics_w = (stage_w * 0.44).clamp(360., 580.);
     let show_specs = app.settings.show_format_badges;
 
-    let current = app.current_track().cloned();
+    let current = app.current_track();
     let title = current
         .as_ref()
-        .map(|t| t.title.clone())
-        .unwrap_or_else(|| "Aucun morceau en lecture".to_string());
+        .map(|t| crate::i18n::title(&t.title).to_owned())
+        .unwrap_or_else(|| crate::i18n::tr("Aucun morceau en lecture", "No track playing").to_string());
     let specs = current
         .as_ref()
         .map(|t| t.specs_label())
@@ -79,24 +83,25 @@ pub fn render_now_playing_view(
     // Adaptation verticale et horizontale stricte : zéro chevauchement même à la taille minimale (380×620)
     let tight_v = stage_h < 630.0;
     let queue_w = if show_side_queue {
-        app.effective_queue_panel_width(stage_w)
+        app.effective_queue_panel_width(stage_w).min((stage_w - 414.).max(240.))
     } else {
         0.0
     };
-    let left_stage_w = if show_side_queue {
+    let left_stage_w = if side_lyrics {
+        stage_w - lyrics_w
+    } else if show_side_queue {
         (stage_w - queue_w - 24.0).max(280.0)
     } else {
         stage_w
     };
     // La pochette reste fixe et rigide (seule son ombre colorée pulse autour)
-    let tools_on_top = is_desktop && left_stage_w >= 600.;
     let overhead_v = if is_desktop {
-        (if tools_on_top { 310. } else { 363. }) + (if show_specs { 30.0 } else { 0.0 })
+        373.0 + (if show_specs { 30.0 } else { 0.0 })
     } else {
-        (if tight_v { 320.0 } else { 346.0 }) + (if show_specs { 28.0 } else { 0.0 })
+        (if tight_v { 330.0 } else { 356.0 }) + (if show_specs { 28.0 } else { 0.0 })
     };
     let max_art = match layout {
-        LayoutMode::Wide => (stage_h * 0.45).clamp(220., 380.),
+        LayoutMode::Wide => (stage_h * 0.48).clamp(220., 468.),
         LayoutMode::Desktop => 348.0,
         LayoutMode::Tablet => 340.0,
         LayoutMode::Mobile => 316.0,
@@ -126,7 +131,7 @@ pub fn render_now_playing_view(
     let border_hover = palette.border_hover;
 
     let queue_count_label = if q_filter.is_empty() {
-        format!("{total_queue_len} titres")
+        crate::i18n::tracks(total_queue_len)
     } else {
         format!("{filtered_len} / {total_queue_len}")
     };
@@ -260,7 +265,7 @@ pub fn render_now_playing_view(
                 .flex_col()
                 .gap(px(if tight_v { 8.0 } else { 12.0 }))
                 .when(
-                    !is_mobile && !app.lyrics.open && app.halo.textures.is_some(),
+                    !is_mobile && !inline_lyrics && app.halo.textures.is_some(),
                     |d| {
                         d.child(crate::ui::components::artwork::backdrop(
                             app,
@@ -284,7 +289,7 @@ pub fn render_now_playing_view(
                             glass_button(
                                 "np-close-btn",
                                 Some("icons/chevron-down.svg"),
-                                "Bibliothèque",
+                                crate::i18n::tr("Bibliothèque", "Library"),
                                 palette,
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -293,24 +298,27 @@ pub fn render_now_playing_view(
                                 cx.notify();
                             })),
                         )
-                        .child(
-                            glass_button(
+                        .when(app.lyrics.available(), |d| {
+                            d.child(glass_button(
                                 "lyrics-toggle",
                                 None,
-                                if app.lyrics.open {
-                                    "Pochette"
-                                } else {
-                                    "Paroles"
-                                },
+                                if side_lyrics { crate::i18n::tr("Masquer les paroles", "Hide lyrics") }
+                                else if inline_lyrics { crate::i18n::tr("Pochette", "Cover") }
+                                else { crate::i18n::tr("Paroles", "Lyrics") },
                                 palette,
                             )
-                            .on_click(cx.listener(|this, _, _, cx| {
+                            .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
-                                this.lyrics.open = !this.lyrics.open;
+                                if wide_lyrics {
+                                    this.lyrics.side = Some(!side_lyrics);
+                                    this.queue_panel_hidden = true;
+                                    this.lyrics.open = false;
+                                } else {
+                                    this.lyrics.open = !this.lyrics.open;
+                                }
                                 cx.notify();
-                            })),
-                        )
-                        .when(tools_on_top, |d| d.child(audio_tools(cx)))
+                            })))
+                        })
                         .when(is_desktop, |d| {
                             d.child(
                                 div()
@@ -334,9 +342,10 @@ pub fn render_now_playing_view(
                                     .gap(px(7.0))
                                     .cursor_pointer()
                                     .hover(move |s| s.border_color(border_hover))
-                                    .on_click(cx.listener(|this, _, _, cx| {
+                                    .on_click(cx.listener(move |this, _, _, cx| {
                                         cx.stop_propagation();
-                                        this.toggle_queue_panel_hidden();
+                                        this.lyrics.side = Some(false);
+                                        this.queue_panel_hidden = show_side_queue;
                                         cx.notify();
                                     }))
                                     .child(icon_svg(
@@ -357,10 +366,10 @@ pub fn render_now_playing_view(
                                             } else {
                                                 palette.text_primary
                                             })
-                                            .child(if show_side_queue {
-                                                "File"
+                                            .child(if show_side_queue || left_stage_w < 620. {
+                                                crate::i18n::tr("File", "Queue")
                                             } else {
-                                                "Afficher la file"
+                                                crate::i18n::tr("Afficher la file", "Show queue")
                                             }),
                                     ),
                             )
@@ -383,10 +392,10 @@ pub fn render_now_playing_view(
                         } else {
                             18.0
                         }))
-                        .when(app.lyrics.open, |d| {
+                        .when(inline_lyrics, |d| {
                             d.child(super::lyrics::view(app, art_size, palette, cx))
                         })
-                        .when(!app.lyrics.open, |d| {
+                        .when(!inline_lyrics, |d| {
                             d.child(
                                 div()
                                     .w(px(art_size))
@@ -427,7 +436,7 @@ pub fn render_now_playing_view(
                             crate::ui::layout::player_bar::playback_controls(
                                 app, true, is_desktop, palette, cx,
                             )
-                            .when(is_desktop && !tools_on_top, |d| {
+                            .when(is_desktop, |d| {
                                 d.child(div().mx_auto().child(audio_tools(cx)))
                             })
                             .with_animation(
@@ -438,16 +447,16 @@ pub fn render_now_playing_view(
                             ),
                         ),
                 )
-                // Pied mobile / tablette : [+ playlist] — [∧ File] — [♥ favori] sur la même ligne
+                // Actions du mini-lecteur
                 .when(!is_desktop, |d| {
                     d.child(
                         div()
-                            .w_full()
+                            .relative().w_full()
                             .flex_shrink_0()
                             .flex()
                             .items_center()
                             .justify_center()
-                            .gap(px(12.0))
+                            .gap(px(9.0))
                             .when_some(current_id, |d, tid| {
                                 d.child(
                                     div()
@@ -503,7 +512,7 @@ pub fn render_now_playing_view(
                                             .text_size(px(13.0))
                                             .font_weight(gpui::FontWeight::SEMIBOLD)
                                             .text_color(palette.text_primary)
-                                            .child("File"),
+                                            .child(crate::i18n::tr("File", "Queue")),
                                     )
                                     .child(
                                         div()
@@ -544,10 +553,16 @@ pub fn render_now_playing_view(
                                             },
                                         )),
                                 )
-                            }),
+                            })
+                            .child(div().absolute().right_0().child(mini_volume(app, vol_ratio, palette, cx))),
                     )
                 }),
         )
+        .when(side_lyrics, |d| {
+            d.child(div().w(px(lyrics_w)).h_full().flex_shrink_0()
+                .flex().flex_col().justify_center().px(px(32.))
+                .child(super::lyrics::view(app, (stage_h - 144.).clamp(180., 640.), palette, cx)))
+        })
         // Poignée de redimensionnement libre + Panneau flottant circulaire File d'attente (Desktop)
         .when(show_side_queue, |d| {
             d.child(
@@ -632,7 +647,7 @@ pub fn render_now_playing_view(
                                                     .text_size(px(16.0))
                                                     .font_weight(gpui::FontWeight::BOLD)
                                                     .text_color(palette.text_primary)
-                                                    .child("File d'attente"),
+                                                    .child(crate::i18n::tr("File d'attente", "Queue")),
                                             )
                                             .child(
                                                 div()
@@ -765,7 +780,7 @@ pub fn render_now_playing_view(
                                                     .text_size(px(16.5))
                                                     .font_weight(gpui::FontWeight::EXTRA_BOLD)
                                                     .text_color(palette.text_primary)
-                                                    .child("File d'attente"),
+                                                    .child(crate::i18n::tr("File d'attente", "Queue")),
                                             )
                                             .child(
                                                 div()
@@ -857,7 +872,7 @@ fn render_queue_search_field(
     let focused = app.active_input == ActiveInput::QueueSearch;
     let is_placeholder = app.queue_search_query.is_empty() && !focused;
     let display = if is_placeholder {
-        "Rechercher dans la file…".to_string()
+        crate::i18n::tr("Rechercher dans la file…", "Search queue…").to_string()
     } else if focused {
         format!("{}|", app.queue_search_query)
     } else {
@@ -1004,7 +1019,7 @@ pub fn build_virtualized_queue(
             .justify_center()
             .text_size(px(13.2))
             .text_color(palette.text_muted)
-            .child("Aucun morceau correspondant dans la file")
+            .child(crate::i18n::tr("Aucun morceau correspondant dans la file", "No matching tracks in the queue"))
             .into_any_element();
     }
 
@@ -1173,7 +1188,7 @@ pub fn build_virtualized_queue(
                                                                     cx.notify();
                                                                 },
                                                             ))
-                                                            .child(t.artist.clone()),
+                                                            .child(crate::i18n::artist(&t.artist).to_owned()),
                                                     ),
                                             )
                                             .child(
@@ -1366,4 +1381,36 @@ fn scrub_queue_to_y(
     let max_start = count.saturating_sub(vis_len);
     let target = (y_ratio * max_start as f32).round() as usize;
     scroll_handle.scroll_to_item(target.min(count.saturating_sub(1)), ScrollStrategy::Top);
+}
+
+fn mini_volume(app: &SonydyApp, ratio: f32, palette: &ThemePalette, cx: &mut Context<SonydyApp>) -> impl IntoElement {
+    let open = app.mini_volume_open;
+    let handle = cx.entity();
+    div().id("mini-volume").relative().size(px(38.)).flex_shrink_0()
+        .child(icon_button("mini-volume-toggle",
+            if ratio < 0.001 { "icons/volume-mute.svg" } else { "icons/volume.svg" },
+            17., 38., if open { palette.accent } else { palette.text_primary }, palette)
+            .bg(palette.surface_elevated).border_1().border_color(palette.border_strong)
+            .on_click(cx.listener(|this, _, _, cx| {
+                cx.stop_propagation();
+                this.mini_volume_open = !this.mini_volume_open;
+                cx.notify();
+            })))
+        .when(open, |d| d.child(
+            div().id("mini-volume-popover").absolute().bottom_0().right_0()
+                .pb(px(46.)).w(px(38.))
+                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                    this.mini_volume_open = false;
+                    cx.notify();
+                }))
+                .child(div().id("mini-volume-track").occlude().rounded_full().w_full()
+                    .bg(palette.surface_elevated).border_1().border_color(palette.border_strong)
+                    .py(px(14.)).shadow_md()
+                    .child(crate::ui::components::slider::vertical_volume(ratio, palette, move |r, cx| {
+                        handle.update(cx, |this, cx| {
+                            this.set_volume(r);
+                            cx.notify();
+                        });
+                    })))
+        ))
 }

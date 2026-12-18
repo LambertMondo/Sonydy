@@ -1,6 +1,6 @@
 //! Textures du morceau actif. Le filtrage est fait une fois hors du thread de rendu.
 use crate::app::SonydyApp;
-use crate::library::artwork::{blurred_colors, ensure_blurred_artwork, resolve_display_artwork};
+use crate::library::artwork::{ensure_blurred_artwork, resolve_display_artwork};
 use gpui::{Context, RenderImage, Window};
 use image::{RgbImage, Rgba, RgbaImage, imageops::FilterType};
 use std::{
@@ -17,15 +17,14 @@ pub struct Halo {
 pub struct Textures {
     rest: Arc<RenderImage>,
     peak: Arc<RenderImage>,
-    pub transport: Arc<RenderImage>,
     pub dock: Arc<RenderImage>,
 }
 
 impl SonydyApp {
-    pub fn refresh_halo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn refresh_halo(&mut self, visible: bool, window: &mut Window, cx: &mut Context<Self>) {
         let source = self
             .current_track()
-            .filter(|_| self.settings.ambient_glow)
+            .filter(|_| visible && self.settings.ambient_glow)
             .and_then(|t| t.artwork_path.as_ref());
         if source == self.halo.source.as_ref() {
             return;
@@ -33,8 +32,8 @@ impl SonydyApp {
         let source = source.cloned();
         self.halo.source = source.clone();
         if let Some(old) = self.halo.textures.take() {
-            for image in [old.rest, old.peak, old.transport, old.dock] {
-                cx.drop_image(image, Some(window));
+            for image in [old.rest, old.peak, old.dock] {
+                self.image_cache.update(cx, |cache, cx| cache.schedule_drop(image, window, cx));
             }
         }
         let Some(path) = source else { return };
@@ -63,7 +62,6 @@ impl Textures {
         let panel = image::open(ensure_blurred_artwork(&square)?)
             .ok()?
             .into_rgb8();
-        let strip = blurred_colors(&image::open(square).ok()?, 3., 2.);
         let render = |image| Arc::new(RenderImage::new([image::Frame::new(image)]));
         let dock = RgbaImage::from_fn(128, 24, |x, y| {
             let [r, g, b] = panel.get_pixel(x + 8, y + 60).0;
@@ -72,9 +70,8 @@ impl Textures {
         });
         Some(Self {
             dock: render(dock),
-            rest: render(project(&panel, 1.08, false)),
-            peak: render(project(&panel, 1.22, false)),
-            transport: render(project(&strip, 1.14, true)),
+            rest: render(project(&panel, 1.08)),
+            peak: render(project(&panel, 1.22)),
         })
     }
 
@@ -89,33 +86,24 @@ impl Textures {
     }
 }
 
-fn project(source: &RgbImage, zoom: f32, strip: bool) -> RgbaImage {
-    let (w, h) = if strip { (192, 42) } else { (96, 96) };
+fn project(source: &RgbImage, zoom: f32) -> RgbaImage {
+    let (w, h) = (96, 96);
     let side = (w as f32 * zoom).round() as u32;
     let scaled = image::imageops::resize(source, side, side, FilterType::Triangle);
     RgbaImage::from_fn(w, h, |x, y| {
         let [b, g, r] = scaled.get_pixel(x + (side - w) / 2, y + (side - h) / 2).0;
         let nx = ((x as f32 + 0.5) / w as f32 - 0.5).abs();
         let ny = ((y as f32 + 0.5) / h as f32 - 0.5).abs();
-        let alpha = if strip {
-            // Masque radial elliptique CSS, transparent à 73 % du rayon vers les coins.
-            (1. - nx.hypot(ny) * std::f32::consts::SQRT_2 / 0.73).max(0.)
-        } else {
-            // Un flou CSS prend aussi en compte les pixels transparents hors de la pochette.
-            let edge = |v: f32| 1. / (1. + (-16. * (0.5 - v / zoom)).exp());
-            edge(nx) * edge(ny)
-        };
+        let edge = |v: f32| 1. / (1. + (-16. * (0.5 - v / zoom)).exp());
+        let alpha = edge(nx) * edge(ny);
         Rgba([r, g, b, (alpha * 255.).round() as u8])
     })
 }
 
 #[test]
-fn transport_samples_middle_and_fades_at_edges() {
-    let cover = RgbImage::from_fn(56, 56, |_, y| image::Rgb([255, (y * 4) as u8, 0]));
-    let glow = project(&cover, 1.14, true);
-    assert_eq!(glow.get_pixel(0, 0)[3], 0);
-    let middle = glow.get_pixel(96, 21);
-    assert_eq!(middle[2], 255);
-    assert!((105..120).contains(&middle[1]));
-    assert!(middle[3] > 245);
+fn panel_fades_towards_edges() {
+    let cover = RgbImage::from_pixel(56, 56, image::Rgb([255, 0, 0]));
+    let glow = project(&cover, 1.08);
+    assert_eq!(glow.get_pixel(48, 48)[2], 255);
+    assert!(glow.get_pixel(0, 0)[3] < glow.get_pixel(48, 48)[3]);
 }
