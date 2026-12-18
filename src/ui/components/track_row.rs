@@ -2,12 +2,12 @@ use crate::app::SonydyApp;
 use crate::models::{AllTracksSort, ListDensity, Track};
 use crate::theme::{Radii, ThemePalette};
 use crate::ui::components::artwork::artwork_box;
-use crate::ui::components::button::{eq_bars, icon_button, icon_svg};
+use crate::ui::components::button::{eq_bars, icon_button, icon_svg, tip};
 use crate::ui::components::glass_panel::{format_badge, glass_card};
 use crate::ui::layout::LayoutMode;
 use gpui::{
     canvas, div, ease_out_quint, prelude::*, px, uniform_list, Animation, AnimationExt, Context,
-    ElementId, IntoElement, Render, SharedString, Window,
+    ElementId, IntoElement, SharedString,
 };
 use std::rc::Rc;
 use std::time::Duration;
@@ -17,27 +17,6 @@ pub struct TrackRowOptions {
     pub show_rank: bool,
     pub playlist_id: Option<i64>,
     pub context_queue: Rc<Vec<i64>>,
-}
-
-struct TrackTitleTooltip(SharedString, ThemePalette);
-
-impl Render for TrackTitleTooltip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .max_w(px(360.0))
-            .px(px(10.0))
-            .py(px(6.0))
-            .rounded(px(Radii::CONTROL))
-            .border_1()
-            .border_color(self.1.border)
-            .bg(gpui::Hsla {
-                a: 1.0,
-                ..self.1.surface_elevated
-            })
-            .text_size(px(12.0))
-            .text_color(self.1.text_primary)
-            .child(self.0.clone())
-    }
 }
 
 /// One line of text that ends with an ellipsis when it overflows, with the full text in a tooltip.
@@ -62,10 +41,7 @@ pub fn title_line(
         .w_full()
         .h(line_height)
         .overflow_hidden()
-        .tooltip(move |_, cx| {
-            cx.new(|_| TrackTitleTooltip(full_title.clone(), palette))
-                .into()
-        })
+        .tooltip(tip(full_title, &palette))
         .child(
             canvas(
                 // Font from the base style: GPUI's hover style replaces the whole

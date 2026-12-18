@@ -1,7 +1,7 @@
 use crate::app::{ActiveInput, SonydyApp};
 use crate::theme::{rgba_u8, Radii, ThemePalette};
 use crate::ui::components::artwork::{artwork_box, artwork_box_pulsing};
-use crate::ui::components::button::{eq_bars, glass_button, icon_button, icon_svg};
+use crate::ui::components::button::{eq_bars, glass_button, icon_button, icon_svg, tip};
 use crate::ui::components::glass_panel::format_badge;
 use crate::ui::components::slider::interactive_slider;
 use crate::ui::components::track_row::ellipsized_line;
@@ -145,8 +145,23 @@ pub fn render_now_playing_view(
         .wrapping_mul(100_003)
         .wrapping_add(current_id.unwrap_or(0) as usize);
 
+    // Desktop: every secondary action sits in one pill under the transport,
+    // instead of pills spread across the top of a wide stage.
     let audio_tools = |cx: &mut Context<SonydyApp>| {
         let vol_handle = cx.entity().clone();
+        let lyrics_shown = side_lyrics || inline_lyrics;
+        let toggle = |id: &'static str, icon: &'static str, on: bool, label: &'static str| {
+            icon_button(
+                id,
+                icon,
+                15.5,
+                32.0,
+                if on { palette.accent } else { palette.text_secondary },
+                palette,
+            )
+            .when(on, |b| b.bg(palette.accent_soft))
+            .tooltip(tip(label, palette))
+        };
         div()
             .px(px(12.0))
             .py(px(1.0))
@@ -167,14 +182,50 @@ pub fn render_now_playing_view(
                         palette.text_secondary,
                         palette,
                     )
+                    .tooltip(tip(crate::i18n::tr("Ajouter à une playlist", "Add to playlist"), palette))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         this.open_add_to_playlist_modal(tid);
                         cx.notify();
                     })),
                 )
-                .child(div().w(px(1.0)).h(px(18.0)).bg(palette.border_strong))
             })
+            .when(app.lyrics.available(), |bar| {
+                bar.child(
+                    toggle(
+                        "np-lyrics-toggle",
+                        "icons/lyrics.svg",
+                        lyrics_shown,
+                        crate::i18n::tr("Paroles", "Lyrics"),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        if wide_lyrics {
+                            this.lyrics.side = Some(!side_lyrics);
+                            this.queue_panel_hidden = true;
+                            this.lyrics.open = false;
+                        } else {
+                            this.lyrics.open = !this.lyrics.open;
+                        }
+                        cx.notify();
+                    })),
+                )
+            })
+            .child(
+                toggle(
+                    "np-queue-toggle",
+                    "icons/queue.svg",
+                    show_side_queue,
+                    crate::i18n::tr("File d'attente", "Queue"),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.lyrics.side = Some(false);
+                    this.queue_panel_hidden = show_side_queue;
+                    cx.notify();
+                })),
+            )
+            .child(div().w(px(1.0)).h(px(18.0)).bg(palette.border_strong))
             .child(
                 icon_button(
                     "np-mute",
@@ -286,7 +337,6 @@ pub fn render_now_playing_view(
                         .items_center()
                         .gap(px(10.0))
                         .when(!is_desktop, |d| d.justify_center())
-                        .when(is_desktop, |d| d.justify_between())
                         .child(
                             glass_button(
                                 "np-close-btn",
@@ -300,81 +350,20 @@ pub fn render_now_playing_view(
                                 cx.notify();
                             })),
                         )
-                        .when(app.lyrics.available(), |d| {
+                        // On desktop, Lyrics and Queue live in the pill under the transport.
+                        .when(!is_desktop && app.lyrics.available(), |d| {
                             d.child(glass_button(
                                 "lyrics-toggle",
                                 None,
-                                if side_lyrics { crate::i18n::tr("Masquer les paroles", "Hide lyrics") }
-                                else if inline_lyrics { crate::i18n::tr("Pochette", "Cover") }
+                                if inline_lyrics { crate::i18n::tr("Pochette", "Cover") }
                                 else { crate::i18n::tr("Paroles", "Lyrics") },
                                 palette,
                             )
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
-                                if wide_lyrics {
-                                    this.lyrics.side = Some(!side_lyrics);
-                                    this.queue_panel_hidden = true;
-                                    this.lyrics.open = false;
-                                } else {
-                                    this.lyrics.open = !this.lyrics.open;
-                                }
+                                this.lyrics.open = !this.lyrics.open;
                                 cx.notify();
                             })))
-                        })
-                        .when(is_desktop, |d| {
-                            d.child(
-                                div()
-                                    .id("np-toggle-queue-panel")
-                                    .h(px(36.0))
-                                    .px(px(13.0))
-                                    .rounded(px(Radii::PILL))
-                                    .bg(if show_side_queue {
-                                        palette.surface
-                                    } else {
-                                        palette.surface_elevated
-                                    })
-                                    .border_1()
-                                    .border_color(if show_side_queue {
-                                        palette.tinted_border
-                                    } else {
-                                        palette.border_strong
-                                    })
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(7.0))
-                                    .cursor_pointer()
-                                    .hover(move |s| s.border_color(border_hover))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.lyrics.side = Some(false);
-                                        this.queue_panel_hidden = show_side_queue;
-                                        cx.notify();
-                                    }))
-                                    .child(icon_svg(
-                                        "icons/queue.svg",
-                                        14.5,
-                                        if show_side_queue {
-                                            palette.accent
-                                        } else {
-                                            palette.text_primary
-                                        },
-                                    ))
-                                    .child(
-                                        div()
-                                            .text_size(px(12.6))
-                                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                                            .text_color(if show_side_queue {
-                                                palette.accent
-                                            } else {
-                                                palette.text_primary
-                                            })
-                                            .child(if show_side_queue || left_stage_w < 620. {
-                                                crate::i18n::tr("File", "Queue")
-                                            } else {
-                                                crate::i18n::tr("Afficher la file", "Show queue")
-                                            }),
-                                    ),
-                            )
                         }),
                 )
                 // Center: growing cover (68 % → 100 %) + beat bounce and pulsing colored shadow

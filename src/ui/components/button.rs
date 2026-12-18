@@ -1,8 +1,40 @@
 use crate::theme::{rgba_u8, Radii, ThemePalette};
 use gpui::{
-    div, linear_color_stop, linear_gradient, prelude::*, px, svg, AnyElement, Div, ElementId, Hsla,
-    SharedString, Stateful, Svg,
+    div, linear_color_stop, linear_gradient, prelude::*, px, svg, AnyElement, AnyView, App,
+    Context, Div, ElementId, Hsla, Render, SharedString, Stateful, Svg, Window,
 };
+
+/// Small text bubble shown on hover: a full title, or the name of an icon button.
+pub struct Tip(SharedString, ThemePalette);
+
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .max_w(px(360.0))
+            .px(px(10.0))
+            .py(px(6.0))
+            .rounded(px(Radii::CONTROL))
+            .border_1()
+            .border_color(self.1.border)
+            .bg(Hsla {
+                a: 1.0,
+                ..self.1.surface_elevated
+            })
+            .text_size(px(12.0))
+            .text_color(self.1.text_primary)
+            .child(self.0.clone())
+    }
+}
+
+/// Builder for `.tooltip(...)`.
+pub fn tip(
+    text: impl Into<SharedString>,
+    palette: &ThemePalette,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let text = text.into();
+    let palette = *palette;
+    move |_, cx| cx.new(|_| Tip(text.clone(), palette)).into()
+}
 
 pub fn icon_svg(path: &'static str, size_px: f32, color: Hsla) -> Svg {
     svg()
