@@ -7,7 +7,7 @@ use crate::ui::components::button::{
     glass_button, icon_button, icon_svg, play_circle_button, tinted_button, toggle_switch,
 };
 use crate::ui::components::glass_panel::{choice_group, format_badge, glass_card, glass_elevated};
-use crate::ui::components::modal::KEYBOARD_SHORTCUTS;
+use crate::ui::components::modal::keyboard_shortcuts;
 use crate::ui::components::slider::interactive_slider;
 use crate::ui::layout::LayoutMode;
 use gpui::{div, prelude::*, px, Context, IntoElement};
@@ -193,15 +193,15 @@ pub fn render_settings_view(
     let tab_body = match active_tab {
         SettingsTab::Appearance => {
             // Aperçu en direct du lecteur flottant (compense le masquage du dock dans Paramètres)
-            let cur_track = app.current_track().cloned();
+            let cur_track = app.current_track();
             let preview_title = cur_track
                 .as_ref()
-                .map(|t| t.title.clone())
-                .unwrap_or_else(|| "Votre musique en cours".to_string());
+                .map(|t| crate::i18n::title(&t.title).to_owned())
+                .unwrap_or_else(|| crate::i18n::tr("Votre musique en cours", "Your current track").to_string());
             let preview_artist = cur_track
                 .as_ref()
-                .map(|t| t.artist.clone())
-                .unwrap_or_else(|| "Artiste".to_string());
+                .map(|t| crate::i18n::artist(&t.artist).to_owned())
+                .unwrap_or_else(|| crate::i18n::tr("Artiste", "Artist").to_string());
             let preview_fmt = cur_track
                 .as_ref()
                 .map(|t| t.format.clone())
@@ -225,13 +225,13 @@ pub fn render_settings_view(
                                 .text_size(px(11.0))
                                 .font_weight(gpui::FontWeight::BOLD)
                                 .text_color(palette.accent)
-                                .child("APERÇU EN DIRECT"),
+                                .child(crate::i18n::tr("APERÇU EN DIRECT", "LIVE PREVIEW")),
                         )
                         .child(
                             div()
                                 .text_size(px(13.0 * scale))
                                 .text_color(palette.text_secondary)
-                                .child("Le thème, la couleur et l’opacité changent dès votre sélection."),
+                                .child(crate::i18n::tr("Le thème, la couleur et l’opacité changent dès votre sélection.", "Changes to theme, color and opacity appear immediately.")),
                         ),
                 )
                 .child(
@@ -486,7 +486,7 @@ pub fn render_settings_view(
                         .flex()
                         .flex_col()
                         .gap(px(9.0))
-                        .child(section_heading("Thèmes & Couleur d'accent", None))
+                        .child(section_heading(crate::i18n::tr("Thèmes & Couleur d'accent", "Themes and accent color"), None))
                         .child(
                             choice_group(palette)
                                 .p(px(card_pad))
@@ -505,7 +505,7 @@ pub fn render_settings_view(
                                                 .text_size(px(13.4 * scale))
                                                 .font_weight(gpui::FontWeight::SEMIBOLD)
                                                 .text_color(palette.text_primary)
-                                                .child("Couleur d'accent"),
+                                                .child(crate::i18n::tr("Couleur d'accent", "Accent color")),
                                         )
                                         .child(accent_row),
                                 ),
@@ -516,13 +516,13 @@ pub fn render_settings_view(
                         .flex()
                         .flex_col()
                         .gap(px(9.0))
-                        .child(section_heading("Atmosphère & Lisibilité", None))
+                        .child(section_heading(crate::i18n::tr("Atmosphère & Lisibilité", "Ambience and readability"), None))
                         .child(
                             choice_group(palette)
                                 .child(setting_row(
                                     true,
-                                    "Opacité du lecteur flottant",
-                                    "Ajuste la transparence de la barre de lecture et des fenêtres superposées",
+                                    crate::i18n::tr("Opacité du lecteur flottant", "Floating player opacity"),
+                                    crate::i18n::tr("Ajuste la transparence de la barre de lecture et des fenêtres superposées", "Adjust the transparency of the player bar and overlays"),
                                     div()
                                         .when(stacked, |d| d.w_full()).when(!stacked,|d|d.w(px(205.)))
                                         .flex()
@@ -553,8 +553,8 @@ pub fn render_settings_view(
                                 ))
                                 .child(setting_row(
                                     false,
-                                    "Atmosphère dynamique de la pochette",
-                                    "Diffuse en douceur les couleurs du morceau en cours sur la fenêtre et le lecteur",
+                                    crate::i18n::tr("Atmosphère dynamique de la pochette", "Ambient cover colors"),
+                                    crate::i18n::tr("Diffuse en douceur les couleurs du morceau en cours sur la fenêtre et le lecteur", "Blend the colors of the current artwork into the window and player"),
                                     toggle_switch("opt-ambient", s.ambient_glow, palette)
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             cx.stop_propagation();
@@ -565,8 +565,8 @@ pub fn render_settings_view(
                                 ))
                                 .child(setting_row(
                                     false,
-                                    "Halo rythmique autour de la pochette",
-                                    "Fait pulser l'ombre colorée autour de la pochette au rythme des sous-basses",
+                                    crate::i18n::tr("Halo rythmique autour de la pochette", "Rhythmic cover glow"),
+                                    crate::i18n::tr("Fait pulser l'ombre colorée autour de la pochette au rythme des sous-basses", "Make the colored shadow pulse with the bass"),
                                     toggle_switch("opt-beat-pulse", s.beat_pulse, palette)
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             cx.stop_propagation();
@@ -577,8 +577,8 @@ pub fn render_settings_view(
                                 ))
                                 .child(setting_row(
                                     false,
-                                    "Densité des listes",
-                                    "Espace vertical autour de chaque piste",
+                                    crate::i18n::tr("Densité des listes", "List density"),
+                                    crate::i18n::tr("Espace vertical autour de chaque piste", "Vertical spacing between tracks"),
                                     div()
                                         .flex().flex_wrap().max_w_full()
                                         .gap(px(6.0))
@@ -610,8 +610,8 @@ pub fn render_settings_view(
                                 ))
                                 .child(setting_row(
                                     false,
-                                    "Taille du texte",
-                                    "Adapte l'échelle typographique globale",
+                                    crate::i18n::tr("Taille du texte", "Text size"),
+                                    crate::i18n::tr("Adapte l'échelle typographique globale", "Adjust the text size throughout the app"),
                                     div()
                                         .flex().flex_wrap().max_w_full()
                                         .gap(px(6.0))
@@ -643,8 +643,8 @@ pub fn render_settings_view(
                                 ))
                                 .child(setting_row(
                                     false,
-                                    "Nombre de lectures",
-                                    "Afficher le compteur lorsque la largeur le permet",
+                                    crate::i18n::tr("Nombre de lectures", "Play counts"),
+                                    crate::i18n::tr("Afficher le compteur lorsque la largeur le permet", "Show play counts when there is enough space"),
                                     toggle_switch("opt-counts", s.show_play_counts, palette)
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             cx.stop_propagation();
@@ -655,8 +655,8 @@ pub fn render_settings_view(
                                 ))
                                 .child(setting_row(
                                     false,
-                                    "Afficher les badges de format audio",
-                                    "Affiche FLAC, MP3, OPUS, ALAC, WAV… sur les pistes et le lecteur",
+                                    crate::i18n::tr("Afficher les badges de format audio", "Show audio format badges"),
+                                    crate::i18n::tr("Affiche FLAC, MP3, OPUS, ALAC, WAV… sur les pistes et le lecteur", "Show FLAC, MP3, OPUS, ALAC, WAV and other formats on tracks and in the player"),
                                     toggle_switch("opt-formats", s.show_format_badges, palette)
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             cx.stop_propagation();
@@ -703,7 +703,7 @@ pub fn render_settings_view(
                         this.select_output_device(None);
                         cx.notify();
                     }))
-                    .child("Sortie système par défaut"),
+                    .child(crate::i18n::tr("Sortie système par défaut", "System default")),
             );
 
             for (idx, dev_name) in app.output_devices.iter().enumerate() {
@@ -762,14 +762,14 @@ pub fn render_settings_view(
                         .gap(px(10.0))
                         .when(is_mobile, |d| d.flex_col().items_start())
                         .child(section_heading(
-                            "Sortie audio & Lecture",
-                            Some(format!("Sortie active : {}", app.playback.active_device)),
+                            crate::i18n::tr("Sortie audio & Lecture", "Audio output and playback"),
+                            Some(crate::tf!("Sortie active : {}", "Current output · {}", crate::i18n::output(&app.playback.active_device))),
                         ))
                         .child(
                             tinted_button(
                                 "opt-refresh-dev",
                                 Some("icons/refresh.svg"),
-                                "Actualiser",
+                                crate::i18n::tr("Actualiser", "Refresh"),
                                 palette,
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -792,14 +792,14 @@ pub fn render_settings_view(
                                         .text_size(px(13.4 * scale))
                                         .font_weight(gpui::FontWeight::SEMIBOLD)
                                         .text_color(palette.text_primary)
-                                        .child("Périphérique de sortie"),
+                                        .child(crate::i18n::tr("Périphérique de sortie", "Output device")),
                                 )
                                 .child(devices_row),
                         )
                         .child(setting_row(
                             false,
-                            "Rééchantillonnage haute fidélité",
-                            "Préserve la clarté des fichiers 44.1 / 48 / 96 / 192 kHz",
+                            crate::i18n::tr("Rééchantillonnage haute fidélité", "High-quality resampling"),
+                            crate::i18n::tr("Préserve la clarté des fichiers 44.1 / 48 / 96 / 192 kHz", "Preserve detail at 44.1, 48, 96 and 192 kHz"),
                             toggle_switch("opt-resample", s.high_precision_resampling, palette)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     cx.stop_propagation();
@@ -821,7 +821,7 @@ pub fn render_settings_view(
                                     div()
                                         .text_size(px(12.2))
                                         .text_color(palette.text_secondary)
-                                        .child("Formats audio lus nativement :"),
+                                        .child(crate::i18n::tr("Formats audio lus nativement :", "Supported audio formats")),
                                 )
                                 .child(format_chips),
                         ),
@@ -837,7 +837,7 @@ pub fn render_settings_view(
                         .text_size(px(13.0))
                         .text_color(palette.text_muted)
                         .child(
-                            "Aucun dossier ajouté. Cliquez sur « Ajouter un dossier » ci-dessous.",
+                            crate::i18n::tr("Aucun dossier ajouté. Cliquez sur « Ajouter un dossier » ci-dessous.", "No folders yet. Select “Add folder” below."),
                         ),
                 );
             } else {
@@ -898,8 +898,8 @@ pub fn render_settings_view(
                 .flex_col()
                 .gap(px(10.0))
                 .child(section_heading(
-                    "Bibliothèque locale",
-                    Some("Vos dossiers musicaux indexés et suivis automatiquement.".to_string()),
+                    crate::i18n::tr("Bibliothèque locale", "Local library"),
+                    Some(crate::i18n::tr("Vos dossiers musicaux indexés et suivis automatiquement.", "Your music folders are indexed and monitored automatically.").to_string()),
                 ))
                 .child(
                     choice_group(palette)
@@ -919,7 +919,7 @@ pub fn render_settings_view(
                                             tinted_button(
                                                 "opt-add-folder",
                                                 Some("icons/folder.svg"),
-                                                "Ajouter un dossier",
+                                                crate::i18n::tr("Ajouter un dossier", "Add folder"),
                                                 palette,
                                             )
                                             .on_click(
@@ -934,7 +934,7 @@ pub fn render_settings_view(
                                             glass_button(
                                                 "opt-add-files",
                                                 Some("icons/plus.svg"),
-                                                "Importer des fichiers",
+                                                crate::i18n::tr("Importer des fichiers", "Import files"),
                                                 palette,
                                             )
                                             .on_click(
@@ -950,9 +950,9 @@ pub fn render_settings_view(
                                                 "opt-rescan",
                                                 Some("icons/refresh.svg"),
                                                 if app.is_scanning {
-                                                    "Analyse en cours…"
+                                                    crate::i18n::tr("Analyse en cours…", "Scanning…")
                                                 } else {
-                                                    "Rescanner"
+                                                    crate::i18n::tr("Rescanner", "Rescan")
                                                 },
                                                 palette,
                                             )
@@ -968,8 +968,8 @@ pub fn render_settings_view(
                         )
                         .child(setting_row(
                             false,
-                            "Surveillance automatique",
-                            "Détecte instantanément l'ajout ou la suppression de fichiers musicaux",
+                            crate::i18n::tr("Surveillance automatique", "Watch folders"),
+                            crate::i18n::tr("Détecte instantanément l'ajout ou la suppression de fichiers musicaux", "Detect when music files are added or removed"),
                             toggle_switch("opt-watch", s.watch_folders, palette)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     cx.stop_propagation();
@@ -984,12 +984,12 @@ pub fn render_settings_view(
         SettingsTab::Application => {
             let mut shortcuts_grid = div().p(px(card_pad)).flex().flex_col().gap(px(8.0));
             if width < 610. {
-                for (keys, desc) in KEYBOARD_SHORTCUTS {
+                for (keys, desc) in &keyboard_shortcuts() {
                     shortcuts_grid =
                         shortcuts_grid.child(render_shortcut_item(keys, desc, palette));
                 }
             } else {
-                for pair in KEYBOARD_SHORTCUTS.chunks(2) {
+                for pair in keyboard_shortcuts().chunks(2) {
                     let mut row = div().w_full().flex().gap(px(10.0));
                     for (keys, desc) in pair {
                         row = row.child(
@@ -1012,11 +1012,31 @@ pub fn render_settings_view(
                         .flex()
                         .flex_col()
                         .gap(px(9.0))
-                        .child(section_heading("Application & Comportement", None))
+                        .child(section_heading(crate::i18n::tr("Langue", "Language"), None))
                         .child(choice_group(palette).child(setting_row(
                             true,
-                            "À la fermeture de la fenêtre",
-                            "Maintient la lecture active dans la barre système ou quitte complètement",
+                            crate::i18n::tr("Langue de Sonydy", "App language"),
+                            crate::i18n::tr("Le changement est immédiat", "Changes take effect immediately"),
+                            {
+                                use crate::i18n::Language;
+                                let mut row = div().flex().flex_wrap().gap(px(6.));
+                                for (id, label, lang) in [("language-fr", "Français", Language::Fr), ("language-en", "English", Language::En)] {
+                                    row = row.child(pill_choice(id, label, s.language == lang).on_click(
+                                        cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.change_language(lang);
+                                            cx.notify();
+                                        })
+                                    ));
+                                }
+                                row.into_any_element()
+                            }
+                        )))
+                        .child(section_heading(crate::i18n::tr("Application & Comportement", "App behavior"), None))
+                        .child(choice_group(palette).child(setting_row(
+                            true,
+                            crate::i18n::tr("À la fermeture de la fenêtre", "When closing the window"),
+                            crate::i18n::tr("Maintient la lecture active dans la barre système ou quitte complètement", "Keep playing in the system tray or quit Sonydy"),
                             {
                                 let mut row = div().max_w_full().flex().flex_wrap().gap(px(6.0));
                                 for behavior in CloseBehavior::ALL {
@@ -1048,8 +1068,8 @@ pub fn render_settings_view(
                         .flex_col()
                         .gap(px(9.0))
                         .child(section_heading(
-                            "Raccourcis clavier",
-                            Some("Accessibles à tout moment via la touche ? ou l'icône d'aide.".to_string()),
+                            crate::i18n::tr("Raccourcis clavier", "Keyboard shortcuts"),
+                            Some(crate::i18n::tr("Accessibles à tout moment via la touche ? ou l'icône d'aide.", "Press ? or click the help icon at any time.").to_string()),
                         ))
                         .child(choice_group(palette).child(shortcuts_grid)),
                 )
@@ -1071,13 +1091,13 @@ pub fn render_settings_view(
                         .text_size(px((if is_mobile { 22.0 } else { 30.0 }) * scale))
                         .font_weight(gpui::FontWeight::EXTRA_BOLD)
                         .text_color(palette.text_primary)
-                        .child("Paramètres"),
+                        .child(crate::i18n::tr("Paramètres", "Settings")),
                 )
                 .child(
                     div()
                         .text_size(px(13.0 * scale))
                         .text_color(palette.text_secondary)
-                        .child("Apparence, lecture et bibliothèque"),
+                        .child(crate::i18n::tr("Apparence, lecture et bibliothèque", "Appearance, playback and library")),
                 ),
         )
         .child(div().flex().child(tabs_bar))

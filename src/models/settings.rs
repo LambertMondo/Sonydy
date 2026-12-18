@@ -27,22 +27,22 @@ impl ThemeId {
     pub fn display_name(self) -> &'static str {
         match self {
             Self::Graphite => "Graphite",
-            Self::Argent => "Argent",
-            Self::Minuit => "Minuit",
-            ThemeId::CreamyWhite => "Glassy Blanc Crème",
-            ThemeId::DeepBlack => "Noir Profond",
-            ThemeId::CreamyDarcula => "Darcula Crémeux",
+            Self::Argent => crate::i18n::tr("Argent", "Silver"),
+            Self::Minuit => crate::i18n::tr("Minuit", "Midnight"),
+            ThemeId::CreamyWhite => crate::i18n::tr("Glassy Blanc Crème", "Cream glass"),
+            ThemeId::DeepBlack => crate::i18n::tr("Noir Profond", "Deep black"),
+            ThemeId::CreamyDarcula => crate::i18n::tr("Darcula Crémeux", "Creamy Darcula"),
         }
     }
 
     pub fn description(self) -> &'static str {
         match self {
-            Self::Graphite => "Anthracite et orange incandescent",
-            Self::Argent => "Gris minéral et bleu électrique",
-            Self::Minuit => "Bleu profond et violet lumineux",
-            ThemeId::CreamyWhite => "Porcelaine chaude & verre lumineux",
-            ThemeId::DeepBlack => "Obsidienne OLED & verre fumé",
-            ThemeId::CreamyDarcula => "Ardoise veloutée & parchemin doux",
+            Self::Graphite => crate::i18n::tr("Anthracite et orange incandescent", "Charcoal and glowing orange"),
+            Self::Argent => crate::i18n::tr("Gris minéral et bleu électrique", "Mineral gray and electric blue"),
+            Self::Minuit => crate::i18n::tr("Bleu profond et violet lumineux", "Deep blue and radiant violet"),
+            ThemeId::CreamyWhite => crate::i18n::tr("Porcelaine chaude & verre lumineux", "Warm porcelain and luminous glass"),
+            ThemeId::DeepBlack => crate::i18n::tr("Obsidienne OLED & verre fumé", "OLED obsidian and smoked glass"),
+            ThemeId::CreamyDarcula => crate::i18n::tr("Ardoise veloutée & parchemin doux", "Velvet slate and soft parchment"),
         }
     }
 
@@ -75,12 +75,12 @@ impl AccentPreset {
 
     pub fn label(self) -> &'static str {
         match self {
-            AccentPreset::ThemeDefault => "Natif du thème",
+            AccentPreset::ThemeDefault => crate::i18n::tr("Natif du thème", "Theme default"),
             AccentPreset::Caramel => "Caramel",
             AccentPreset::Champagne => "Champagne",
-            AccentPreset::Sauge => "Sauge",
-            AccentPreset::Ardoise => "Ardoise",
-            AccentPreset::Prune => "Prune",
+            AccentPreset::Sauge => crate::i18n::tr("Sauge", "Sage"),
+            AccentPreset::Ardoise => crate::i18n::tr("Ardoise", "Slate"),
+            AccentPreset::Prune => crate::i18n::tr("Prune", "Plum"),
         }
     }
 }
@@ -96,8 +96,8 @@ pub enum ListDensity {
 impl ListDensity {
     pub fn label(self) -> &'static str {
         match self {
-            ListDensity::Airy => "Aérée",
-            ListDensity::Compact => "Compacte",
+            ListDensity::Airy => crate::i18n::tr("Aérée", "Airy"),
+            ListDensity::Compact => crate::i18n::tr("Compacte", "Compact"),
         }
     }
 }
@@ -113,8 +113,8 @@ pub enum FontScale {
 impl FontScale {
     pub fn label(self) -> &'static str {
         match self {
-            FontScale::Normal => "Normale (100%)",
-            FontScale::Large => "Confort (108%)",
+            FontScale::Normal => crate::i18n::tr("Normale (100%)", "Normal (100%)"),
+            FontScale::Large => crate::i18n::tr("Confort (108%)", "Comfortable (108%)"),
         }
     }
 
@@ -146,9 +146,9 @@ impl RepeatMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            RepeatMode::Off => "Répétition désactivée",
-            RepeatMode::All => "Répéter la liste",
-            RepeatMode::One => "Répéter ce morceau",
+            RepeatMode::Off => crate::i18n::tr("Répétition désactivée", "Repeat off"),
+            RepeatMode::All => crate::i18n::tr("Répéter la liste", "Repeat all"),
+            RepeatMode::One => crate::i18n::tr("Répéter ce morceau", "Repeat track"),
         }
     }
 }
@@ -207,25 +207,25 @@ impl AllTracksSort {
 
     pub fn name_col_label(self) -> &'static str {
         match self {
-            AllTracksSort::AlphaAsc => "Nom ↑",
-            AllTracksSort::AlphaDesc => "Nom ↓",
-            _ => "Nom",
+            AllTracksSort::AlphaAsc => crate::i18n::tr("Nom ↑", "Name ↑"),
+            AllTracksSort::AlphaDesc => crate::i18n::tr("Nom ↓", "Name ↓"),
+            _ => crate::i18n::tr("Nom", "Name"),
         }
     }
 
     pub fn plays_col_label(self) -> &'static str {
         match self {
-            AllTracksSort::PlaysDesc => "Lecture ↓",
-            AllTracksSort::PlaysAsc => "Lecture ↑",
-            _ => "Lecture",
+            AllTracksSort::PlaysDesc => crate::i18n::tr("Lecture ↓", "Plays ↓"),
+            AllTracksSort::PlaysAsc => crate::i18n::tr("Lecture ↑", "Plays ↑"),
+            _ => crate::i18n::tr("Lecture", "Plays"),
         }
     }
 
     pub fn duration_col_label(self) -> &'static str {
         match self {
-            AllTracksSort::DurationDesc => "Durée ↓",
-            AllTracksSort::DurationAsc => "Durée ↑",
-            _ => "Durée",
+            AllTracksSort::DurationDesc => crate::i18n::tr("Durée ↓", "Duration ↓"),
+            AllTracksSort::DurationAsc => crate::i18n::tr("Durée ↑", "Duration ↑"),
+            _ => crate::i18n::tr("Durée", "Duration"),
         }
     }
 }
@@ -251,9 +251,9 @@ impl CloseBehavior {
 
     pub fn label(self) -> &'static str {
         match self {
-            CloseBehavior::Ask => "Toujours demander",
-            CloseBehavior::KeepInBackground => "Arrière-plan",
-            CloseBehavior::Quit => "Quitter",
+            CloseBehavior::Ask => crate::i18n::tr("Toujours demander", "Always ask"),
+            CloseBehavior::KeepInBackground => crate::i18n::tr("Arrière-plan", "Background"),
+            CloseBehavior::Quit => crate::i18n::tr("Quitter", "Quit"),
         }
     }
 }
@@ -264,6 +264,8 @@ pub const CURRENT_SETTINGS_SCHEMA: u32 = 2;
 #[serde(default)]
 pub struct AppSettings {
     pub settings_schema_version: u32,
+    pub language: crate::i18n::Language,
+    pub onboarding_complete: bool,
     pub theme: ThemeId,
     pub accent: AccentPreset,
     pub glass_opacity: u8,
@@ -296,6 +298,9 @@ impl Default for AppSettings {
         }
         Self {
             settings_schema_version: CURRENT_SETTINGS_SCHEMA,
+            language: crate::i18n::Language::Fr,
+            // Les profils antérieurs à la sélection de langue sont déjà configurés.
+            onboarding_complete: true,
             theme: ThemeId::Graphite,
             accent: AccentPreset::ThemeDefault,
             glass_opacity: 76,

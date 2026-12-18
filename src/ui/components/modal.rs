@@ -9,16 +9,16 @@ use crate::ui::layout::LayoutMode;
 use gpui::{div, ease_out_quint, prelude::*, px, Animation, AnimationExt, AnyElement, Context};
 use std::time::Duration;
 
-pub const KEYBOARD_SHORTCUTS: &[(&str, &str)] = &[
-    ("Espace", "Lecture / Pause"),
-    ("Ctrl+K", "Rechercher"),
-    ("← / →", "Reculer / Avancer 5 s"),
-    ("Shift+← / →", "Piste préc. / suiv."),
+pub fn keyboard_shortcuts() -> [(&'static str, &'static str); 8] { [
+    (crate::i18n::tr("Espace", "Space"), crate::i18n::tr("Lecture / Pause", "Play / Pause")),
+    ("Ctrl+K", crate::i18n::tr("Rechercher", "Search")),
+    ("← / →", crate::i18n::tr("Reculer / Avancer 5 s", "Back / Forward 5 seconds")),
+    ("Shift+← / →", crate::i18n::tr("Piste préc. / suiv.", "Previous / Next track")),
     ("↑ / ↓", "Volume + / −"),
-    ("M", "Couper / Rétablir le son"),
-    ("Échap", "Fermer vue / fenêtre"),
-    ("?", "Afficher les raccourcis"),
-];
+    ("M", crate::i18n::tr("Couper / Rétablir le son", "Mute / Unmute")),
+    (crate::i18n::tr("Échap", "Esc"), crate::i18n::tr("Fermer vue / fenêtre", "Close view / window")),
+    ("?", crate::i18n::tr("Afficher les raccourcis", "Show shortcuts")),
+] }
 
 pub fn render_modals(
     app: &SonydyApp,
@@ -58,28 +58,28 @@ pub fn render_modals(
             } = &app.modal
             {
                 app.track_by_id(*tid)
-                    .map(|t| format!("« {} » y sera ajouté automatiquement.", t.title))
+                    .map(|t| crate::tf!("« {} » y sera ajouté automatiquement.", "“{}” will be added automatically.", t.title))
             } else {
                 None
             };
             let title_text = if is_edit {
-                "Modifier la playlist"
+                crate::i18n::tr("Modifier la playlist", "Edit playlist")
             } else {
-                "Nouvelle playlist"
+                crate::i18n::tr("Nouvelle playlist", "New playlist")
             };
-            let submit_text = if is_edit { "Enregistrer" } else { "Créer" };
+            let submit_text = if is_edit { crate::i18n::tr("Enregistrer", "Save") } else { crate::i18n::tr("Créer", "Create") };
 
             let name_active = app.active_input == ActiveInput::NewPlaylistName;
             let desc_active = app.active_input == ActiveInput::NewPlaylistDesc;
             let name_display = if name.is_empty() && !name_active {
-                "Ex : Matins tranquilles".to_string()
+                crate::i18n::tr("Ex : Matins tranquilles", "e.g. Quiet mornings").to_string()
             } else if name_active {
                 format!("{name}|")
             } else {
                 name.clone()
             };
             let desc_display = if description.is_empty() && !desc_active {
-                "Ambiance, moment d'écoute…".to_string()
+                crate::i18n::tr("Ambiance, moment d'écoute…", "Mood, occasion…").to_string()
             } else if desc_active {
                 format!("{description}|")
             } else {
@@ -157,7 +157,7 @@ pub fn render_modals(
                                             .text_size(px(13.0))
                                             .font_weight(gpui::FontWeight::MEDIUM)
                                             .text_color(palette.text_secondary)
-                                            .child("Nom de la playlist"),
+                                            .child(crate::i18n::tr("Nom de la playlist", "Playlist name")),
                                     )
                                     .child(
                                         div()
@@ -200,7 +200,7 @@ pub fn render_modals(
                                             .text_size(px(13.0))
                                             .font_weight(gpui::FontWeight::MEDIUM)
                                             .text_color(palette.text_secondary)
-                                            .child("Description (optionnelle)"),
+                                            .child(crate::i18n::tr("Description (optionnelle)", "Description (optional)")),
                                     )
                                     .child(
                                         div()
@@ -248,7 +248,7 @@ pub fn render_modals(
                                     .justify_end()
                                     .gap(px(8.0))
                                     .child(
-                                        text_button("modal-cancel-create", "Annuler", palette)
+                                        text_button("modal-cancel-create", crate::i18n::tr("Annuler", "Cancel"), palette)
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 cx.stop_propagation();
                                                 this.modal = ModalState::None;
@@ -286,8 +286,7 @@ pub fn render_modals(
             track_count,
         } => {
             let pl_id = *playlist_id;
-            let msg = format!(
-                "La playlist « {name} » ({track_count} titre(s)) sera supprimée. Vos fichiers audio restent intacts dans votre bibliothèque."
+            let msg = crate::tf!("La playlist « {name} » ({track_count} titre(s)) sera supprimée. Vos fichiers audio restent intacts dans votre bibliothèque.", "Delete “{name}” ({track_count} tracks)? Your audio files will stay in your library."
             );
             Some(
                 div()
@@ -328,7 +327,7 @@ pub fn render_modals(
                                             .text_size(px(17.0))
                                             .font_weight(gpui::FontWeight::SEMIBOLD)
                                             .text_color(palette.text_primary)
-                                            .child("Supprimer cette playlist ?"),
+                                            .child(crate::i18n::tr("Supprimer cette playlist ?", "Delete this playlist?")),
                                     )
                                     .child(
                                         icon_button(
@@ -359,7 +358,7 @@ pub fn render_modals(
                                     .justify_end()
                                     .gap(px(8.0))
                                     .child(
-                                        text_button("modal-cancel-del", "Annuler", palette)
+                                        text_button("modal-cancel-del", crate::i18n::tr("Annuler", "Cancel"), palette)
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 cx.stop_propagation();
                                                 this.modal = ModalState::None;
@@ -367,7 +366,7 @@ pub fn render_modals(
                                             })),
                                     )
                                     .child(
-                                        danger_primary_button("modal-confirm-del", "Supprimer")
+                                        danger_primary_button("modal-confirm-del", crate::i18n::tr("Supprimer", "Delete"))
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 cx.stop_propagation();
                                                 this.delete_playlist(pl_id);
@@ -389,7 +388,7 @@ pub fn render_modals(
             let tid = *track_id;
             let track_label = app
                 .track_by_id(tid)
-                .map(|t| format!("{} — {}", t.title, t.artist))
+                .map(|t| format!("{} — {}", crate::i18n::title(&t.title), crate::i18n::artist(&t.artist)))
                 .unwrap_or_default();
 
             let mut list = div()
@@ -405,7 +404,7 @@ pub fn render_modals(
                         .py(px(14.0))
                         .text_size(px(13.5))
                         .text_color(palette.text_secondary)
-                        .child("Aucune playlist pour le moment."),
+                        .child(crate::i18n::tr("Aucune playlist pour le moment.", "No playlists yet.")),
                 );
             } else {
                 for pl in &app.playlists {
@@ -499,7 +498,7 @@ pub fn render_modals(
                                     } else {
                                         palette.text_muted
                                     })
-                                    .child(format!("{} titres", pl.track_ids.len())),
+                                    .child(crate::i18n::tracks(pl.track_ids.len())),
                             ),
                     );
                 }
@@ -544,7 +543,7 @@ pub fn render_modals(
                                             .text_size(px(17.0))
                                             .font_weight(gpui::FontWeight::SEMIBOLD)
                                             .text_color(palette.text_primary)
-                                            .child("Ajouter aux playlists"),
+                                            .child(crate::i18n::tr("Ajouter aux playlists", "Add to playlists")),
                                     )
                                     .child(
                                         icon_button(
@@ -579,7 +578,7 @@ pub fn render_modals(
                                         tinted_button(
                                             "modal-add-new-pl",
                                             Some("icons/plus.svg"),
-                                            "Nouvelle",
+                                            crate::i18n::tr("Nouvelle", "New"),
                                             palette,
                                         )
                                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -589,7 +588,7 @@ pub fn render_modals(
                                         })),
                                     )
                                     .child(
-                                        primary_button("modal-add-done", None, "Terminé", palette)
+                                        primary_button("modal-add-done", None, crate::i18n::tr("Terminé", "Done"), palette)
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 cx.stop_propagation();
                                                 this.modal = ModalState::None;
@@ -609,7 +608,7 @@ pub fn render_modals(
         }
         ModalState::Shortcuts => {
             let mut rows = div().flex().flex_col().gap(px(6.0));
-            for (keys, desc) in KEYBOARD_SHORTCUTS {
+            for (keys, desc) in &keyboard_shortcuts() {
                 rows = rows.child(
                     div()
                         .px(px(12.0))
@@ -689,7 +688,7 @@ pub fn render_modals(
                                                     .text_size(px(17.0))
                                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                                                     .text_color(palette.text_primary)
-                                                    .child("Raccourcis clavier"),
+                                                    .child(crate::i18n::tr("Raccourcis clavier", "Keyboard shortcuts")),
                                             ),
                                     )
                                     .child(
@@ -711,7 +710,7 @@ pub fn render_modals(
                             .child(rows)
                             .child(
                                 div().flex().justify_end().child(
-                                    primary_button("modal-shortcuts-ok", None, "Compris", palette)
+                                    primary_button("modal-shortcuts-ok", None, crate::i18n::tr("Compris", "Got it"), palette)
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             cx.stop_propagation();
                                             this.modal = ModalState::None;
@@ -778,7 +777,7 @@ pub fn render_modals(
                                                     .text_size(px(17.0))
                                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                                                     .text_color(palette.text_primary)
-                                                    .child("Fermer Sonydy"),
+                                                    .child(crate::i18n::tr("Fermer Sonydy", "Close Sonydy")),
                                             ),
                                     )
                                     .child(
@@ -803,7 +802,7 @@ pub fn render_modals(
                                     .line_height(px(20.0))
                                     .text_color(palette.text_secondary)
                                     .child(
-                                        "Voulez-vous maintenir Sonydy actif en arrière-plan dans la barre système pour continuer votre lecture ?",
+                                        crate::i18n::tr("Voulez-vous maintenir Sonydy actif en arrière-plan dans la barre système pour continuer votre lecture ?", "Keep Sonydy in the system tray so your music continues playing?"),
                                     ),
                             )
                             .child(
@@ -875,14 +874,14 @@ pub fn render_modals(
                                                     .text_size(px(13.2))
                                                     .font_weight(gpui::FontWeight::MEDIUM)
                                                     .text_color(palette.text_primary)
-                                                    .child("Mémoriser mon choix"),
+                                                    .child(crate::i18n::tr("Mémoriser mon choix", "Remember my choice")),
                                             )
                                             .child(
                                                 div()
                                                     .text_size(px(11.6))
                                                     .text_color(palette.text_muted)
                                                     .child(
-                                                        "Modifiable à tout moment dans Paramètres",
+                                                        crate::i18n::tr("Modifiable à tout moment dans Paramètres", "You can change this anytime in Settings"),
                                                     ),
                                             ),
                                     ),
@@ -895,7 +894,7 @@ pub fn render_modals(
                                     .justify_between()
                                     .gap(px(8.0))
                                     .child(
-                                        text_button("close-confirm-cancel", "Annuler", palette)
+                                        text_button("close-confirm-cancel", crate::i18n::tr("Annuler", "Cancel"), palette)
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 cx.stop_propagation();
                                                 this.modal = ModalState::None;
@@ -911,7 +910,7 @@ pub fn render_modals(
                                                 glass_button(
                                                     "close-confirm-quit",
                                                     None,
-                                                    "Quitter",
+                                                    crate::i18n::tr("Quitter", "Quit"),
                                                     palette,
                                                 )
                                                 .on_click(cx.listener(
@@ -930,7 +929,7 @@ pub fn render_modals(
                                                 primary_button(
                                                     "close-confirm-bg",
                                                     None,
-                                                    "Arrière-plan",
+                                                    crate::i18n::tr("Arrière-plan", "Background"),
                                                     palette,
                                                 )
                                                 .on_click(cx.listener(

@@ -20,7 +20,7 @@ pub fn render_search_field(
 ) -> impl IntoElement {
     let search_focused = app.active_input == ActiveInput::Search;
     let search_display = if app.search_query.is_empty() && !search_focused {
-        "Rechercher…".to_string()
+        crate::i18n::tr("Rechercher…", "Search…").to_string()
     } else if search_focused {
         format!("{}|", app.search_query)
     } else {
@@ -372,7 +372,7 @@ pub fn render_sidebar(
                         .child(nav_item(
                             "nav-home",
                             "icons/music-note.svg",
-                            "Accueil",
+                            crate::i18n::tr("Accueil", "Home"),
                             Some(app.tracks.len()),
                             PageFamily::Home,
                             !app.now_playing_open
@@ -384,7 +384,7 @@ pub fn render_sidebar(
                         .child(nav_item(
                             "nav-popular",
                             "icons/star.svg",
-                            "Populaires",
+                            crate::i18n::tr("Populaires", "Most played"),
                             Some(popular_count),
                             PageFamily::MostPlayed,
                             !app.now_playing_open
@@ -411,7 +411,7 @@ pub fn render_sidebar(
                         .child(nav_item(
                             "nav-favorites",
                             "icons/heart.svg",
-                            "Favoris",
+                            crate::i18n::tr("Favoris", "Favorites"),
                             Some(fav_count),
                             PageFamily::Favorites,
                             !app.now_playing_open
@@ -454,7 +454,7 @@ pub fn render_sidebar(
                                             .text_size(px(10.8))
                                             .font_weight(gpui::FontWeight::BOLD)
                                             .text_color(palette.text_muted)
-                                            .child("MES PLAYLISTS"),
+                                            .child(crate::i18n::tr("MES PLAYLISTS", "MY PLAYLISTS")),
                                     )
                                     .child(
                                         icon_button(
@@ -530,7 +530,7 @@ pub fn render_sidebar(
                                         gpui::FontWeight::MEDIUM
                                     })
                                     .text_color(settings_fg)
-                                    .child("Paramètres"),
+                                    .child(crate::i18n::tr("Paramètres", "Settings")),
                             )
                         }),
                 )
@@ -700,7 +700,7 @@ pub fn render_mobile_bottom_nav(
                 .child(tab(
                     "mob-home",
                     "icons/music-note.svg",
-                    "Accueil",
+                    crate::i18n::tr("Accueil", "Home"),
                     PageFamily::Home,
                     app.search_query.is_empty() && app.active_view == ActiveView::Home,
                     ActiveView::Home,
@@ -722,7 +722,7 @@ pub fn render_mobile_bottom_nav(
                 .child(tab(
                     "mob-favs",
                     "icons/heart.svg",
-                    "Favoris",
+                    crate::i18n::tr("Favoris", "Favorites"),
                     PageFamily::Favorites,
                     app.search_query.is_empty() && app.active_view == ActiveView::Favorites,
                     ActiveView::Favorites,

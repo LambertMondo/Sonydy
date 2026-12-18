@@ -58,7 +58,7 @@ pub fn render_favorites_view(
                                         .text_size(px((if is_mobile { 22.0 } else { 26.0 }) * scale))
                                         .font_weight(gpui::FontWeight::EXTRA_BOLD)
                                         .text_color(palette.text_primary)
-                                        .child("Favoris"),
+                                        .child(crate::i18n::tr("Favoris", "Favorites")),
                                 )
                                 .child(family_badge(
                                     format!("{}", fav_ids.len()),
@@ -70,8 +70,7 @@ pub fn render_favorites_view(
                             div()
                                 .text_size(px(13.4 * scale))
                                 .text_color(palette.text_secondary)
-                                .child(format!(
-                                    "{} morceaux aimés · {}",
+                                .child(crate::tf!("{} morceaux aimés · {}", "{} liked tracks · {}",
                                     fav_ids.len(),
                                     format_total_minutes(total_secs)
                                 )),
@@ -87,7 +86,7 @@ pub fn render_favorites_view(
                                 primary_button(
                                     "fav-play-all",
                                     Some("icons/play.svg"),
-                                    "Tout lire",
+                                    crate::i18n::tr("Tout lire", "Play all"),
                                     palette,
                                 )
                                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -100,7 +99,7 @@ pub fn render_favorites_view(
                                 tinted_button(
                                     "fav-shuffle",
                                     Some("icons/shuffle.svg"),
-                                    "Aléatoire",
+                                    crate::i18n::tr("Aléatoire", "Shuffle"),
                                     palette,
                                 )
                                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -125,14 +124,14 @@ pub fn render_favorites_view(
                         .text_size(px(15.5 * scale))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(palette.text_primary)
-                        .child("Aucun favori pour l'instant"),
+                        .child(crate::i18n::tr("Aucun favori pour l'instant", "No favorites yet")),
                 )
                 .child(
                     div()
                         .text_size(px(13.2))
                         .text_color(palette.text_secondary)
                         .child(
-                            "Cliquez sur le cœur d'un morceau pour le retrouver instantanément ici.",
+                            crate::i18n::tr("Cliquez sur le cœur d'un morceau pour le retrouver instantanément ici.", "Click the heart on a track to find it here."),
                         ),
                 )
                 .into_any_element()
@@ -154,7 +153,7 @@ pub fn render_favorites_view(
         } else {
             let fav_tracks: Vec<_> = fav_ids
                 .iter()
-                .filter_map(|&id| app.track_by_id(id).cloned())
+                .filter_map(|&id| app.track_by_id(id))
                 .collect();
             render_track_list(
                 app,

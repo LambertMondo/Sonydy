@@ -24,8 +24,8 @@ pub fn render_album_card(
     let album_tracks = album.track_ids.clone();
     let first_track = album.track_ids.first().copied();
     let subtitle = match album.year {
-        Some(y) => format!("{} · {y}", album.artist),
-        None => album.artist.clone(),
+        Some(y) => format!("{} · {y}", crate::i18n::artist(&album.artist)),
+        None => crate::i18n::artist(&album.artist).to_owned(),
     };
     let accent = palette.accent;
     let accent_contrast = palette.accent_contrast;
@@ -142,7 +142,7 @@ pub fn render_album_card(
                     })
                     // Pochette 100 % pure au repos : le bouton Play se révèle uniquement au survol de la carte
                     .when_some(first_track, |d, tid| {
-                        let ctx_label = format!("Depuis « {album_title} »");
+                        let ctx_label = crate::tf!("Depuis « {album_title} »", "From “{album_title}”");
                         d.child(
                             div()
                                 .id(("album-quick-play", index))
@@ -203,7 +203,7 @@ pub fn render_album_card(
                         this.album_sheet(&title_key);
                         cx.notify();
                     }))
-                    .child(album.title.clone()),
+                    .child(crate::i18n::album(&album.title).to_owned()),
             )
             .child(
                 div()

@@ -9,16 +9,16 @@ use lofty::{
 };
 use std::{fs, path::PathBuf, os::unix::fs::MetadataExt, time::SystemTime};
 
-pub const LABELS: [&str; 8] = [
-    "Titre",
-    "Artiste",
+pub fn labels() -> [&'static str; 8] { [
+    crate::i18n::tr("Titre", "Title"),
+    crate::i18n::tr("Artiste", "Artist"),
     "Album",
-    "Artiste de l’album",
+    crate::i18n::tr("Artiste de l’album", "Album artist"),
     "Genre",
-    "Année",
-    "Piste",
-    "Disque",
-];
+    crate::i18n::tr("Année", "Year"),
+    crate::i18n::tr("Piste", "Track number"),
+    crate::i18n::tr("Disque", "Disc number"),
+] }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Draft {
@@ -65,13 +65,13 @@ impl Draft {
         let info = fs::symlink_metadata(path)?;
         ensure!(
             info.is_file() && info.nlink() == 1 && !info.permissions().readonly(),
-            "Fichier lié ou en lecture seule"
+            crate::i18n::tr("Fichier lié ou en lecture seule", "This file is linked or read-only")
         );
         ensure!(
             Some(info.modified()?) == self.modified,
-            "Fichier modifié depuis l’ouverture"
+            crate::i18n::tr("Fichier modifié depuis l’ouverture", "This file has changed since you opened it")
         );
-        let mut tagged = lofty::read_from_path(path).context("Format non modifiable avec Lofty")?;
+        let mut tagged = lofty::read_from_path(path).context(crate::i18n::tr("Format non modifiable avec Lofty", "Lofty cannot edit this format"))?;
         let kind = tagged.primary_tag_type();
         if tagged.primary_tag().is_none() {
             let mut primary = tagged
@@ -83,7 +83,7 @@ impl Draft {
         }
         let tag = tagged
             .primary_tag_mut()
-            .context("Écriture des tags non prise en charge")?;
+            .context(crate::i18n::tr("Écriture des tags non prise en charge", "Writing tags is unsupported"))?;
         let keys = [
             ItemKey::TrackTitle,
             ItemKey::TrackArtist,
@@ -99,7 +99,7 @@ impl Draft {
                 continue;
             }
             let value = self.values[i].trim();
-            ensure!(i >= 3 || !value.is_empty(), "{} est obligatoire", LABELS[i]);
+            ensure!(i >= 3 || !value.is_empty(), crate::tf!("{} est obligatoire", "{} is required", labels()[i]));
             if i == 5 {
                 tag.remove_key(ItemKey::Year);
                 if value.is_empty() {
@@ -113,11 +113,11 @@ impl Draft {
             if i >= 5 {
                 let number = value
                     .parse::<u32>()
-                    .with_context(|| format!("{} invalide", LABELS[i]))?;
+                    .with_context(|| crate::tf!("{} invalide", "Invalid value for {}", labels()[i]))?;
                 ensure!(
                     number > 0 && (i != 5 || (1000..=9999).contains(&number)),
-                    "{} invalide",
-                    LABELS[i]
+                    crate::tf!("{} invalide", "Invalid value for {}",
+                    labels()[i])
                 );
                 if i == 6 {
                     tag.set_track(number);
@@ -130,8 +130,8 @@ impl Draft {
             }
             ensure!(
                 tag.insert_text(key, value.into()),
-                "{} non pris en charge",
-                LABELS[i]
+                crate::tf!("{} non pris en charge", "{} is unsupported",
+                labels()[i])
             );
         }
         if let Some(cover) = &self.cover {
@@ -142,15 +142,15 @@ impl Draft {
         }
         let temp = tempfile::Builder::new()
             .prefix(".sonydy-")
-            .tempfile_in(path.parent().context("Dossier introuvable")?)?;
+            .tempfile_in(path.parent().context(crate::i18n::tr("Dossier introuvable", "Folder not found"))?)?;
         fs::copy(path, temp.path())?;
         tag.save_to_path(temp.path(), WriteOptions::default())
-            .context("Écriture impossible dans ce format")?;
+            .context(crate::i18n::tr("Écriture impossible dans ce format", "Cannot write this format"))?;
         temp.as_file().sync_all()?;
         let verify = lofty::read_from(&mut fs::File::open(temp.path())?)?;
         let saved = verify
             .primary_tag()
-            .context("Tags illisibles après modification")?;
+            .context(crate::i18n::tr("Tags illisibles après modification", "Cannot read tags after editing"))?;
         for (i, key) in keys.into_iter().enumerate() {
             if self.original[i] == self.values[i] {
                 continue;
@@ -161,7 +161,7 @@ impl Draft {
                 7 => saved.disk() == expected.parse().ok(),
                 _ => saved.get_string(key).unwrap_or_default() == expected,
             };
-            ensure!(ok, "Impossible de vérifier le champ {}", LABELS[i]);
+            ensure!(ok, crate::tf!("Impossible de vérifier le champ {}", "Could not verify {}", labels()[i]));
         }
         if self.cover.is_some() {
             ensure!(
@@ -171,7 +171,7 @@ impl Draft {
                     .is_some_and(|p| tag
                         .get_picture_type(PictureType::CoverFront)
                         .is_some_and(|q| p.data() == q.data())),
-                "Ce format ne conserve pas la pochette"
+                crate::i18n::tr("Ce format ne conserve pas la pochette", "This format does not retain cover art")
             );
         }
         let now = fs::symlink_metadata(path)?;
@@ -179,7 +179,7 @@ impl Draft {
             now.ino() == info.ino()
                 && now.modified()? == info.modified()?
                 && now.len() == info.len(),
-            "Le fichier a changé, réouvrez l’éditeur"
+            crate::i18n::tr("Le fichier a changé, réouvrez l’éditeur", "The file has changed. Reopen the editor.")
         );
         temp.persist(path)?;
         super::scanner::scan_track_file(path)
@@ -211,7 +211,7 @@ fn edit_tags_and_art_on_private_copies() -> Result<()> {
         let track = super::scanner::scan_track_file(&path)?;
         let mut draft = Draft::new(&track);
         draft.values = [
-            "Été", "Artiste", "Album", "Groupe", "Jazz", "2024", "2", "1",
+            "Été", crate::i18n::tr("Artiste", "Artist"), "Album", "Groupe", "Jazz", "2024", "2", "1",
         ]
         .map(str::to_owned);
         draft.cover = Some(fs::read(&art)?.into());

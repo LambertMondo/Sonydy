@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     app::{ActiveInput, ActiveView, ModalState, SonydyApp},
-    library::metadata::{Draft, LABELS},
+    library::metadata::{Draft, labels},
     theme::{ThemePalette, rgba_u8},
 };
 use gpui::{
@@ -41,7 +41,7 @@ impl SonydyApp {
             .map(|t| t.id)
             .collect();
         self.sheet(ModalState::Titles {
-            name: name.trim_end_matches(" - Topic").into(),
+            name: crate::i18n::artist(name.trim_end_matches(" - Topic")).into(),
             artist: true,
             ids: Rc::new(ids),
         });
@@ -49,7 +49,7 @@ impl SonydyApp {
     pub fn album_sheet(&mut self, key: &str) {
         if let Some(a) = self.albums.iter().find(|a| a.key == key) {
             self.sheet(ModalState::Titles {
-                name: a.title.clone(),
+                name: crate::i18n::album(&a.title).to_owned(),
                 artist: false,
                 ids: Rc::new(a.track_ids.clone()),
             });
@@ -96,13 +96,13 @@ impl SonydyApp {
                         if editing {
                             app.sheet(ModalState::None);
                         }
-                        app.show_toast("Métadonnées enregistrées dans le fichier");
+                        app.show_toast(crate::i18n::tr("Métadonnées enregistrées dans le fichier", "Metadata saved to the file"));
                     }
                     Err(e) => {
                         if editing && let ModalState::Metadata { saving, .. } = &mut app.modal {
                             *saving = false;
                         }
-                        app.show_toast(format!("Échec de l’enregistrement · {e}"));
+                        app.show_toast(crate::tf!("Échec de l’enregistrement · {e}", "Could not save · {e}"));
                     }
                 }
                 cx.notify();
@@ -215,7 +215,7 @@ pub fn render(
                                                             p.text_primary
                                                         },
                                                     )
-                                                    .child(track.title.clone()),
+                                                    .child(crate::i18n::title(&track.title).to_owned()),
                                             )
                                             .child(
                                                 div()
@@ -280,9 +280,8 @@ pub fn render(
                                 .flex()
                                 .flex_col()
                                 .child(div().text_size(px(12.)).text_color(p.text_secondary).child(
-                                    format!(
-                                        "{} · {} titre{}",
-                                        if *artist { "Artiste" } else { "Album" },
+                                    crate::tf!("{} · {} titre{}", "{} · {} track{}",
+                                        if *artist { crate::i18n::tr("Artiste", "Artist") } else { "Album" },
                                         ids.len(),
                                         if ids.len() == 1 { "" } else { "s" }
                                     ),
@@ -296,7 +295,7 @@ pub fn render(
                                 ),
                         )
                         .child(
-                            primary_button("sheet-play", Some("icons/play.svg"), "Lire", p)
+                            primary_button("sheet-play", Some("icons/play.svg"), crate::i18n::tr("Lire", "Play"), p)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.stop_propagation();
                                     if let Some(&id) = songs.first() {
@@ -329,7 +328,7 @@ pub fn render(
                             div()
                                 .text_size(px(20.))
                                 .font_weight(gpui::FontWeight::EXTRA_BOLD)
-                                .child("Modifier le morceau"),
+                                .child(crate::i18n::tr("Modifier le morceau", "Edit track")),
                         )
                         .child(close),
                 )
@@ -343,7 +342,7 @@ pub fn render(
                             glass_button(
                                 "choose-cover",
                                 Some("icons/folder.svg"),
-                                "Changer la pochette",
+                                crate::i18n::tr("Changer la pochette", "Change cover"),
                                 p,
                             )
                             .on_click(cx.listener(
@@ -353,7 +352,7 @@ pub fn render(
                                         return;
                                     }
                                     if let Some(file) = rfd::FileDialog::new()
-                                        .add_filter("Pochette", &["jpg", "jpeg", "png"])
+                                        .add_filter(crate::i18n::tr("Pochette", "Cover"), &["jpg", "jpeg", "png"])
                                         .pick_file()
                                     {
                                         match std::fs::read(file).ok().and_then(|bytes| {
@@ -369,7 +368,7 @@ pub fn render(
                                                 }
                                             }
                                             None => {
-                                                this.show_toast("Impossible de lire cette image")
+                                                this.show_toast(crate::i18n::tr("Impossible de lire cette image", "Could not read this image"))
                                             }
                                         }
                                         cx.notify();
@@ -395,7 +394,7 @@ pub fn render(
                                 div()
                                     .text_size(px(11.5))
                                     .text_color(p.text_secondary)
-                                    .child(LABELS[i]),
+                                    .child(labels()[i]),
                             )
                             .child(
                                 div()
@@ -442,14 +441,14 @@ pub fn render(
                     div()
                         .text_size(px(12.))
                         .text_color(p.text_secondary)
-                        .child("Les modifications seront écrites dans le fichier audio."),
+                        .child(crate::i18n::tr("Les modifications seront écrites dans le fichier audio.", "Changes will be written to the audio file.")),
                 )
                 .child(
                     div()
                         .flex()
                         .justify_end()
                         .gap(px(8.))
-                        .child(glass_button("cancel-tags", None, "Annuler", p).on_click(
+                        .child(glass_button("cancel-tags", None, crate::i18n::tr("Annuler", "Cancel"), p).on_click(
                             cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 if !saving {
@@ -463,9 +462,9 @@ pub fn render(
                                 "save-tags",
                                 Some("icons/check.svg"),
                                 if saving {
-                                    "Enregistrement…"
+                                    crate::i18n::tr("Enregistrement…", "Saving…")
                                 } else {
-                                    "Enregistrer"
+                                    crate::i18n::tr("Enregistrer", "Save")
                                 },
                                 p,
                             )

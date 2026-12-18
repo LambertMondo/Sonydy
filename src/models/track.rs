@@ -54,6 +54,7 @@ impl Track {
             || album.eq_ignore_ascii_case("Unknown Album")
             || album.eq_ignore_ascii_case("Single");
 
+        let artist = crate::i18n::artist(artist);
         if !include_album || album_is_redundant {
             artist.to_string()
         } else {

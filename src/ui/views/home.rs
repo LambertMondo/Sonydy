@@ -186,14 +186,14 @@ fn render_scrollable_track_table(
                                     .text_size(px(15.0 * this.font_scale()))
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(palette_copy.text_primary)
-                                    .child("Aucun morceau écouté pour l'instant"),
+                                    .child(crate::i18n::tr("Aucun morceau écouté pour l'instant", "No tracks played yet")),
                             )
                             .child(
                                 div()
                                     .text_size(px(13.0))
                                     .text_color(palette_copy.text_secondary)
                                     .child(
-                                        "Lancez un morceau : vos titres populaires apparaîtront ici.",
+                                        crate::i18n::tr("Lancez un morceau : vos titres populaires apparaîtront ici.", "Start playing music to see your most played tracks here."),
                                     ),
                             ),
                     )
@@ -642,7 +642,7 @@ fn render_quick_resume_strip(
     let scale = app.font_scale();
 
     let mut row = div().w_full().flex().items_center().gap(px(10.0));
-    for (idx, track) in recent.into_iter().enumerate() {
+    for (idx, track) in recent.enumerate() {
         let tid = track.id;
         let is_cur = current_track_id == Some(tid);
         let is_playing_this = is_cur && is_playing;
@@ -682,7 +682,7 @@ fn render_quick_resume_strip(
                     this.toggle_play();
                 } else {
                     let queue = this.all_track_ids.clone();
-                    this.play_track_with_context(tid, Some(queue), "Depuis « Reprendre l'écoute »");
+                    this.play_track_with_context(tid, Some(queue), crate::i18n::tr("Depuis « Reprendre l'écoute »", "From Jump back in"));
                 }
                 cx.notify();
             }));
@@ -760,7 +760,7 @@ fn render_quick_resume_strip(
                             .truncate()
                             .id(("recent-artist",idx)).cursor_pointer().hover(|s|s.underline())
                             .on_click(cx.listener(move|this,_,_,cx|{cx.stop_propagation();this.track_artist_sheet(tid);cx.notify();}))
-                            .child(track.artist.clone()),
+                            .child(crate::i18n::artist(&track.artist).to_owned()),
                     ),
             ),
         );
@@ -783,7 +783,7 @@ fn render_quick_resume_strip(
                         .text_size(px(13.0 * scale))
                         .font_weight(gpui::FontWeight::BOLD)
                         .text_color(palette.text_secondary)
-                        .child("Reprendre l'écoute"),
+                        .child(crate::i18n::tr("Reprendre l'écoute", "Jump back in")),
                 )
                 .child(
                     div()
@@ -801,7 +801,7 @@ fn render_quick_resume_strip(
                             this.navigate(ActiveView::MostPlayed);
                             cx.notify();
                         }))
-                        .child("Populaires ›"),
+                        .child(crate::i18n::tr("Populaires ›", "Most played ›")),
                 ),
         )
         .child(row)
@@ -824,25 +824,24 @@ fn render_view_header(
 
     let compact_title = app.table_width.get() / scale < if is_mobile { 345.0 } else { 560.0 };
     let title = if is_popular {
-        "Populaires"
+        crate::i18n::tr("Populaires", "Most played")
     } else if compact_title || layout.is_wide() {
-        "Morceaux"
+        crate::i18n::tr("Morceaux", "Tracks")
     } else {
-        "Tous les morceaux"
+        crate::i18n::tr("Tous les morceaux", "All tracks")
     };
     let subtitle = if is_popular {
         if played_count == 0 {
-            "Aucune écoute enregistrée pour l'instant".to_string()
+            crate::i18n::tr("Aucune écoute enregistrée pour l'instant", "No plays yet").to_string()
         } else {
-            format!("{total_plays} écoutes · {played_count} titres écoutés")
+            crate::tf!("{total_plays} écoutes · {played_count} titres écoutés", "{total_plays} plays · {played_count} tracks played")
         }
     } else {
         let total_secs: f64 = app.tracks.iter().map(|t| t.duration_secs).sum();
-        format!(
-            "{} titres · {} · {} albums",
-            app.tracks.len(),
+        format!("{} · {} · {}",
+            crate::i18n::tracks(app.tracks.len()),
             format_total_minutes(total_secs),
-            app.albums.len()
+            crate::i18n::albums(app.albums.len())
         )
     };
 
@@ -854,9 +853,9 @@ fn render_view_header(
 
     let play_all_ids = Rc::clone(&active_ids);
     let play_all_ctx = if is_popular {
-        "Depuis « Populaires »"
+        crate::i18n::tr("Depuis « Populaires »", "From Most played")
     } else {
-        "Depuis « Tous les morceaux »"
+        crate::i18n::tr("Depuis « Tous les morceaux »", "From All tracks")
     };
 
     div()
@@ -986,7 +985,7 @@ fn render_view_header(
                                     "home-play-all"
                                 },
                                 Some("icons/play.svg"),
-                                "Tout lire",
+                                crate::i18n::tr("Tout lire", "Play all"),
                                 palette,
                             )
                             .on_click(cx.listener(
@@ -1011,7 +1010,7 @@ fn render_view_header(
                                     "home-shuffle"
                                 },
                                 Some("icons/shuffle.svg"),
-                                "Aléatoire",
+                                crate::i18n::tr("Aléatoire", "Shuffle"),
                                 palette,
                             )
                             .on_click(cx.listener(
@@ -1051,7 +1050,7 @@ fn render_empty_onboarding(
                 .text_size(px((if is_mobile { 21.0 } else { 25.0 }) * scale))
                 .font_weight(gpui::FontWeight::EXTRA_BOLD)
                 .text_color(palette.text_primary)
-                .child("Bienvenue dans Sonydy"),
+                .child(crate::i18n::tr("Bienvenue dans Sonydy", "Welcome to Sonydy")),
         )
         .child(
             div()
@@ -1059,7 +1058,7 @@ fn render_empty_onboarding(
                 .text_size(px(14.0 * scale))
                 .text_color(palette.text_secondary)
                 .child(
-                    "Ajoutez votre dossier musical ou importez des fichiers audio. Votre collection, vos pochettes et vos formats haute résolution sont prêts instantanément.",
+                    crate::i18n::tr("Ajoutez votre dossier musical ou importez des fichiers audio. Votre collection, vos pochettes et vos formats haute résolution sont prêts instantanément.", "Add a music folder or import audio files to explore your collection, cover art and high-resolution music."),
                 ),
         )
         .child(
@@ -1073,7 +1072,7 @@ fn render_empty_onboarding(
                     primary_button(
                         "onboarding-pick-folder",
                         Some("icons/folder.svg"),
-                        "Choisir un dossier",
+                        crate::i18n::tr("Choisir un dossier", "Choose a folder"),
                         palette,
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -1086,7 +1085,7 @@ fn render_empty_onboarding(
                     glass_button(
                         "onboarding-pick-files",
                         Some("icons/plus.svg"),
-                        "Importer des fichiers",
+                        crate::i18n::tr("Importer des fichiers", "Import files"),
                         palette,
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -1136,7 +1135,6 @@ pub fn render_search_view(
                     .as_deref()
                     .is_some_and(|g| g.to_lowercase().contains(&q))
         })
-        .cloned()
         .collect();
 
     let match_count = matched_ids.len();
@@ -1150,7 +1148,7 @@ pub fn render_search_view(
     let first_id = matched_ids.first().copied();
     let queue = Rc::new(matched_ids);
     let play_all_queue = Rc::clone(&queue);
-    let search_ctx = format!("Recherche « {} »", app.search_query.trim());
+    let search_ctx = crate::tf!("Recherche « {} »", "Search for “{}”", app.search_query.trim());
 
     let tracks_body = if !show_tracks {
         None
@@ -1174,7 +1172,7 @@ pub fn render_search_view(
     } else {
         let matched_tracks: Vec<_> = queue
             .iter()
-            .filter_map(|&id| app.track_by_id(id).cloned())
+            .filter_map(|&id| app.track_by_id(id))
             .collect();
         Some(
             render_track_list(
@@ -1237,7 +1235,7 @@ pub fn render_search_view(
                 .justify_center()
                 .text_size(px(13.5))
                 .text_color(palette.text_secondary)
-                .child("Aucun album correspondant."),
+                .child(crate::i18n::tr("Aucun album correspondant.", "No matching albums.")),
         )
     } else {
         None
@@ -1315,9 +1313,8 @@ pub fn render_search_view(
                             div()
                                 .text_size(px(13.0))
                                 .text_color(palette.text_secondary)
-                                .child(format!(
-                                    "{match_count} morceaux ({}) · {album_count} albums",
-                                    format_total_minutes(total_secs)
+                                .child(format!("{} ({}) · {}",
+                                    crate::i18n::tracks(match_count), format_total_minutes(total_secs), crate::i18n::albums(album_count)
                                 )),
                         ),
                 )
@@ -1326,7 +1323,7 @@ pub fn render_search_view(
                         primary_button(
                             "search-play-all",
                             Some("icons/play.svg"),
-                            "Tout lire",
+                            crate::i18n::tr("Tout lire", "Play all"),
                             palette,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -1349,7 +1346,7 @@ pub fn render_search_view(
                 .gap(px(7.0))
                 .child(filter_pill(
                     "search-filter-tracks",
-                    format!("Morceaux ({match_count})"),
+                    crate::tf!("Morceaux ({match_count})", "Tracks ({match_count})"),
                     SearchFilter::Tracks,
                     cx,
                 ))
@@ -1361,7 +1358,7 @@ pub fn render_search_view(
                 ))
                 .child(filter_pill(
                     "search-filter-all",
-                    format!("Tout ({})", match_count + album_count),
+                    crate::tf!("Tout ({})", "All ({})", match_count + album_count),
                     SearchFilter::All,
                     cx,
                 )),

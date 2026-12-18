@@ -34,7 +34,7 @@ pub fn render_albums_view(
         .floor()
         .max(120.0);
 
-    let sorted = Rc::new(app.sorted_album_indices());
+    let sorted = app.sorted_album_indices();
     let total_albums = sorted.len();
     let row_count = total_albums.div_ceil(cols);
     let total_secs: f64 = app.tracks.iter().map(|t| t.duration_secs).sum();
@@ -131,9 +131,8 @@ pub fn render_albums_view(
                             div()
                                 .text_size(px(13.0 * scale))
                                 .text_color(palette.text_secondary)
-                                .child(format!(
-                                    "{total_albums} albums · {} morceaux · {}",
-                                    app.tracks.len(),
+                                .child(format!("{} · {} · {}",
+                                    crate::i18n::albums(total_albums), crate::i18n::tracks(app.tracks.len()),
                                     format_total_minutes(total_secs)
                                 )),
                         ),
@@ -149,7 +148,7 @@ pub fn render_albums_view(
                                     div()
                                         .text_size(px(12.0))
                                         .text_color(palette.text_muted)
-                                        .child("Tri :"),
+                                        .child(crate::i18n::tr("Tri :", "Sort by")),
                                 )
                             })
                             .child(sort_pills),
@@ -168,11 +167,11 @@ pub fn render_albums_view(
                     div()
                         .text_size(px(14.5))
                         .text_color(palette.text_secondary)
-                        .child("Aucun album indexé pour le moment."),
+                        .child(crate::i18n::tr("Aucun album indexé pour le moment.", "No albums yet.")),
                 )
                 .into_any_element()
         } else {
-            let sorted_grid = Rc::clone(&sorted);
+            let sorted_grid = sorted.clone();
             uniform_list(
                 "albums-virtual-grid",
                 row_count + 1,
@@ -241,7 +240,7 @@ pub fn render_album_detail_view(
     let tracks: Vec<_> = album
         .track_ids
         .iter()
-        .filter_map(|&id| app.track_by_id(id).cloned())
+        .filter_map(|&id| app.track_by_id(id))
         .collect();
     let first_id = tracks.first().map(|t| t.id);
     let queue_play = album.track_ids.clone();
@@ -250,7 +249,7 @@ pub fn render_album_detail_view(
     let title_key = album.key.clone();
     let artist_name = album.artist.clone();
     let link_color = palette.accent;
-    let ctx_label = format!("Depuis « {} »", album.title);
+    let ctx_label = crate::tf!("Depuis « {} »", "From “{}”", album.title);
 
     let eyebrow = match (&album.genre, album.year) {
         (Some(g), Some(y)) => format!("{} · {y}", g.to_uppercase()),
@@ -268,7 +267,7 @@ pub fn render_album_detail_view(
                 glass_button(
                     "album-back",
                     Some("icons/chevron-left.svg"),
-                    "Tous les albums",
+                    crate::i18n::tr("Tous les albums", "All albums"),
                     palette,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -322,7 +321,7 @@ pub fn render_album_detail_view(
                                     this.album_sheet(&title_key);
                                     cx.notify();
                                 }))
-                                .child(album.title.clone()),
+                                .child(crate::i18n::album(&album.title).to_owned()),
                         )
                         .child(
                             div()
@@ -344,10 +343,10 @@ pub fn render_album_detail_view(
                                             this.artist_sheet(&artist_name);
                                             cx.notify();
                                         }))
-                                        .child(album.artist.clone()),
+                                        .child(crate::i18n::artist(&album.artist).to_owned()),
                                 )
                                 .child("·")
-                                .child(format!("{} morceaux", album.track_count))
+                                .child(crate::i18n::tracks(album.track_count))
                                 .child("·")
                                 .child(album.duration_label())
                                 .when(app.settings.show_format_badges, |d| {
@@ -367,7 +366,7 @@ pub fn render_album_detail_view(
                                         primary_button(
                                             "album-play-all",
                                             Some("icons/play.svg"),
-                                            "Lire l'album",
+                                            crate::i18n::tr("Lire l'album", "Play album"),
                                             palette,
                                         )
                                         .on_click(
@@ -386,7 +385,7 @@ pub fn render_album_detail_view(
                                         tinted_button(
                                             "album-shuffle",
                                             Some("icons/shuffle.svg"),
-                                            "Aléatoire",
+                                            crate::i18n::tr("Aléatoire", "Shuffle"),
                                             palette,
                                         )
                                         .on_click(
@@ -411,7 +410,7 @@ pub fn render_album_detail_view(
                         .text_size(px(15.5 * scale))
                         .font_weight(gpui::FontWeight::BOLD)
                         .text_color(palette.text_primary)
-                        .child("Pistes de l'album"),
+                        .child(crate::i18n::tr("Pistes de l'album", "Album tracks")),
                 )
                 .child(render_track_list(
                     app,

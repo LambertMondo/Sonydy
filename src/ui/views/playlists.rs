@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 /// Mosaïque 2×2 de la grille Playlists.
 fn playlist_mosaic(
-    tracks: &[Track],
+    tracks: &[&Track],
     seed_name: &str,
     total_size: f32,
     palette: &ThemePalette,
@@ -111,7 +111,7 @@ pub fn render_playlists_view(
         let tracks: Vec<_> = pl
             .track_ids
             .iter()
-            .filter_map(|&id| app.track_by_id(id).cloned())
+            .filter_map(|&id| app.track_by_id(id))
             .collect();
         let total_secs: f64 = tracks.iter().map(|t| t.duration_secs).sum();
         let first_id = tracks.first().map(|t| t.id);
@@ -122,7 +122,7 @@ pub fn render_playlists_view(
             .relative()
             .child(playlist_mosaic(&tracks, &pl.name, mosaic_sz, palette))
             .when_some(first_id, |d, tid| {
-                let ctx_label = format!("Depuis « {pl_name} »");
+                let ctx_label = crate::tf!("Depuis « {pl_name} »", "From “{pl_name}”");
                 d.child(
                     div()
                         .id(("pl-card-play", pl_id as usize))
@@ -209,7 +209,7 @@ pub fn render_playlists_view(
                                 .text_color(palette.text_secondary)
                                 .truncate()
                                 .child(if pl.description.is_empty() {
-                                    "Playlist personnelle".to_string()
+                                    crate::i18n::tr("Playlist personnelle", "Personal playlist").to_string()
                                 } else {
                                     pl.description.clone()
                                 }),
@@ -219,8 +219,7 @@ pub fn render_playlists_view(
                     div()
                         .text_size(px(11.6))
                         .text_color(palette.text_muted)
-                        .child(format!(
-                            "{} titres · {}",
+                        .child(crate::tf!("{} titres · {}", "{} tracks · {}",
                             tracks.len(),
                             format_total_minutes(total_secs)
                         )),
@@ -268,14 +267,14 @@ pub fn render_playlists_view(
                             div()
                                 .text_size(px(13.2 * scale))
                                 .text_color(palette.text_secondary)
-                                .child(format!("{} playlists personnelles", app.playlists.len())),
+                                .child(crate::tf!("{} playlists personnelles", "{} personal playlists", app.playlists.len())),
                         ),
                 )
                 .child(
                     primary_button(
                         "pl-create-btn",
                         Some("icons/plus.svg"),
-                        "Nouvelle playlist",
+                        crate::i18n::tr("Nouvelle playlist", "New playlist"),
                         palette,
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -298,13 +297,13 @@ pub fn render_playlists_view(
                         .text_size(px(15.0))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(palette.text_primary)
-                        .child("Créez votre première playlist"),
+                        .child(crate::i18n::tr("Créez votre première playlist", "Create your first playlist")),
                 )
                 .child(
                     div()
                         .text_size(px(13.2))
                         .text_color(palette.text_secondary)
-                        .child("Rassemblez vos morceaux par humeur ou moment d'écoute."),
+                        .child(crate::i18n::tr("Rassemblez vos morceaux par humeur ou moment d'écoute.", "Group tracks by mood or occasion.")),
                 )
                 .into_any_element()
         } else {
@@ -330,14 +329,14 @@ pub fn render_playlist_detail_view(
     let tracks: Vec<_> = pl
         .track_ids
         .iter()
-        .filter_map(|&id| app.track_by_id(id).cloned())
+        .filter_map(|&id| app.track_by_id(id))
         .collect();
     let total_secs: f64 = tracks.iter().map(|t| t.duration_secs).sum();
     let first_id = tracks.first().map(|t| t.id);
     let queue_play = pl.track_ids.clone();
     let queue_shuffle = pl.track_ids.clone();
     let queue_list = pl.track_ids.clone();
-    let ctx_label = format!("Depuis « {} »", pl.name);
+    let ctx_label = crate::tf!("Depuis « {} »", "From “{}”", pl.name);
     let art_w = (app.table_width.get() - 8.).clamp(230., 520.);
     let art_h = art_w * 0.45;
     let tint = tracks
@@ -389,7 +388,7 @@ pub fn render_playlist_detail_view(
                             glass_button(
                                 "pl-detail-edit",
                                 Some("icons/edit.svg"),
-                                "Modifier",
+                                crate::i18n::tr("Modifier", "Edit"),
                                 palette,
                             )
                             .on_click(cx.listener(
@@ -404,7 +403,7 @@ pub fn render_playlist_detail_view(
                             danger_ghost_button(
                                 "pl-detail-delete",
                                 Some("icons/trash.svg"),
-                                "Supprimer",
+                                crate::i18n::tr("Supprimer", "Delete"),
                                 palette,
                             )
                             .on_click(cx.listener(
@@ -506,7 +505,7 @@ pub fn render_playlist_detail_view(
                                 .gap(px(7.0))
                                 .text_size(px(12.6))
                                 .text_color(palette.text_muted)
-                                .child(format!("{} titres", tracks.len()))
+                                .child(crate::i18n::tracks(tracks.len()))
                                 .child("·")
                                 .child(format_total_minutes(total_secs)),
                         )
@@ -523,7 +522,7 @@ pub fn render_playlist_detail_view(
                                         primary_button(
                                             "pl-detail-play",
                                             Some("icons/play.svg"),
-                                            "Lire",
+                                            crate::i18n::tr("Lire", "Play"),
                                             palette,
                                         )
                                         .on_click(
@@ -542,7 +541,7 @@ pub fn render_playlist_detail_view(
                                         tinted_button(
                                             "pl-detail-shuffle",
                                             Some("icons/shuffle.svg"),
-                                            "Aléatoire",
+                                            crate::i18n::tr("Aléatoire", "Shuffle"),
                                             palette,
                                         )
                                         .on_click(

@@ -161,17 +161,17 @@ pub fn render_track_table_header(
     let name_label = if sortable {
         current_sort.name_col_label()
     } else {
-        "Nom"
+        crate::i18n::tr("Nom", "Name")
     };
     let plays_label = if sortable {
         current_sort.plays_col_label()
     } else {
-        "Lecture"
+        crate::i18n::tr("Lecture", "Plays")
     };
     let dur_label = if sortable {
         current_sort.duration_col_label()
     } else {
-        "Durée"
+        crate::i18n::tr("Durée", "Duration")
     };
 
     let next_alpha = current_sort.next_alpha();
@@ -237,7 +237,7 @@ pub fn render_track_table_header(
                     .text_size(px(11.5))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(palette.text_muted)
-                    .child("Artiste"),
+                    .child(crate::i18n::tr("Artiste", "Artist")),
             )
         })
         // Col 4 : Lecture (écoutes + ♥ + +, triable asc / desc)
@@ -663,7 +663,7 @@ pub fn render_single_track_row(
                                                 this.track_artist_sheet(track_id);
                                                 cx.notify();
                                             }))
-                                            .child(track.artist.clone()),
+                                            .child(crate::i18n::artist(&track.artist).to_owned()),
                                     )
                                 }),
                         ),
@@ -684,7 +684,7 @@ pub fn render_single_track_row(
                                 this.track_artist_sheet(track_id);
                                 cx.notify();
                             }))
-                            .child(track.artist.clone()),
+                            .child(crate::i18n::artist(&track.artist).to_owned()),
                     )
                 }),
         )
@@ -707,7 +707,7 @@ pub fn render_single_track_row(
 /// avec en-tête de colonnes aligné et séparateur fin 1 px entre chaque morceau.
 pub fn render_track_list(
     app: &SonydyApp,
-    tracks: &[Track],
+    tracks: &[&Track],
     opts: TrackRowOptions,
     layout: LayoutMode,
     palette: &ThemePalette,
@@ -815,7 +815,7 @@ pub fn render_virtualized_track_list(
                     let mut out = Vec::with_capacity(range.len());
                     for idx in range {
                         if let Some(&tid) = track_ids.get(idx)
-                            && let Some(track) = this.track_by_id(tid).cloned()
+                            && let Some(track) = this.track_by_id(tid)
                         {
                             let show_sep = idx + 1 < real_len;
                             out.push(
@@ -825,7 +825,7 @@ pub fn render_virtualized_track_list(
                                     .flex_col()
                                     .child(render_single_track_row(
                                         this,
-                                        &track,
+                                        track,
                                         idx,
                                         &opts,
                                         layout,
@@ -877,6 +877,6 @@ fn render_empty_track_card(palette: &ThemePalette) -> impl IntoElement {
                 .text_size(px(14.5))
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(palette.text_secondary)
-                .child("Aucun morceau dans cette vue"),
+                .child(crate::i18n::tr("Aucun morceau dans cette vue", "No tracks in this view")),
         )
 }
