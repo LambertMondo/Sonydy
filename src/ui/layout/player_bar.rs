@@ -808,7 +808,8 @@ fn side_player(
 ) -> impl IntoElement {
     let current = app.current_track();
     let title = current.map_or(crate::i18n::tr("Prêt à écouter", "Ready to play"), |t| t.title.as_str());
-    let art_size = ((height - 370.) * 0.59).clamp(96., 270.);
+    // 410 px of text, controls and volume under the cover.
+    let art_size = ((height - 410.) * 0.59).clamp(96., 270.);
     div()
         .relative()
         .w_full()
@@ -861,6 +862,58 @@ fn side_player(
                 )),
         )
         .child(playback_controls(app, false, true, palette, cx))
+        .child(side_volume(app, palette, cx))
+}
+
+/// Volume under the transport of the wide side player, aligned on its width.
+fn side_volume(
+    app: &SonydyApp,
+    palette: &ThemePalette,
+    cx: &mut Context<SonydyApp>,
+) -> impl IntoElement {
+    let ratio = if app.playback.muted {
+        0.
+    } else {
+        app.settings.volume.clamp(0., 1.)
+    };
+    let handle = cx.entity().clone();
+    div()
+        .w(px(224.))
+        .mx_auto()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .child(
+            icon_button(
+                "wide-mute",
+                if ratio <= 0.001 {
+                    "icons/volume-mute.svg"
+                } else {
+                    "icons/volume.svg"
+                },
+                15.5,
+                30.,
+                palette.text_secondary,
+                palette,
+            )
+            .flex_shrink_0()
+            .on_click(cx.listener(|this, _, _, cx| {
+                cx.stop_propagation();
+                this.toggle_mute();
+                cx.notify();
+            })),
+        )
+        .child(div().flex_1().min_w_0().child(interactive_slider(
+            "wide-volume-slider",
+            ratio,
+            palette,
+            move |r, _, cx| {
+                handle.update(cx, |this, cx| {
+                    this.set_volume(r);
+                    cx.notify();
+                });
+            },
+        )))
 }
 
 pub(crate) fn playback_controls(
