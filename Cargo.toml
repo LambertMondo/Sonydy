@@ -2,8 +2,13 @@
 name = "sonydy"
 version = "0.1.0"
 edition = "2024"
-description = "Lecteur de musique natif en Rust avec GPUI, thèmes glassy et support audio universel"
-license = "MIT"
+description = "A native music player for Linux, written in Rust with GPUI"
+license = "AGPL-3.0-only"
+repository = "https://github.com/LambertMondo/Sonydy"
+homepage = "https://github.com/LambertMondo/Sonydy"
+readme = "README.md"
+keywords = ["music", "player", "audio", "gpui", "linux"]
+categories = ["multimedia::audio"]
 
 [features]
 default = ["wayland", "x11"]
