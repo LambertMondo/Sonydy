@@ -601,7 +601,7 @@ pub fn render_player_bar(
                                         14.5,
                                         side_btn_sz,
                                         if is_current_fav {
-                                            palette.heart
+                                            palette.accent
                                         } else {
                                             palette.text_secondary
                                         },

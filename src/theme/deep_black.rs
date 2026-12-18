@@ -33,7 +33,6 @@ pub fn palette(glass_alpha: f32) -> ThemePalette {
         accent,
         accent_soft: accent.opacity(0.16),
         accent_contrast: rgba_u8(16, 14, 11, 1.0),
-        heart: rgba_u8(244, 120, 126, 1.0),
         slider_track: rgba_u8(255, 255, 255, 0.20),
         shadow_color: rgba_u8(0, 0, 0, 0.0), // No shadow on OLED black
         ambient_rgb: [229, 192, 137],

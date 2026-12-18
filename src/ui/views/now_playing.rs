@@ -547,7 +547,7 @@ pub fn render_now_playing_view(
                                             },
                                             17.5,
                                             if is_fav {
-                                                palette.heart
+                                                palette.accent
                                             } else {
                                                 palette.text_primary
                                             },

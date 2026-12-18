@@ -133,10 +133,10 @@ pub struct ThemePalette {
     pub text_primary: Hsla,
     pub text_secondary: Hsla,
     pub text_muted: Hsla,
+    /// Also the color of every active favorite heart, so it follows the chosen accent.
     pub accent: Hsla,
     pub accent_soft: Hsla,
     pub accent_contrast: Hsla,
-    pub heart: Hsla,
     pub slider_track: Hsla,
     pub shadow_color: Hsla,
     /// Dominant color of the active cover (base of every ambient background).

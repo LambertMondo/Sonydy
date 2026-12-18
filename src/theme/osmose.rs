@@ -47,7 +47,6 @@ pub fn palette(theme: ThemeId, glass: f32) -> ThemePalette {
     p.accent = color(accent);
     p.accent_contrast = color(on);
     p.accent_soft = p.accent.opacity(0.13);
-    p.heart = p.accent;
     p.border_hover = p.accent.opacity(0.55);
     p.tinted_bg = p.accent.opacity(0.10);
     p.tinted_border = p.accent.opacity(0.38);

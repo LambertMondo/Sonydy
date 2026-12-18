@@ -426,7 +426,7 @@ pub fn render_single_track_row(
         "icons/heart.svg"
     };
     let fav_color = if track.is_favorite {
-        palette.heart
+        palette.accent
     } else {
         palette.text_muted
     };

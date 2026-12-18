@@ -33,7 +33,6 @@ pub fn palette(glass_alpha: f32) -> ThemePalette {
         accent,
         accent_soft: accent.opacity(0.16),
         accent_contrast: rgba_u8(24, 19, 15, 1.0),
-        heart: rgba_u8(236, 122, 118, 1.0),
         slider_track: rgba_u8(245, 237, 224, 0.22),
         shadow_color: rgba_u8(8, 7, 11, 0.36),
         ambient_rgb: [220, 158, 106],

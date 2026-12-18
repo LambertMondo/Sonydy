@@ -118,7 +118,7 @@ pub fn render_favorites_view(
                 .flex_col()
                 .items_center()
                 .gap(px(10.0))
-                .child(icon_svg("icons/heart.svg", 34.0, palette.heart))
+                .child(icon_svg("icons/heart.svg", 34.0, palette.accent))
                 .child(
                     div()
                         .text_size(px(15.5 * scale))
