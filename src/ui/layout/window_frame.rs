@@ -275,7 +275,7 @@ pub fn render_titlebar(
                         .text_color(palette.text_primary)
                         .child("sonydy"),
                 )
-                .when(!layout.is_wide() && layout != LayoutMode::Mobile, |d| {
+                .when(app.settings.onboarding_complete && !layout.is_wide() && layout != LayoutMode::Mobile, |d| {
                     d.child(
                         div()
                             .text_size(px(12.0))
@@ -284,12 +284,12 @@ pub fn render_titlebar(
                     )
                 }),
         )
-        .when(layout.is_wide(), |d| {
+        .when(app.settings.onboarding_complete && layout.is_wide(), |d| {
             d.child(osmose_navigation(app, available_width < 1190., palette, cx))
         })
         // Espace central libre draggable
         .child(div().flex_1().h_full())
-        .when(layout.is_wide(), |d| {
+        .when(app.settings.onboarding_complete && layout.is_wide(), |d| {
             d.child(
                 div()
                     .flex()
@@ -317,7 +317,7 @@ pub fn render_titlebar(
                 .on_mouse_down(MouseButton::Left, |_, _, cx| {
                     cx.stop_propagation();
                 })
-                .when(layout != LayoutMode::Mobile, |d| {
+                .when(app.settings.onboarding_complete && layout != LayoutMode::Mobile, |d| {
                     let shortcuts_open = app.modal == crate::app::ModalState::Shortcuts;
                     d.child(
                         div()
@@ -346,7 +346,7 @@ pub fn render_titlebar(
                             )),
                     )
                 })
-                .when(layout == LayoutMode::Mobile || layout.is_wide(), |d| {
+                .when(app.settings.onboarding_complete && (layout == LayoutMode::Mobile || layout.is_wide()), |d| {
                     let on_settings =
                         app.search_query.is_empty() && app.active_view == ActiveView::Settings;
                     d.child(
@@ -498,10 +498,10 @@ fn osmose_navigation(
         .gap(px(3.))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
     for (view, label, icon) in [
-        (ActiveView::Home, "Morceaux", "icons/list.svg"),
+        (ActiveView::Home, crate::i18n::tr("Morceaux", "Tracks"), "icons/list.svg"),
         (ActiveView::Albums, "Albums", "icons/albums.svg"),
-        (ActiveView::Favorites, "Favoris", "icons/heart.svg"),
-        (ActiveView::MostPlayed, "Populaires", "icons/star.svg"),
+        (ActiveView::Favorites, crate::i18n::tr("Favoris", "Favorites"), "icons/heart.svg"),
+        (ActiveView::MostPlayed, crate::i18n::tr("Populaires", "Most played"), "icons/star.svg"),
         (ActiveView::Playlists, "Playlists", "icons/playlist.svg"),
     ] {
         let label = if compact && app.active_view.title() != view.title() {

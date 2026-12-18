@@ -13,7 +13,9 @@ use crate::ui::layout::window_frame::{
 };
 use crate::ui::views;
 use crate::ui::views::home::VIRTUALIZE_THRESHOLD;
-use gpui::{div, ease_out_quint, prelude::*, px, Animation, AnimationExt, Context, IntoElement, Window};
+use gpui::{
+    div, ease_out_quint, prelude::*, px, Animation, AnimationExt, Context, IntoElement, Window,
+};
 use std::time::Duration;
 
 pub fn render_shell(
@@ -42,7 +44,9 @@ pub fn render_shell(
 
     let is_mobile = layout == LayoutMode::Mobile;
 
-    let content_body = if app.now_playing_open && is_mobile {
+    let content_body = if !app.settings.onboarding_complete {
+        views::onboarding::view(app, &palette, window, cx).into_any_element()
+    } else if app.now_playing_open && is_mobile {
         // Sur Mobile (< 600 px), pas de rail gauche : lecteur immersif plein cadre sous la barre haute
         let stage_w = (viewport_w - csd_inset).max(320.0);
         let stage_h = (viewport_h - csd_inset - 40.0).max(360.0);
@@ -122,7 +126,7 @@ pub fn render_shell(
                         .h_full()
                         .overflow_hidden()
                         .rounded(px(inset_pane_r))
-                        .bg(if app.lyrics.open || app.halo.textures.is_none() {
+                        .bg(if (app.lyrics.open && np_stage_w < 920.) || app.halo.textures.is_none() {
                             palette.now_playing_background(0.)
                         } else {
                             palette.surface.into()
@@ -151,157 +155,18 @@ pub fn render_shell(
                 _ => 16.0,
             };
 
-            let is_home_scrollable = app.search_query.trim().is_empty()
-                && matches!(app.active_view, ActiveView::Home | ActiveView::MostPlayed)
-                && !app.tracks.is_empty();
-
-            let is_virtualized_view = if !app.search_query.trim().is_empty() {
-                if app.search_filter != crate::app::SearchFilter::Tracks {
-                    false
-                } else {
-                    let q = app.search_query.trim().to_lowercase();
-                    let count = app
-                        .tracks
-                        .iter()
-                        .filter(|t| {
-                            t.title.to_lowercase().contains(&q)
-                                || t.artist.to_lowercase().contains(&q)
-                                || t.album.to_lowercase().contains(&q)
-                                || t.format.to_lowercase().contains(&q)
-                        })
-                        .take(VIRTUALIZE_THRESHOLD + 1)
-                        .count();
-                    count > VIRTUALIZE_THRESHOLD
-                }
-            } else {
-                match app.active_view {
-                    ActiveView::Home | ActiveView::MostPlayed => !app.tracks.is_empty(),
-                    ActiveView::Albums => !app.albums.is_empty(),
-                    ActiveView::Favorites => {
-                        app.tracks.iter().filter(|t| t.is_favorite).count() > VIRTUALIZE_THRESHOLD
-                    }
-                    _ => false,
-                }
-            };
-
-            let base_pt = if is_mobile { 14.0 } else { 22.0 };
-
-            let active_content = if !app.search_query.trim().is_empty() {
-                views::home::render_search_view(app, layout, content_width_px, &palette, cx)
-                    .into_any_element()
-            } else {
-                match &app.active_view {
-                    ActiveView::Home => views::home::render_home_view(
-                        app,
-                        layout,
-                        base_pt,
-                        content_width_px,
-                        bottom_scroll_clearance,
-                        &palette,
-                        cx,
-                    )
-                    .into_any_element(),
-                    ActiveView::MostPlayed => views::home::render_most_played_view(
-                        app,
-                        layout,
-                        base_pt,
-                        bottom_scroll_clearance,
-                        &palette,
-                        cx,
-                    )
-                    .into_any_element(),
-                    ActiveView::Albums => views::albums::render_albums_view(
-                        app,
-                        layout,
-                        content_width_px,
-                        &palette,
-                        cx,
-                    )
-                    .into_any_element(),
-                    ActiveView::AlbumDetail(key) => {
-                        views::albums::render_album_detail_view(app, key, layout, &palette, cx)
-                            .into_any_element()
-                    }
-                    ActiveView::Favorites => {
-                        views::favorites::render_favorites_view(app, layout, &palette, cx)
-                            .into_any_element()
-                    }
-                    ActiveView::Playlists => views::playlists::render_playlists_view(
-                        app,
-                        layout,
-                        content_width_px,
-                        &palette,
-                        cx,
-                    )
-                    .into_any_element(),
-                    ActiveView::PlaylistDetail(id) => {
-                        views::playlists::render_playlist_detail_view(
-                            app, *id, layout, &palette, cx,
-                        )
-                        .into_any_element()
-                    }
-                    ActiveView::Settings => {
-                        views::settings::render_settings_view(app, layout, &palette, cx)
-                            .into_any_element()
-                    }
-                }
-            };
-
-            let page_anim_key = app.page_anim_epoch;
-            let outer_top_pad = if is_home_scrollable { 0.0 } else { base_pt };
-
-            let body_slot = if is_virtualized_view {
-                div()
-                    .size_full()
-                    .px(px(pad_x))
-                    .pt(px(outer_top_pad))
-                    .pb_0()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_h_0()
-                            .w_full()
-                            .max_w(px(content_max_w))
-                            .mx_auto()
-                            .flex()
-                            .flex_col()
-                            .child(active_content),
-                    )
-                    .with_animation(
-                        ("page-enter-v", page_anim_key),
-                        Animation::new(Duration::from_millis(220)).with_easing(ease_out_quint()),
-                        move |el, t| {
-                            el.opacity(0.22 + 0.78 * t)
-                                .pt(px(outer_top_pad + (1.0 - t) * 10.0))
-                        },
-                    )
-                    .into_any_element()
-            } else {
-                div()
-                    .id("main-view-scroll")
-                    .size_full()
-                    .overflow_y_scroll()
-                    .px(px(pad_x))
-                    .pt(px(base_pt))
-                    .pb_0()
-                    .child(
-                        div()
-                            .w_full()
-                            .max_w(px(content_max_w))
-                            .mx_auto()
-                            .pb(px(bottom_scroll_clearance))
-                            .child(active_content)
-                            .with_animation(
-                                ("page-enter-s", page_anim_key),
-                                Animation::new(Duration::from_millis(220))
-                                    .with_easing(ease_out_quint()),
-                                |el, t| el.opacity(0.22 + 0.78 * t).pt(px((1.0 - t) * 10.0)),
-                            ),
-                    )
-                    .into_any_element()
-            };
+            app.library_view.update(cx, |view, _| {
+                view.params = Some(LibraryParams {
+                    layout,
+                    pad_x,
+                    content_width_px,
+                    content_max_w,
+                    bottom_scroll_clearance,
+                    palette,
+                });
+            });
+            let body_slot = gpui::AnyView::from(app.library_view.clone())
+                .cached(gpui::StyleRefinement::default().size_full());
 
             // Fond de la zone de contenu : aplat 100 % propre (papier teinté WCAG en clair,
             // noir OLED ou ardoise en sombre), zéro empilement de calques -> bordures nettes.
@@ -592,7 +457,7 @@ pub fn render_shell(
                                             this.trigger_undo();
                                             cx.notify();
                                         }))
-                                        .child("Annuler"),
+                                        .child(crate::i18n::tr("Annuler", "Cancel")),
                                 )
                             })
                             .with_animation(
@@ -606,4 +471,204 @@ pub fn render_shell(
         });
 
     wrap_in_window_frame(inner_root, &palette, window)
+}
+
+// Les pulsations du lecteur ne doivent pas reconstruire les rangées de la bibliothèque.
+pub struct LibraryView {
+    parent: gpui::WeakEntity<SonydyApp>,
+    params: Option<LibraryParams>,
+}
+
+#[derive(Clone, Copy)]
+struct LibraryParams {
+    layout: LayoutMode,
+    pad_x: f32,
+    content_width_px: f32,
+    content_max_w: f32,
+    bottom_scroll_clearance: f32,
+    palette: ThemePalette,
+}
+
+impl LibraryView {
+    pub fn new(parent: gpui::WeakEntity<SonydyApp>) -> Self {
+        Self {
+            parent,
+            params: None,
+        }
+    }
+}
+
+impl gpui::Render for LibraryView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let LibraryParams {
+            layout,
+            pad_x,
+            content_width_px,
+            content_max_w,
+            bottom_scroll_clearance,
+            palette,
+        } = self.params.expect("Dimensions de la bibliothèque");
+        let is_mobile = layout == LayoutMode::Mobile;
+        self.parent
+            .update(cx, |app, cx| {
+                app.image_cache
+                    .update(cx, |cache, cx| cache.begin_frame(window, cx));
+                let is_home_scrollable = app.search_query.trim().is_empty()
+                    && matches!(app.active_view, ActiveView::Home | ActiveView::MostPlayed)
+                    && !app.tracks.is_empty();
+
+                let is_virtualized_view = if !app.search_query.trim().is_empty() {
+                    if app.search_filter != crate::app::SearchFilter::Tracks {
+                        false
+                    } else {
+                        let q = app.search_query.trim().to_lowercase();
+                        let count = app
+                            .tracks
+                            .iter()
+                            .filter(|t| {
+                                t.title.to_lowercase().contains(&q)
+                                    || t.artist.to_lowercase().contains(&q)
+                                    || t.album.to_lowercase().contains(&q)
+                                    || t.format.to_lowercase().contains(&q)
+                            })
+                            .take(VIRTUALIZE_THRESHOLD + 1)
+                            .count();
+                        count > VIRTUALIZE_THRESHOLD
+                    }
+                } else {
+                    match app.active_view {
+                        ActiveView::Home | ActiveView::MostPlayed => !app.tracks.is_empty(),
+                        ActiveView::Albums => !app.albums.is_empty(),
+                        ActiveView::Favorites => {
+                            app.tracks.iter().filter(|t| t.is_favorite).count()
+                                > VIRTUALIZE_THRESHOLD
+                        }
+                        _ => false,
+                    }
+                };
+
+                let base_pt = if is_mobile { 14.0 } else { 22.0 };
+
+                let active_content = if !app.search_query.trim().is_empty() {
+                    views::home::render_search_view(app, layout, content_width_px, &palette, cx)
+                        .into_any_element()
+                } else {
+                    match &app.active_view {
+                        ActiveView::Home => views::home::render_home_view(
+                            app,
+                            layout,
+                            base_pt,
+                            content_width_px,
+                            bottom_scroll_clearance,
+                            &palette,
+                            cx,
+                        )
+                        .into_any_element(),
+                        ActiveView::MostPlayed => views::home::render_most_played_view(
+                            app,
+                            layout,
+                            base_pt,
+                            bottom_scroll_clearance,
+                            &palette,
+                            cx,
+                        )
+                        .into_any_element(),
+                        ActiveView::Albums => views::albums::render_albums_view(
+                            app,
+                            layout,
+                            content_width_px,
+                            &palette,
+                            cx,
+                        )
+                        .into_any_element(),
+                        ActiveView::AlbumDetail(key) => {
+                            views::albums::render_album_detail_view(app, key, layout, &palette, cx)
+                                .into_any_element()
+                        }
+                        ActiveView::Favorites => {
+                            views::favorites::render_favorites_view(app, layout, &palette, cx)
+                                .into_any_element()
+                        }
+                        ActiveView::Playlists => views::playlists::render_playlists_view(
+                            app,
+                            layout,
+                            content_width_px,
+                            &palette,
+                            cx,
+                        )
+                        .into_any_element(),
+                        ActiveView::PlaylistDetail(id) => {
+                            views::playlists::render_playlist_detail_view(
+                                app, *id, layout, &palette, cx,
+                            )
+                            .into_any_element()
+                        }
+                        ActiveView::Settings => {
+                            views::settings::render_settings_view(app, layout, &palette, cx)
+                                .into_any_element()
+                        }
+                    }
+                };
+
+                let page_anim_key = app.page_anim_epoch;
+                let outer_top_pad = if is_home_scrollable { 0.0 } else { base_pt };
+
+                let body_slot = if is_virtualized_view {
+                    div()
+                        .size_full()
+                        .px(px(pad_x))
+                        .pt(px(outer_top_pad))
+                        .pb_0()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_h_0()
+                                .w_full()
+                                .max_w(px(content_max_w))
+                                .mx_auto()
+                                .flex()
+                                .flex_col()
+                                .child(active_content),
+                        )
+                        .with_animation(
+                            ("page-enter-v", page_anim_key),
+                            Animation::new(Duration::from_millis(220))
+                                .with_easing(ease_out_quint()),
+                            move |el, t| {
+                                el.opacity(0.22 + 0.78 * t)
+                                    .pt(px(outer_top_pad + (1.0 - t) * 10.0))
+                            },
+                        )
+                        .into_any_element()
+                } else {
+                    div()
+                        .id("main-view-scroll")
+                        .size_full()
+                        .overflow_y_scroll()
+                        .px(px(pad_x))
+                        .pt(px(base_pt))
+                        .pb_0()
+                        .child(
+                            div()
+                                .w_full()
+                                .max_w(px(content_max_w))
+                                .mx_auto()
+                                .pb(px(bottom_scroll_clearance))
+                                .child(active_content)
+                                .with_animation(
+                                    ("page-enter-s", page_anim_key),
+                                    Animation::new(Duration::from_millis(220))
+                                        .with_easing(ease_out_quint()),
+                                    |el, t| el.opacity(0.22 + 0.78 * t).pt(px((1.0 - t) * 10.0)),
+                                ),
+                        )
+                        .into_any_element()
+                };
+
+                body_slot
+            })
+            .expect("Fenêtre Sonydy active")
+    }
 }

@@ -1,4 +1,5 @@
 use crate::audio::{list_output_devices, AudioCommand, AudioEngine, PlaybackSnapshot};
+use crate::integrations::mpris::TrackMetadata;
 use crate::integrations::{
     MprisBridge, MprisCommand, MprisStateUpdate, TrayBridge, TrayCommand, TrayStateUpdate,
 };
@@ -24,7 +25,7 @@ use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,12 +43,12 @@ pub enum ActiveView {
 impl ActiveView {
     pub fn title(&self) -> &'static str {
         match self {
-            ActiveView::Home => "Accueil",
-            ActiveView::MostPlayed => "Populaires",
+            ActiveView::Home => crate::i18n::tr("Accueil", "Home"),
+            ActiveView::MostPlayed => crate::i18n::tr("Populaires", "Most played"),
             ActiveView::Albums | ActiveView::AlbumDetail(_) => "Albums",
-            ActiveView::Favorites => "Favoris",
+            ActiveView::Favorites => crate::i18n::tr("Favoris", "Favorites"),
             ActiveView::Playlists | ActiveView::PlaylistDetail(_) => "Playlists",
-            ActiveView::Settings => "Paramètres",
+            ActiveView::Settings => crate::i18n::tr("Paramètres", "Settings"),
         }
     }
 }
@@ -154,8 +155,8 @@ impl AlbumSort {
     pub fn label(self) -> &'static str {
         match self {
             Self::Alpha => "A–Z",
-            Self::Artist => "Artiste",
-            Self::Year => "Année",
+            Self::Artist => crate::i18n::tr("Artiste", "Artist"),
+            Self::Year => crate::i18n::tr("Année", "Year"),
         }
     }
 }
@@ -185,9 +186,9 @@ impl SettingsTab {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Appearance => "Apparence",
+            Self::Appearance => crate::i18n::tr("Apparence", "Appearance"),
             Self::Audio => "Audio",
-            Self::Library => "Bibliothèque",
+            Self::Library => crate::i18n::tr("Bibliothèque", "Library"),
             Self::Application => "Application",
         }
     }
@@ -238,6 +239,8 @@ pub enum ModalState {
 /// État persistant vivant en continu (fenêtre ouverte ET arrière-plan dans la barre système) :
 /// moteur audio, MPRIS, icône système, bibliothèque SQLite, file de lecture et préférences.
 pub struct SonydySession {
+    #[cfg(target_os = "linux")]
+    activation: Option<crate::integrations::activation::Activation>,
     pub db: Database,
     pub audio: AudioEngine,
     pub mpris: MprisBridge,
@@ -252,6 +255,8 @@ pub struct SonydySession {
     pub track_index: HashMap<i64, usize>,
     pub all_track_ids: Vec<i64>,
     pub most_played_ids: Vec<i64>,
+    recent_indices: Vec<usize>,
+    album_order: std::cell::RefCell<Option<(AlbumSort, Arc<Vec<usize>>)>>,
 
     // Playback & Queue
     pub playback: PlaybackSnapshot,
@@ -271,13 +276,17 @@ pub struct SonydySession {
     pub did_initial_scan: bool,
 
     // Derniers résumés envoyés à D-Bus pour éviter le bruit
+    mpris_metadata: Option<Arc<TrackMetadata>>,
     last_mpris_key: (Option<i64>, bool, u64),
     last_tray_state: TrayStateUpdate,
 }
 
 impl SonydySession {
-    pub fn boot() -> Self {
+    pub fn boot(
+        #[cfg(target_os = "linux")] activation: Option<crate::integrations::activation::Activation>,
+    ) -> Self {
         let settings = load_settings();
+        crate::i18n::set_language(settings.language);
         let db = Database::open(&db_path()).expect("Impossible d'ouvrir la base SQLite Sonydy");
         let tracks = db.list_all_tracks().unwrap_or_default();
         let albums = Album::build_from_tracks(&tracks);
@@ -291,17 +300,20 @@ impl SonydySession {
         );
         let mpris = MprisBridge::spawn();
         let mut watcher = LibraryWatcher::new();
-        watcher.update_folders(&settings.library_folders, settings.watch_folders);
+        watcher.update_folders(&settings.library_folders, settings.watch_folders && settings.onboarding_complete);
 
         db.shrink_memory();
 
         let initial_tray = TrayStateUpdate {
             window_visible: true,
+            language: settings.language,
             ..Default::default()
         };
         let tray = TrayBridge::spawn(initial_tray.clone());
 
         let mut session = Self {
+            #[cfg(target_os = "linux")]
+            activation,
             db,
             audio,
             mpris,
@@ -315,17 +327,20 @@ impl SonydySession {
             track_index: HashMap::new(),
             all_track_ids: Vec::new(),
             most_played_ids: Vec::new(),
+            recent_indices: Vec::new(),
+            album_order: Default::default(),
             playback: PlaybackSnapshot::default(),
             base_queue: Vec::new(),
             queue: Vec::new(),
             current_track_id: None,
-            playback_context_label: "Depuis « Tous les morceaux »".to_string(),
+            playback_context_label: crate::i18n::tr("Depuis « Tous les morceaux »", "From All tracks").to_string(),
             active_view: ActiveView::Home,
             now_playing_open: false,
             is_compact_window: false,
             sidebar_collapsed: false,
             saved_window_size: (1240.0, 800.0),
             did_initial_scan: false,
+            mpris_metadata: None,
             last_mpris_key: (None, false, 0),
             last_tray_state: initial_tray,
         };
@@ -368,36 +383,56 @@ impl SonydySession {
         // Vue « Accueil / Tous les morceaux » : tri par Nom, Lecture ou Durée (asc / desc)
         let mut all_order: Vec<usize> = (0..self.tracks.len()).collect();
         let sort_mode = self.settings.all_tracks_sort;
-        all_order.sort_by(|&ia, &ib| {
-            let a = &self.tracks[ia];
-            let b = &self.tracks[ib];
-            match sort_mode {
-                AllTracksSort::AlphaAsc => alpha_sort_key(&a.title)
-                    .cmp(&alpha_sort_key(&b.title))
-                    .then_with(|| a.artist.to_lowercase().cmp(&b.artist.to_lowercase())),
-                AllTracksSort::AlphaDesc => alpha_sort_key(&b.title)
-                    .cmp(&alpha_sort_key(&a.title))
-                    .then_with(|| b.artist.to_lowercase().cmp(&a.artist.to_lowercase())),
-                AllTracksSort::PlaysDesc => b
-                    .play_count
-                    .cmp(&a.play_count)
-                    .then_with(|| b.last_played_at.cmp(&a.last_played_at))
-                    .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase())),
-                AllTracksSort::PlaysAsc => a
-                    .play_count
-                    .cmp(&b.play_count)
-                    .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase())),
-                AllTracksSort::DurationDesc => b
-                    .duration_secs
-                    .total_cmp(&a.duration_secs)
-                    .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase())),
-                AllTracksSort::DurationAsc => a
-                    .duration_secs
-                    .total_cmp(&b.duration_secs)
-                    .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase())),
+        if matches!(
+            sort_mode,
+            AllTracksSort::AlphaAsc | AllTracksSort::AlphaDesc
+        ) {
+            let key = |&i: &usize| {
+                let track = &self.tracks[i];
+                (alpha_sort_key(&track.title), track.artist.to_lowercase())
+            };
+            if sort_mode == AllTracksSort::AlphaDesc {
+                all_order.sort_by_cached_key(|i| std::cmp::Reverse(key(i)));
+            } else {
+                all_order.sort_by_cached_key(key);
             }
-        });
+        } else {
+            all_order.sort_by(|&ia, &ib| {
+                let a = &self.tracks[ia];
+                let b = &self.tracks[ib];
+                match sort_mode {
+                    AllTracksSort::AlphaAsc | AllTracksSort::AlphaDesc => unreachable!(),
+                    AllTracksSort::PlaysDesc => b
+                        .play_count
+                        .cmp(&a.play_count)
+                        .then_with(|| b.last_played_at.cmp(&a.last_played_at))
+                        .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase())),
+                    AllTracksSort::PlaysAsc => a
+                        .play_count
+                        .cmp(&b.play_count)
+                        .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase())),
+                    AllTracksSort::DurationDesc => b
+                        .duration_secs
+                        .total_cmp(&a.duration_secs)
+                        .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase())),
+                    AllTracksSort::DurationAsc => a
+                        .duration_secs
+                        .total_cmp(&b.duration_secs)
+                        .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase())),
+                }
+            });
+        }
         self.all_track_ids = all_order.into_iter().map(|i| self.tracks[i].id).collect();
+
+        self.recent_indices.clear();
+        self.recent_indices.extend(0..self.tracks.len());
+        self.recent_indices.sort_unstable_by_key(|&idx| {
+            let t = &self.tracks[idx];
+            (
+                std::cmp::Reverse((t.last_played_at.unwrap_or(0), t.play_count)),
+                idx,
+            )
+        });
 
         // Onglet « Plus écoutés » : uniquement les morceaux déjà écoutés (play_count > 0)
         let mut played_order: Vec<usize> = self
@@ -459,6 +494,8 @@ impl SonydySession {
     pub fn reload_library_from_db(&mut self) {
         self.tracks = self.db.list_all_tracks().unwrap_or_default();
         self.albums = Album::build_from_tracks(&self.tracks);
+        self.album_order.take();
+        self.mpris_metadata = None;
         self.playlists = self.db.list_playlists().unwrap_or_default();
         self.rebuild_indexes();
         if self.queue.is_empty() && !self.all_track_ids.is_empty() {
@@ -479,23 +516,40 @@ impl SonydySession {
     fn build_tray_state(&self, window_visible: bool) -> TrayStateUpdate {
         if let Some(track) = self.current_track() {
             TrayStateUpdate {
-                title: track.title.clone(),
-                artist: track.artist.clone(),
+                title: crate::i18n::title(&track.title).to_owned(),
+                artist: crate::i18n::artist(&track.artist).to_owned(),
                 has_track: true,
                 is_playing: self.playback.is_playing,
                 is_favorite: track.is_favorite,
                 window_visible,
+                language: self.settings.language,
             }
         } else {
             TrayStateUpdate {
                 has_track: false,
                 window_visible,
+                language: self.settings.language,
                 ..Default::default()
             }
         }
     }
 
     pub fn push_tray_update(&mut self, window_visible: bool) {
+        let last = &self.last_tray_state;
+        if last.language == self.settings.language && last.window_visible == window_visible
+            && match self.current_track() {
+                Some(t) => {
+                    last.has_track
+                        && last.title == crate::i18n::title(&t.title)
+                        && last.artist == crate::i18n::artist(&t.artist)
+                        && last.is_playing == self.playback.is_playing
+                        && last.is_favorite == t.is_favorite
+                }
+                None => !last.has_track,
+            }
+        {
+            return;
+        }
         let next = self.build_tray_state(window_visible);
         if next != self.last_tray_state {
             self.last_tray_state = next.clone();
@@ -503,32 +557,42 @@ impl SonydySession {
         }
     }
 
-    pub(crate) fn push_mpris_update(&self) {
-        let update = if let Some(track) = self.current_track() {
-            MprisStateUpdate {
-                title: track.title.clone(),
-                artist: track.artist.clone(),
-                album: track.album.clone(),
-                artwork_path: track.artwork_path.clone(),
-                duration_secs: self.playback.duration_secs.max(track.duration_secs),
-                position_secs: self.playback.position_secs,
-                is_playing: self.playback.is_playing,
-                has_track: true,
-                volume: self.settings.volume,
-            }
-        } else {
-            MprisStateUpdate {
-                has_track: false,
-                volume: self.settings.volume,
-                ..Default::default()
-            }
-        };
-        self.mpris.push_update(update);
+    pub(crate) fn push_mpris_update(&mut self) {
+        let duration = self
+            .current_track()
+            .map_or(0., |t| self.playback.duration_secs.max(t.duration_secs));
+        if self
+            .mpris_metadata
+            .as_ref()
+            .map(|m| (m.id, m.duration_secs))
+            != self.current_track().map(|t| (t.id, duration))
+        {
+            self.mpris_metadata = self.current_track().map(|track| {
+                Arc::new(TrackMetadata {
+                    id: track.id,
+                    title: crate::i18n::title(&track.title).to_owned(),
+                    artist: crate::i18n::artist(&track.artist).to_owned(),
+                    album: crate::i18n::album(&track.album).to_owned(),
+                    artwork_path: track.artwork_path.clone(),
+                    duration_secs: duration,
+                })
+            });
+        }
+        self.mpris.push_update(MprisStateUpdate {
+            metadata: self.mpris_metadata.clone(),
+            position_secs: self.playback.position_secs,
+            is_playing: self.playback.is_playing,
+            volume: self.settings.volume,
+        });
     }
 
     fn poll_core_tick(&mut self, window_visible: bool) -> (bool, Option<String>, CoreWindowSignal) {
         let mut changed = false;
         let mut win_signal = CoreWindowSignal::None;
+        #[cfg(target_os = "linux")]
+        if self.activation.as_ref().is_some_and(|a| a.requested()) {
+            win_signal = CoreWindowSignal::ShowWindow;
+        }
 
         let snap = self.audio.snapshot();
         let (finished_id, counted_id, err_msg) = self.audio.take_events();
@@ -546,12 +610,13 @@ impl SonydySession {
         }
 
         if let Some(track_id) = counted_id
-            && let Ok(new_count) = self.db.increment_play_count(track_id)
+            && let Ok((new_count, played_at)) = self.db.increment_play_count(track_id)
         {
             if let Some(&idx) = self.track_index.get(&track_id)
                 && let Some(t) = self.tracks.get_mut(idx)
             {
                 t.play_count = new_count;
+                t.last_played_at = Some(played_at);
             }
             self.rebuild_indexes();
             changed = true;
@@ -564,6 +629,7 @@ impl SonydySession {
 
         for cmd in self.mpris.drain_commands() {
             match cmd {
+                MprisCommand::Raise => win_signal = CoreWindowSignal::ShowWindow,
                 MprisCommand::Play => self.play_or_resume(),
                 MprisCommand::Pause => self.audio.send(AudioCommand::Pause),
                 MprisCommand::PlayPause => self.toggle_play(),
@@ -640,27 +706,19 @@ impl SonydySession {
 
     /// Maintient Sonydy vivant sans fenêtre GPU (audio, MPRIS, barre système, enchaînement de pistes)
     /// jusqu'à ce que l'utilisateur rouvre la fenêtre ou quitte depuis la barre système.
-    pub fn run_background_until_wake(&mut self) -> BackgroundExit {
+    pub fn enter_background(&mut self) {
         self.push_tray_update(false);
+        self.album_order.take();
+        crate::library::artwork::clear_resolved_cache();
         self.db.shrink_memory();
         reclaim_unused_heap();
+    }
 
-        let mut last_gc = Instant::now();
-        loop {
-            let (_, _, sig) = self.poll_core_tick(false);
-            match sig {
-                CoreWindowSignal::ShowWindow => return BackgroundExit::ShowWindow,
-                CoreWindowSignal::Quit => return BackgroundExit::Quit,
-                CoreWindowSignal::None | CoreWindowSignal::HideWindow => {}
-            }
-
-            if last_gc.elapsed() >= Duration::from_secs(30) {
-                last_gc = Instant::now();
-                self.db.shrink_memory();
-                reclaim_unused_heap();
-            }
-
-            std::thread::sleep(Duration::from_millis(100));
+    pub fn background_tick(&mut self) -> Option<BackgroundExit> {
+        match self.poll_core_tick(false).2 {
+            CoreWindowSignal::ShowWindow => Some(BackgroundExit::ShowWindow),
+            CoreWindowSignal::Quit => Some(BackgroundExit::Quit),
+            _ => None,
         }
     }
 
@@ -718,7 +776,7 @@ impl SonydySession {
         self.persist_settings();
         self.base_queue = base;
         self.queue = build_shuffled_queue(&self.base_queue, None);
-        self.playback_context_label = "File aléatoire".to_string();
+        self.playback_context_label = crate::i18n::tr("File aléatoire", "Shuffled queue").to_string();
         if let Some(&first_id) = self.queue.first() {
             self.play_track(first_id, None);
         }
@@ -851,11 +909,13 @@ impl SonydySession {
 
 pub struct SonydyApp {
     session: Option<SonydySession>,
-    handoff: Arc<Mutex<Option<SonydySession>>>,
     exit_action: ExitAction,
     allow_window_close: bool,
 
     pub image_cache: Entity<LruImageCache>,
+    shell: Entity<AnimatedShell>,
+    pub library_view: Entity<crate::ui::layout::shell::LibraryView>,
+    pulse_pending: bool,
     pub disc_hover: Option<usize>,
     pub disc_leaving: Option<usize>,
 
@@ -867,6 +927,7 @@ pub struct SonydyApp {
     pub queue_search_query: String,
     pub active_input: ActiveInput,
     pub now_playing_mobile_queue: bool,
+    pub mini_volume_open: bool,
     pub queue_panel_hidden: bool,
     pub modal: ModalState,
     pub is_scanning: bool,
@@ -885,6 +946,7 @@ pub struct SonydyApp {
     /// Liste virtualisée à hauteur variable de l'Accueil (en-tête scrollable + pistes)
     pub home_list_state: ListState,
     pub playlist_art: crate::ui::views::playlist_art::PlaylistArt,
+    pub onboarding: crate::ui::views::onboarding::Onboarding,
     pub lyrics: crate::ui::views::lyrics::Lyrics,
     pub table_width: Cell<f32>,
     /// Signature `(nb_items, onglet, tri, layout)` pour ne réinitialiser `home_list_state` qu'au besoin
@@ -953,25 +1015,46 @@ impl Focusable for SonydyApp {
 impl SonydyApp {
     pub fn from_session(
         mut session: SonydySession,
-        handoff: Arc<Mutex<Option<SonydySession>>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        cx.on_release(|app, cx| {
+            if let Some(session) = app.session.take() {
+                match app.exit_action {
+                    ExitAction::HideToTray => crate::play_in_background(session, cx),
+                    ExitAction::Quit => {
+                        session.shutdown_audio();
+                        cx.quit();
+                    }
+                }
+            }
+        })
+        .detach();
         let (scan_tx, scan_rx) = mpsc::channel();
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window);
 
         let image_cache = LruImageCache::new(32, cx);
         let should_initial_scan =
-            !session.did_initial_scan && !session.settings.library_folders.is_empty();
+            session.settings.onboarding_complete && !session.did_initial_scan && !session.settings.library_folders.is_empty();
         session.did_initial_scan = true;
         session.push_tray_update(true);
         let init_track_id = session.current_track_id;
         let init_art_paths = collect_active_track_art_paths(&session);
 
+        let parent = cx.weak_entity();
+        let shell = cx.new(|_| AnimatedShell(parent.clone()));
+        let library_view = cx.new(|_| crate::ui::layout::shell::LibraryView::new(parent));
+        cx.observe_self(|app, cx| {
+            app.library_view.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+
         let app = Self {
+            shell,
+            library_view,
+            pulse_pending: false,
             session: Some(session),
-            handoff,
             exit_action: ExitAction::Quit,
             allow_window_close: false,
             image_cache,
@@ -984,6 +1067,7 @@ impl SonydyApp {
             queue_search_query: String::new(),
             active_input: ActiveInput::None,
             now_playing_mobile_queue: false,
+            mini_volume_open: false,
             queue_panel_hidden: false,
             modal: ModalState::None,
             is_scanning: false,
@@ -997,6 +1081,7 @@ impl SonydyApp {
             library_queue_visible_range: Rc::new(Cell::new((0, 0))),
             home_list_state: ListState::new(0, ListAlignment::Top, px(220.0)),
             playlist_art: Default::default(),
+            onboarding: Default::default(),
             lyrics: Default::default(),
             table_width: Cell::new(0.0),
             home_list_sig: Cell::new((0, 255, 255, 255)),
@@ -1060,19 +1145,17 @@ impl SonydyApp {
 
         // Boucle périodique économique (5 Hz — aucun redessin à l'arrêt) avec accès à la fenêtre
         let window_handle = window.window_handle();
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(200))
-                    .await;
-                let keep_going = window_handle.update(cx, |_, window, cx| {
-                    this.update(cx, |app, cx| {
-                        app.tick(window, cx);
-                    })
-                });
-                if keep_going.is_err() {
-                    break;
-                }
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(200))
+                .await;
+            let keep_going = window_handle.update(cx, |_, window, cx| {
+                this.update(cx, |app, cx| {
+                    app.tick(window, cx);
+                })
+            });
+            if keep_going.is_err() {
+                break;
             }
         })
         .detach();
@@ -1083,6 +1166,9 @@ impl SonydyApp {
             loop {
                 let delay = this
                     .update(cx, |app, cx| {
+                        if app.pulse_pending {
+                            return 32;
+                        }
                         let pulse_on = app.player_visible
                             && app.playback.is_playing
                             && app.settings.beat_pulse
@@ -1091,18 +1177,15 @@ impl SonydyApp {
                             let elapsed = last_frame.elapsed().as_secs_f32().min(0.05);
                             last_frame = Instant::now();
                             // La position du moteur avance plus souvent que celle du compteur affiché.
-                            let snap = app.audio.snapshot();
-                            let target = if snap.muted
-                                || !snap.is_playing
-                                || snap.track_id != app.current_track_id
-                            {
+                            let (playing, track, pos) = app.audio.pulse_position();
+                            let target = if !playing || track != app.current_track_id {
                                 0.
                             } else if let Some(wave) = app
                                 .waveform
                                 .as_ref()
-                                .filter(|_| app.waveform_track == snap.track_id)
+                                .filter(|_| app.waveform_track == track)
                             {
-                                wave.level_at(snap.position_secs)
+                                wave.level_at(pos)
                             } else {
                                 app.audio.beat_energy()
                             };
@@ -1110,13 +1193,19 @@ impl SonydyApp {
                             let next = crate::audio::waveform::smooth(prev, target, elapsed);
                             app.visual_beat = if next < 0.003 { 0.0 } else { next };
                             if (app.visual_beat - prev).abs() >= 0.0025 {
-                                cx.notify();
+                                app.pulse_pending = true;
+                                app.shell.update(cx, |_, cx| cx.notify());
                             }
-                            if app.now_playing_open { 16 } else { 32 }
+                            if app.now_playing_open {
+                                16
+                            } else {
+                                32
+                            }
                         } else {
                             if app.visual_beat > 0.0 {
                                 app.visual_beat = 0.0;
-                                cx.notify();
+                                app.pulse_pending = true;
+                                app.shell.update(cx, |_, cx| cx.notify());
                             }
                             220
                         }
@@ -1141,6 +1230,10 @@ impl SonydyApp {
     // =========================================================================
 
     pub fn request_close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.settings.onboarding_complete {
+            self.quit_completely(window, cx);
+            return;
+        }
         match self.settings.close_behavior {
             CloseBehavior::Ask => {
                 self.modal = ModalState::CloseConfirm { remember: false };
@@ -1162,7 +1255,7 @@ impl SonydyApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.allow_window_close {
+        if self.allow_window_close || !self.settings.onboarding_complete {
             return true;
         }
         match self.settings.close_behavior {
@@ -1221,10 +1314,9 @@ impl SonydyApp {
         self.allow_window_close = true;
     }
 
-    pub fn hide_to_background(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn hide_to_background(&mut self, window: &mut Window, _cx: &mut Context<Self>) {
         self.prepare_hide_to_background(window);
         window.remove_window();
-        cx.quit();
     }
 
     pub fn quit_completely(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1320,7 +1412,7 @@ impl SonydyApp {
 
     pub fn remove_queued(&mut self, id: i64) {
         if self.current_track_id == Some(id) || self.visible_queue().len() <= 1 {
-            self.show_toast("Le morceau en cours reste dans la file");
+            self.show_toast(crate::i18n::tr("Le morceau en cours reste dans la file", "The current track stays in the queue"));
             return;
         }
         if self.queue.is_empty() {
@@ -1329,7 +1421,7 @@ impl SonydyApp {
         }
         self.queue.retain(|&tid| tid != id);
         self.base_queue.retain(|&tid| tid != id);
-        self.show_toast("Morceau retiré de la file");
+        self.show_toast(crate::i18n::tr("Morceau retiré de la file", "Track removed from the queue"));
     }
 
     pub fn toggle_library_queue(&mut self) {
@@ -1337,10 +1429,6 @@ impl SonydyApp {
         if self.library_queue_open {
             self.scroll_library_queue_to_current();
         }
-    }
-
-    pub fn toggle_queue_panel_hidden(&mut self) {
-        self.queue_panel_hidden = !self.queue_panel_hidden;
     }
 
     pub fn open_shortcuts_modal(&mut self) {
@@ -1356,10 +1444,10 @@ impl SonydyApp {
     /// Fil d'Ariane clair pour la barre de titre (ex. « Albums › Nocturne 04 »).
     pub fn titlebar_breadcrumb(&self) -> String {
         if self.now_playing_open {
-            return "En cours de lecture".to_string();
+            return crate::i18n::tr("En cours de lecture", "Now playing").to_string();
         }
         if !self.search_query.trim().is_empty() {
-            return format!("Recherche · « {} »", self.search_query.trim());
+            return crate::tf!("Recherche · « {} »", "Search · “{}”", self.search_query.trim());
         }
         match &self.active_view {
             ActiveView::AlbumDetail(key) => {
@@ -1381,7 +1469,12 @@ impl SonydyApp {
     }
 
     /// Albums triés selon `album_sort` (A–Z, Artiste ou Année décroissante).
-    pub fn sorted_album_indices(&self) -> Vec<usize> {
+    pub fn sorted_album_indices(&self) -> Arc<Vec<usize>> {
+        if let Some((mode, order)) = self.album_order.borrow().as_ref()
+            && *mode == self.album_sort
+        {
+            return order.clone();
+        }
         let mut out: Vec<_> = (0..self.albums.len()).collect();
         match self.album_sort {
             AlbumSort::Alpha => out.sort_by_cached_key(|&i| self.albums[i].title.to_lowercase()),
@@ -1397,28 +1490,17 @@ impl SonydyApp {
                 )
             }),
         }
-        out
+        let order = Arc::new(out);
+        self.album_order
+            .replace(Some((self.album_sort, order.clone())));
+        order
     }
 
-    /// Jusqu'à `limit` morceaux récents pour « Reprendre l'écoute » (triés par dernière écoute,
-    /// puis nombre d'écoutes) — chaque tuile correspond à un morceau unique identifié par son ID.
-    pub fn recent_tracks(&self, limit: usize) -> Vec<Track> {
-        let mut scored: Vec<(i64, u64, usize)> = self
-            .tracks
+    pub fn recent_tracks(&self, limit: usize) -> impl Iterator<Item = &Track> {
+        self.recent_indices
             .iter()
-            .enumerate()
-            .map(|(idx, t)| (t.last_played_at.unwrap_or(0), t.play_count, idx))
-            .collect();
-        scored.sort_by(|a, b| {
-            b.0.cmp(&a.0)
-                .then_with(|| b.1.cmp(&a.1))
-                .then_with(|| a.2.cmp(&b.2))
-        });
-        scored
-            .into_iter()
             .take(limit)
-            .map(|(_, _, idx)| self.tracks[idx].clone())
-            .collect()
+            .map(|&idx| &self.tracks[idx])
     }
 
     /// Positionne la file d'attente exactement sur le morceau actuellement joué (en haut de liste).
@@ -1462,6 +1544,7 @@ impl SonydyApp {
 
     pub fn close_now_playing(&mut self) {
         if self.now_playing_open {
+            self.mini_volume_open = false;
             self.now_playing_open = false;
             self.now_playing_mobile_queue = false;
             self.queue_search_query.clear();
@@ -1490,6 +1573,7 @@ impl SonydyApp {
 
     pub fn open_mobile_queue_sheet(&mut self) {
         if !self.now_playing_mobile_queue {
+            self.mini_volume_open = false;
             self.now_playing_mobile_queue = true;
             self.sheet_anim_epoch = self.sheet_anim_epoch.wrapping_add(1);
         }
@@ -1545,7 +1629,7 @@ impl SonydyApp {
                     {
                         pl.track_ids.push(track_id);
                     }
-                    self.show_toast("Morceau restauré dans la playlist");
+                    self.show_toast(crate::i18n::tr("Morceau restauré dans la playlist", "Track restored to the playlist"));
                 }
             }
             UndoAction::RestoreLibraryFolder(folder) => {
@@ -1557,7 +1641,7 @@ impl SonydyApp {
                         s.watcher
                             .update_folders(&s.settings.library_folders, s.settings.watch_folders);
                     }
-                    self.show_toast("Dossier restauré — indexation en cours…");
+                    self.show_toast(crate::i18n::tr("Dossier restauré — indexation en cours…", "Folder restored. Indexing…"));
                     self.trigger_rescan(false);
                 }
             }
@@ -1566,25 +1650,25 @@ impl SonydyApp {
 
     fn default_context_label_for_view(&self) -> String {
         if !self.search_query.trim().is_empty() {
-            return format!("Recherche « {} »", self.search_query.trim());
+            return crate::tf!("Recherche « {} »", "Search for “{}”", self.search_query.trim());
         }
         match &self.active_view {
-            ActiveView::Home => "Depuis « Tous les morceaux »".to_string(),
-            ActiveView::MostPlayed => "Depuis « Populaires »".to_string(),
-            ActiveView::Favorites => "Depuis « Favoris »".to_string(),
+            ActiveView::Home => crate::i18n::tr("Depuis « Tous les morceaux »", "From All tracks").to_string(),
+            ActiveView::MostPlayed => crate::i18n::tr("Depuis « Populaires »", "From Most played").to_string(),
+            ActiveView::Favorites => crate::i18n::tr("Depuis « Favoris »", "From Favorites").to_string(),
             ActiveView::AlbumDetail(key) => self
                 .albums
                 .iter()
                 .find(|a| a.key == *key)
-                .map(|a| format!("Depuis « {} »", a.title))
-                .unwrap_or_else(|| "Depuis les albums".to_string()),
+                .map(|a| crate::tf!("Depuis « {} »", "From “{}”", a.title))
+                .unwrap_or_else(|| crate::i18n::tr("Depuis les albums", "From albums").to_string()),
             ActiveView::PlaylistDetail(id) => self
                 .playlists
                 .iter()
                 .find(|p| p.id == *id)
-                .map(|p| format!("Depuis « {} »", p.name))
-                .unwrap_or_else(|| "Depuis les playlists".to_string()),
-            _ => "Depuis votre bibliothèque".to_string(),
+                .map(|p| crate::tf!("Depuis « {} »", "From “{}”", p.name))
+                .unwrap_or_else(|| crate::i18n::tr("Depuis les playlists", "From playlists").to_string()),
+            _ => crate::i18n::tr("Depuis votre bibliothèque", "From your library").to_string(),
         }
     }
 
@@ -1634,9 +1718,9 @@ impl SonydyApp {
             s.settings.shuffle
         };
         self.show_toast(if enabled {
-            "File mélangée (aléatoire activé)"
+            crate::i18n::tr("File mélangée (aléatoire activé)", "Shuffle on")
         } else {
-            "Ordre d'origine rétabli"
+            crate::i18n::tr("Ordre d'origine rétabli", "Original order restored")
         });
     }
 
@@ -1700,8 +1784,7 @@ impl SonydyApp {
             self.reload_library_from_db();
             if report.added_or_updated > 0 || report.removed > 0 {
                 let total = self.tracks.len();
-                self.show_toast(format!(
-                    "Bibliothèque synchronisée : {total} titres ({} nouveaux, {} retirés)",
+                self.show_toast(crate::tf!("Bibliothèque synchronisée : {total} titres ({} nouveaux, {} retirés)", "Library synced · {total} tracks ({} new, {} removed)",
                     report.added_or_updated, report.removed
                 ));
             }
@@ -1729,8 +1812,7 @@ impl SonydyApp {
         }
 
         // Collecte mémoire automatique (restitution des pages libres au noyau + purge cache SQLite)
-        let gc_due = (self.gc_pending && self.last_gc_at.elapsed() >= Duration::from_secs(3))
-            || self.last_gc_at.elapsed() >= Duration::from_secs(12);
+        let gc_due = self.gc_pending && self.last_gc_at.elapsed() >= Duration::from_secs(3);
         if gc_due && !self.is_scanning {
             self.gc_pending = false;
             self.last_gc_at = Instant::now();
@@ -1805,7 +1887,7 @@ impl SonydyApp {
                 let name = name.trim().to_string();
                 let desc = description.trim().to_string();
                 if name.is_empty() {
-                    self.show_toast("Veuillez saisir un nom pour la playlist");
+                    self.show_toast(crate::i18n::tr("Veuillez saisir un nom pour la playlist", "Enter a playlist name"));
                     return;
                 }
                 match self.db.create_playlist(&name, &desc) {
@@ -1822,14 +1904,14 @@ impl SonydyApp {
                         self.modal = ModalState::None;
                         self.active_input = ActiveInput::None;
                         if added_track {
-                            self.show_toast(format!("Playlist « {name} » créée et morceau ajouté"));
+                            self.show_toast(crate::tf!("Playlist « {name} » créée et morceau ajouté", "Created “{name}” and added the track"));
                         } else {
                             self.active_view = ActiveView::PlaylistDetail(id);
-                            self.show_toast(format!("Playlist « {name} » créée"));
+                            self.show_toast(crate::tf!("Playlist « {name} » créée", "Created “{name}”"));
                         }
                     }
                     Err(err) => {
-                        self.show_toast(format!("Erreur création playlist : {err}"));
+                        self.show_toast(crate::tf!("Erreur création playlist : {err}", "Could not create playlist · {err}"));
                     }
                 }
             }
@@ -1841,7 +1923,7 @@ impl SonydyApp {
                 let name = name.trim().to_string();
                 let desc = description.trim().to_string();
                 if name.is_empty() {
-                    self.show_toast("Veuillez saisir un nom pour la playlist");
+                    self.show_toast(crate::i18n::tr("Veuillez saisir un nom pour la playlist", "Enter a playlist name"));
                     return;
                 }
                 match self.db.update_playlist(playlist_id, &name, &desc) {
@@ -1852,10 +1934,10 @@ impl SonydyApp {
                         }
                         self.modal = ModalState::None;
                         self.active_input = ActiveInput::None;
-                        self.show_toast(format!("Playlist « {name} » mise à jour"));
+                        self.show_toast(crate::tf!("Playlist « {name} » mise à jour", "Updated “{name}”"));
                     }
                     Err(err) => {
-                        self.show_toast(format!("Erreur modification playlist : {err}"));
+                        self.show_toast(crate::tf!("Erreur modification playlist : {err}", "Could not update playlist · {err}"));
                     }
                 }
             }
@@ -1878,7 +1960,7 @@ impl SonydyApp {
                 self.active_view = ActiveView::Playlists;
             }
             if let Some(n) = name {
-                self.show_toast(format!("Playlist « {n} » supprimée"));
+                self.show_toast(crate::tf!("Playlist « {n} » supprimée", "Deleted “{n}”"));
             }
         }
     }
@@ -1918,8 +2000,8 @@ impl SonydyApp {
     pub fn remove_track_from_playlist(&mut self, playlist_id: i64, track_id: i64) {
         let track_title = self
             .track_by_id(track_id)
-            .map(|t| t.title.clone())
-            .unwrap_or_else(|| "Morceau".to_string());
+            .map(|t| crate::i18n::title(&t.title).to_owned())
+            .unwrap_or_else(|| crate::i18n::tr("Morceau", "Track").to_string());
         if self
             .db
             .remove_track_from_playlist(playlist_id, track_id)
@@ -1929,7 +2011,7 @@ impl SonydyApp {
                 pl.track_ids.retain(|&id| id != track_id);
             }
             self.show_toast_with_undo(
-                format!("« {track_title} » retiré de la playlist"),
+                crate::tf!("« {track_title} » retiré de la playlist", "Removed “{track_title}” from the playlist"),
                 UndoAction::RestorePlaylistTrack {
                     playlist_id,
                     track_id,
@@ -1942,10 +2024,32 @@ impl SonydyApp {
     // PARAMÈTRES & BIBLIOTHÈQUE
     // =========================================================================
 
+    pub fn change_language(&mut self, language: crate::i18n::Language) {
+        if self.settings.language == language { return; }
+        self.settings.language = language;
+        crate::i18n::set_language(language);
+        self.playback_context_label = self.default_context_label_for_view();
+        self.toast = None;
+        self.mpris_metadata = None;
+        self.push_mpris_update();
+        self.push_tray_update(true);
+        self.persist_settings();
+    }
+
+    pub fn finish_onboarding(&mut self) {
+        let session = self.session.as_mut().unwrap();
+        session.settings.onboarding_complete = true;
+        session.persist_settings();
+        session.watcher.update_folders(&session.settings.library_folders, session.settings.watch_folders);
+        if !self.settings.library_folders.is_empty() {
+            self.trigger_rescan(false);
+        }
+    }
+
     pub fn set_theme(&mut self, theme: ThemeId) {
         self.settings.theme = theme;
         self.persist_settings();
-        self.show_toast(format!("Thème « {} » activé", theme.display_name()));
+        self.show_toast(crate::tf!("Thème « {} » activé", "Switched to {}", theme.display_name()));
     }
 
     pub fn set_accent(&mut self, accent: AccentPreset) {
@@ -2000,10 +2104,10 @@ impl SonydyApp {
     /// Résumé élégant pour le pied du rail latéral (ex. `992 titres · FLAC · OPUS · MP3`).
     pub fn library_formats_summary(&self) -> String {
         if self.is_scanning {
-            return "Analyse de la bibliothèque…".to_string();
+            return crate::i18n::tr("Analyse de la bibliothèque…", "Scanning your library…").to_string();
         }
         if self.tracks.is_empty() {
-            return "Ajouter un dossier musical".to_string();
+            return crate::i18n::tr("Ajouter un dossier musical", "Add a music folder").to_string();
         }
         let mut counts: HashMap<&str, usize> = HashMap::new();
         for t in &self.tracks {
@@ -2015,9 +2119,9 @@ impl SonydyApp {
         top.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
         let formats: Vec<&str> = top.into_iter().take(3).map(|(f, _)| f).collect();
         if formats.is_empty() {
-            format!("{} titres", self.tracks.len())
+            crate::i18n::tracks(self.tracks.len())
         } else {
-            format!("{} titres · {}", self.tracks.len(), formats.join(" · "))
+            crate::tf!("{} titres · {}", "{} tracks · {}", self.tracks.len(), formats.join(" · "))
         }
     }
 
@@ -2058,7 +2162,7 @@ impl SonydyApp {
     pub fn refresh_output_devices(&mut self) {
         self.output_devices = list_output_devices();
         let n = self.output_devices.len();
-        self.show_toast(format!("{n} sorties audio détectées"));
+        self.show_toast(crate::tf!("{n} sorties audio détectées", "Found {n} audio outputs"));
     }
 
     pub fn toggle_watch_folders(&mut self) {
@@ -2071,7 +2175,7 @@ impl SonydyApp {
 
     pub fn pick_and_add_folder(&mut self) {
         let Some(folder) = rfd::FileDialog::new()
-            .set_title("Choisir un dossier de musique")
+            .set_title(crate::i18n::tr("Choisir un dossier de musique", "Choose a music folder"))
             .pick_folder()
         else {
             return;
@@ -2084,17 +2188,17 @@ impl SonydyApp {
                 s.watcher
                     .update_folders(&s.settings.library_folders, s.settings.watch_folders);
             }
-            self.show_toast(format!("Indexation de {}…", folder.display()));
+            self.show_toast(crate::tf!("Indexation de {}…", "Indexing {}…", folder.display()));
             self.trigger_rescan(true);
         } else {
-            self.show_toast("Ce dossier est déjà dans votre bibliothèque");
+            self.show_toast(crate::i18n::tr("Ce dossier est déjà dans votre bibliothèque", "This folder is already in your library"));
         }
     }
 
     pub fn pick_and_add_files(&mut self) {
         let Some(files) = rfd::FileDialog::new()
-            .set_title("Importer des fichiers audio")
-            .add_filter("Fichiers audio", crate::audio::SUPPORTED_EXTENSIONS)
+            .set_title(crate::i18n::tr("Importer des fichiers audio", "Import audio files"))
+            .add_filter(crate::i18n::tr("Fichiers audio", "Audio files"), crate::audio::SUPPORTED_EXTENSIONS)
             .pick_files()
         else {
             return;
@@ -2105,7 +2209,7 @@ impl SonydyApp {
         self.is_scanning = true;
         let db = self.db.clone();
         let tx = self.scan_tx.clone();
-        self.show_toast(format!("Import de {} fichier(s)…", files.len()));
+        self.show_toast(crate::tf!("Import de {} fichier(s)…", "Importing files ({})…", files.len()));
         std::thread::spawn(move || {
             let report = scan_single_files(&files, &db);
             let _ = tx.send(report);
@@ -2127,7 +2231,7 @@ impl SonydyApp {
             removed
         };
         self.show_toast_with_undo(
-            format!("Dossier retiré : {}", removed.display()),
+            crate::tf!("Dossier retiré : {}", "Removed folder · {}", removed.display()),
             UndoAction::RestoreLibraryFolder(removed),
         );
     }
@@ -2139,13 +2243,13 @@ impl SonydyApp {
         let folders = self.settings.library_folders.clone();
         if folders.is_empty() {
             if announce_start {
-                self.show_toast("Ajoutez d'abord un dossier musical dans Paramètres");
+                self.show_toast(crate::i18n::tr("Ajoutez d'abord un dossier musical dans Paramètres", "Add a music folder in Settings first"));
             }
             return;
         }
         self.is_scanning = true;
         if announce_start {
-            self.show_toast("Analyse de la bibliothèque en cours…");
+            self.show_toast(crate::i18n::tr("Analyse de la bibliothèque en cours…", "Scanning your library…"));
         }
         let db = self.db.clone();
         let tx = self.scan_tx.clone();
@@ -2187,6 +2291,7 @@ impl SonydyApp {
     ) {
         let key = event.keystroke.key.as_str();
         let mods = event.keystroke.modifiers;
+        if !self.settings.onboarding_complete { return; }
 
         if matches!(self.modal, ModalState::Metadata { saving: true, .. }) {
             return;
@@ -2226,6 +2331,8 @@ impl SonydyApp {
             if self.modal != ModalState::None {
                 self.modal = ModalState::None;
                 self.active_input = ActiveInput::None;
+            } else if self.mini_volume_open {
+                self.mini_volume_open = false;
             } else if self.active_input == ActiveInput::QueueSearch {
                 self.active_input = ActiveInput::None;
                 if self.queue_search_query.is_empty() {
@@ -2430,43 +2537,47 @@ impl SonydyApp {
     }
 }
 
-impl Drop for SonydyApp {
-    fn drop(&mut self) {
-        if let Some(session) = self.session.take() {
-            match self.exit_action {
-                ExitAction::HideToTray => {
-                    if let Ok(mut guard) = self.handoff.lock() {
-                        *guard = Some(session);
-                    }
-                }
-                ExitAction::Quit => {
-                    session.shutdown_audio();
-                }
-            }
-        }
-    }
-}
-
 impl Render for SonydyApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.image_cache
-            .update(cx, |cache, cx| cache.begin_frame(window, cx));
+        if self.now_playing_open {
+            self.image_cache
+                .update(cx, |cache, cx| cache.begin_frame(window, cx));
+        }
+        if self.pulse_pending {
+            let weak = cx.weak_entity();
+            window.on_next_frame(move |_, cx| {
+                let _ = weak.update(cx, |app, _| app.pulse_pending = false);
+            });
+        }
         let wide =
             crate::ui::layout::LayoutMode::from_width(window.viewport_size().width).is_wide();
         self.player_visible = self.now_playing_open
             || (wide
                 && (self.active_view != ActiveView::Settings || !self.search_query.is_empty()));
-        let show_wave = self.player_visible;
+        let show_wave = self.player_visible && self.settings.onboarding_complete;
         self.player_visible |= self.active_view != ActiveView::Settings && !self.mobile_search_open;
+        self.player_visible &= self.settings.onboarding_complete;
         if show_wave
             || (self.player_visible && self.settings.beat_pulse && self.settings.ambient_glow)
         {
             self.refresh_waveform(cx);
         }
-        self.refresh_halo(window, cx);
+        self.refresh_halo(self.player_visible, window, cx);
         self.refresh_lyrics(cx);
         self.refresh_playlist_art(window, cx);
-        render_shell(self, window, cx)
+        self.shell.clone()
+    }
+}
+
+struct AnimatedShell(gpui::WeakEntity<SonydyApp>);
+
+impl Render for AnimatedShell {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.0
+            .update(cx, |app, cx| {
+                render_shell(app, window, cx).into_any_element()
+            })
+            .expect("Fenêtre Sonydy active")
     }
 }
 
