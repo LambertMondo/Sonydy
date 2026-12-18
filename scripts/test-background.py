@@ -91,6 +91,12 @@ def exercise(process, root, log):
     db = root / "data" / "sonydy" / "library.db"
     with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as conn:
         wait_for(lambda: conn.execute("SELECT count(*) FROM tracks").fetchone()[0] == 2)
+    # Volume changes must reach MPRIS while paused.
+    bus("call", *PLAYER[:2], MPRIS + ".Player", "Pause")
+    volume = [*PLAYER[:2], MPRIS + ".Player", "Volume"]
+    bus("set-property", *volume, "d", "0.25")
+    wait_for(lambda: bus("get-property", *volume) == "d 0.25")
+    bus("set-property", *volume, "d", "0")
     click(3)
     window(False)
     click(10)

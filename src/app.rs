@@ -275,7 +275,7 @@ pub struct SonydySession {
 
     // Last summaries sent over D-Bus, to skip redundant updates.
     mpris_metadata: Option<Arc<TrackMetadata>>,
-    last_mpris_key: (Option<i64>, bool, u64),
+    last_mpris_key: (Option<i64>, bool, u64, u32),
     last_tray_state: TrayStateUpdate,
 }
 
@@ -339,7 +339,7 @@ impl SonydySession {
             saved_window_size: (1240.0, 800.0),
             did_initial_scan: false,
             mpris_metadata: None,
-            last_mpris_key: (None, false, 0),
+            last_mpris_key: (None, false, 0, 0),
             last_tray_state: initial_tray,
         };
 
@@ -691,6 +691,8 @@ impl SonydySession {
             self.current_track_id,
             self.playback.is_playing,
             self.playback.position_secs.floor() as u64,
+            // Volume changes while paused must reach MPRIS too.
+            self.settings.volume.to_bits(),
         );
         if mpris_key != self.last_mpris_key {
             self.last_mpris_key = mpris_key;
