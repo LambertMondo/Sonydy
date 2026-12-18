@@ -54,6 +54,7 @@ pub fn render_shell(
         // On mobile (< 600 px), no left rail: full-frame player under the top bar
         let stage_w = (viewport_w - csd_inset).max(320.0);
         let stage_h = (viewport_h - csd_inset - layout.titlebar_height()).max(360.0);
+        app.fit_backdrop(stage_w, viewport_h - csd_inset, window, cx);
         views::now_playing::render_now_playing_view(
             app, layout, stage_w, stage_h, inner_r, &palette, window, cx,
         )
@@ -99,6 +100,7 @@ pub fn render_shell(
             let np_stage_w = pane_width_px;
             let np_stage_h = (pane_height - borders).max(360.0);
             let inset_pane_r = Radii::CARD;
+            app.fit_backdrop(np_stage_w, np_stage_h, window, cx);
 
             div()
                 .relative()

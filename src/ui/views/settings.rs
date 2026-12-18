@@ -566,7 +566,7 @@ pub fn render_settings_view(
                                 .child(setting_row(
                                     false,
                                     crate::i18n::tr("Halo rythmique autour de la pochette", "Rhythmic cover glow"),
-                                    crate::i18n::tr("Fait pulser l'ombre colorée autour de la pochette au rythme des sous-basses", "Make the colored shadow pulse with the bass"),
+                                    crate::i18n::tr("Anime le fond flouté et le halo de la pochette au rythme des basses", "Pulse the blurred background and cover glow with the bass"),
                                     toggle_switch("opt-beat-pulse", s.beat_pulse, palette)
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             cx.stop_propagation();

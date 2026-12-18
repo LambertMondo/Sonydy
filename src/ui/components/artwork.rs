@@ -161,7 +161,7 @@ pub fn artwork_box_pulsing(
     ))
 }
 
-/// The blur is computed once per cover; audio drives its opacity and fade height.
+/// The blur is computed once per cover; audio blends the two zoom levels.
 pub fn halo(app: &crate::app::SonydyApp, palette: &ThemePalette) -> Div {
     backdrop(app, palette, 19., false)
 }
@@ -181,8 +181,12 @@ pub fn backdrop(
         .when(expanded, |d| d.rounded_b(px(radius)))
         .bg(bg)
         .when_some(app.halo.textures.as_ref(), |d, textures| {
+            let Some(layers) = textures.layers(expanded, beat) else { return d };
             let mut layer = d;
-            for (texture, opacity) in textures.panel(beat) {
+            for (texture, opacity) in layers {
+                if opacity == 0. {
+                    continue;
+                }
                 layer = layer.child(
                     img(texture)
                         .absolute()
@@ -194,17 +198,26 @@ pub fn backdrop(
                         .opacity(opacity),
                 );
             }
+            let veil = if expanded {
+                linear_gradient(
+                    180.,
+                    linear_color_stop(bg.opacity(0.), 0.32),
+                    linear_color_stop(bg.opacity(0.68), 0.72),
+                )
+            } else {
+                linear_gradient(
+                    180.,
+                    linear_color_stop(bg.opacity(0.), 0.),
+                    linear_color_stop(bg, 0.92),
+                )
+            };
             layer.child(
                 div()
                     .absolute()
                     .inset_0()
                     .rounded_t(px(radius))
                     .when(expanded, |d| d.rounded_b(px(radius)))
-                    .bg(linear_gradient(
-                        180.,
-                        linear_color_stop(bg.opacity(if expanded { 0.048 } else { 0. }), 0.),
-                        linear_color_stop(bg, if expanded { 1. } else { 0.92 }),
-                    )),
+                    .bg(veil),
             )
         })
 }

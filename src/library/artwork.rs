@@ -94,8 +94,8 @@ fn generate_square_variant(img: &DynamicImage, size: u32, dest: &Path) {
     save_rgb_jpeg(&cropped, dest);
 }
 
-pub fn blurred_colors(img: &DynamicImage, sigma: f32, saturation: f32) -> image::RgbImage {
-    let small = img.resize_to_fill(56, 56, FilterType::Triangle).to_rgb8();
+pub fn blurred_colors(img: &DynamicImage, size: u32, sigma: f32, saturation: f32) -> image::RgbImage {
+    let small = img.resize_to_fill(size, size, FilterType::Triangle).to_rgb8();
     let mut blurred = image::imageops::blur(&small, sigma);
     // Saturation matrix of CSS filters.
     for p in blurred.pixels_mut() {
@@ -112,7 +112,7 @@ fn generate_blurred_from_image(img: &DynamicImage, dest: &Path) {
     if dest.exists() {
         return;
     }
-    let smooth = DynamicImage::ImageRgb8(blurred_colors(img, 6., 1.8)).resize_exact(
+    let smooth = DynamicImage::ImageRgb8(blurred_colors(img, 56, 6., 1.8)).resize_exact(
         BLUR_SIZE,
         BLUR_SIZE,
         FilterType::CatmullRom,
