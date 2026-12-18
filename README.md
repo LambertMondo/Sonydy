@@ -32,11 +32,19 @@ Lecteur de musique natif haute fluidité écrit en **Rust** avec **GPUI**, pens�
 
 Le script compile Sonydy en mode `--release`, installe le binaire dans `~/.local/bin/sonydy`, ainsi que son logo SVG officiel et son lanceur `.desktop` dans `~/.local/share/`.
 
-Vous pouvez ensuite lancer l'application directement depuis n'importe quel terminal :
+### Ouvrir des fichiers audio sous Linux
+
+Après l’installation, sélectionnez un ou plusieurs fichiers dans votre gestionnaire de fichiers et choisissez **Ouvrir avec → Sonydy**. Le premier titre démarre et les autres rejoignent la file de lecture. Sonydy réutilise la fenêtre existante, même en arrière-plan. Vous pouvez écouter des fichiers sans les importer dans votre bibliothèque.
+
+L’installation standard respecte les associations que vous avez définies. Pour ouvrir les fichiers audio par double-clic dans Sonydy, utilisez `./install.sh --default-audio` à l’installation ou `sonydy --default-audio` après installation. Ce choix s’applique à votre compte et laisse les associations vidéo intactes.
+
+Vous pouvez également lancer la lecture depuis un terminal.
 
 ```bash
-sonydy
+sonydy "Mon titre.flac" "Autre titre.mp3"
 ```
+
+Lors d’une mise à jour depuis une version qui ignorait les fichiers, quittez complètement Sonydy une fois avant de rouvrir un titre.
 
 *(Options utiles : `./install.sh --debug` pour une installation rapide en debug, `./install.sh --uninstall` pour désinstaller en conservant vos réglages et statistiques.)*
 
@@ -75,7 +83,7 @@ sonydy
 ## Prérequis Linux (Ubuntu/Debian)
 
 ```bash
-sudo apt install pkg-config libasound2-dev libpipewire-0.3-dev libpulse-dev \
+sudo apt install desktop-file-utils xdg-utils ffmpeg pkg-config libasound2-dev libpipewire-0.3-dev libpulse-dev \
   libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
   libxkbcommon-dev libxkbcommon-x11-dev libfontconfig1-dev libfreetype6-dev
 ```
