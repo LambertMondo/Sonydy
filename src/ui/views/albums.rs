@@ -7,12 +7,8 @@ use crate::ui::components::button::{glass_button, icon_svg, primary_button, tint
 use crate::ui::components::glass_panel::{family_badge, format_badge, glass_card};
 use crate::ui::components::track_row::{render_track_list, title_line, TrackRowOptions};
 use crate::ui::layout::LayoutMode;
-use gpui::{
-    div, ease_out_quint, prelude::*, px, uniform_list, Animation, AnimationExt, Context,
-    IntoElement,
-};
+use gpui::{div, prelude::*, px, uniform_list, Context, IntoElement};
 use std::rc::Rc;
-use std::time::Duration;
 
 /// Virtualized album grid (`uniform_list` per row) sorted A–Z / artist / year:
 /// even with 500+ albums, only the ~4 visible rows are rendered.
@@ -204,15 +200,7 @@ pub fn render_albums_view(
                                 cx,
                             ));
                         }
-                        rows.push(
-                            row.with_animation(
-                                ("album-row-reveal", row_idx),
-                                Animation::new(Duration::from_millis(180))
-                                    .with_easing(ease_out_quint()),
-                                |el, t| el.opacity(t),
-                            )
-                            .into_any_element(),
-                        );
+                        rows.push(row.into_any_element());
                     }
                     rows
                 }),

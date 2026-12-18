@@ -15,7 +15,7 @@ use crate::ui::components::track_row::{
 };
 use crate::ui::layout::LayoutMode;
 use gpui::{
-    canvas, div, ease_out_quint, list, point, prelude::*, px, Animation, AnimationExt, Bounds,
+    canvas, div, list, point, prelude::*, px, Bounds,
     BoxShadow, Context, IntoElement, ListOffset, MouseButton, MouseDownEvent, MouseMoveEvent,
 };
 use std::cell::Cell;
@@ -173,7 +173,7 @@ fn render_scrollable_track_table(
                     .w_full()
                     .pb(px(bottom_clearance))
                     .child(
-                        glass_card(&palette_copy)
+                        div().w_full()
                             .p(px(36.0))
                             .flex()
                             .flex_col()
@@ -210,10 +210,6 @@ fn render_scrollable_track_table(
             if slot == table_header_slot {
                 return div()
                     .w_full()
-                    .bg(palette_copy.surface)
-                    .when(!layout.is_wide(),|d|d.border_t_1().border_l_1().border_r_1())
-                    .border_color(palette_copy.border)
-                    .rounded_t(px(Radii::CARD))
                     .px(px(6.0))
                     .pt(px(2.0))
                     .child(render_track_table_header(
@@ -244,37 +240,12 @@ fn render_scrollable_track_table(
 
             div()
                 .w_full()
-                .bg(palette_copy.surface)
-                .when(!layout.is_wide(),|d|d.border_l_1().border_r_1())
-                .when(is_last && !layout.is_wide(), |d| {
-                    d.border_b_1().rounded_b(px(Radii::CARD)).pb(px(6.0))
-                })
-                .border_color(palette_copy.border)
                 .px(px(6.0))
                 .flex()
                 .flex_col()
-                .child(
-                    div()
-                        .w_full()
-                        .child(render_single_track_row(
-                            this,
-                            track,
-                            idx,
-                            &opts,
-                            layout,
-                            &palette_copy,
-                            cx,
-                        ))
-                        .with_animation(
-                            (
-                                "home-row-reveal",
-                                tid as usize + (view_tag as usize) * 1_000_003,
-                            ),
-                            Animation::new(Duration::from_millis(160))
-                                .with_easing(ease_out_quint()),
-                            |el, t| el.opacity(t),
-                        ),
-                )
+                .child(render_single_track_row(
+                    this, track, idx, &opts, layout, &palette_copy, cx,
+                ))
                 .when(!is_last, |d| {
                     d.child(
                         div()

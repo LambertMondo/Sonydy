@@ -3,14 +3,13 @@ use crate::models::{AllTracksSort, ListDensity, Track};
 use crate::theme::{Radii, ThemePalette};
 use crate::ui::components::artwork::artwork_box;
 use crate::ui::components::button::{eq_bars, icon_button, icon_svg, tip};
-use crate::ui::components::glass_panel::{format_badge, glass_card};
+use crate::ui::components::glass_panel::format_badge;
 use crate::ui::layout::LayoutMode;
 use gpui::{
-    canvas, div, ease_out_quint, prelude::*, px, uniform_list, Animation, AnimationExt, Context,
+    canvas, div, prelude::*, px, uniform_list, Context,
     ElementId, IntoElement, SharedString,
 };
 use std::rc::Rc;
-use std::time::Duration;
 
 #[derive(Clone)]
 pub struct TrackRowOptions {
@@ -699,11 +698,11 @@ pub fn render_track_list(
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
     if tracks.is_empty() {
-        return render_empty_track_card(palette).into_any_element();
+        return render_empty_track_list(palette).into_any_element();
     }
 
     let sep_color = palette.border.opacity(0.65);
-    let mut list = glass_card(palette)
+    let mut list = div().w_full()
         .px(px(6.0))
         .pb(px(6.0))
         .pt(px(2.0))
@@ -736,7 +735,7 @@ pub fn render_track_list(
     list.into_any_element()
 }
 
-/// Virtualized table (`uniform_list`) with a fixed column header at the top of the card.
+/// Virtualized table (`uniform_list`) with a fixed column header.
 pub fn render_virtualized_track_list(
     app: &SonydyApp,
     id: impl Into<ElementId>,
@@ -747,7 +746,7 @@ pub fn render_virtualized_track_list(
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
     if track_ids.is_empty() {
-        return render_empty_track_card(palette).into_any_element();
+        return render_empty_track_list(palette).into_any_element();
     }
 
     let is_mobile = layout == LayoutMode::Mobile;
@@ -757,33 +756,16 @@ pub fn render_virtualized_track_list(
     let palette_copy = palette.clone();
     let sep_color = palette.border.opacity(0.65);
 
-    let mut container = div()
+    div()
         .relative()
         .flex_1()
         .min_h_0()
         .w_full()
-        .bg(palette.surface)
-        .border_t_1()
-        .border_l_1()
-        .border_r_1()
-        .border_color(palette.border)
-        .rounded_t(px(Radii::CARD))
         .px(px(6.0))
         .pt(px(2.0))
         .pb_0()
         .flex()
-        .flex_col();
-
-    if !palette.no_shadows {
-        container = container.shadow(vec![gpui::BoxShadow {
-            color: palette.shadow_color,
-            offset: gpui::point(px(0.0), px(2.0)),
-            blur_radius: px(10.0),
-            spread_radius: px(0.0),
-        }]);
-    }
-
-    container
+        .flex_col()
         .child(render_track_table_header(
             app,
             false,
@@ -826,12 +808,6 @@ pub fn render_virtualized_track_list(
                                                 .when(show_sep, |d| d.bg(sep_color)),
                                         ),
                                     )
-                                    .with_animation(
-                                        ("vtrack-reveal", tid as usize),
-                                        Animation::new(Duration::from_millis(160))
-                                            .with_easing(ease_out_quint()),
-                                        |el, t| el.opacity(t),
-                                    )
                                     .into_any_element(),
                             );
                         } else {
@@ -848,8 +824,8 @@ pub fn render_virtualized_track_list(
         .into_any_element()
 }
 
-fn render_empty_track_card(palette: &ThemePalette) -> impl IntoElement {
-    glass_card(palette)
+fn render_empty_track_list(palette: &ThemePalette) -> impl IntoElement {
+    div().w_full()
         .p(px(36.0))
         .flex()
         .flex_col()

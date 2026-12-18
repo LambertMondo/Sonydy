@@ -2,7 +2,7 @@ use crate::app::SonydyApp;
 use crate::models::track::format_total_minutes;
 use crate::theme::{PageFamily, ThemePalette};
 use crate::ui::components::button::{icon_svg, primary_button, tinted_button};
-use crate::ui::components::glass_panel::{family_badge, glass_card};
+use crate::ui::components::glass_panel::family_badge;
 use crate::ui::components::track_row::{
     render_track_list, render_virtualized_track_list, TrackRowOptions,
 };
@@ -19,6 +19,11 @@ pub fn render_favorites_view(
 ) -> impl IntoElement {
     let scale = app.font_scale();
     let is_mobile = layout == LayoutMode::Mobile;
+    let title_size = match layout {
+        LayoutMode::Mobile => 21.,
+        LayoutMode::Wide => 32.,
+        _ => 25.,
+    };
     let fav_ids = Rc::new(app.favorite_track_ids());
     let is_virtualized = fav_ids.len() > VIRTUALIZE_THRESHOLD;
     let total_secs: f64 = fav_ids
@@ -35,11 +40,11 @@ pub fn render_favorites_view(
         .w_full()
         .flex()
         .flex_col()
-        .gap(px(18.0))
+        .gap(px(if is_mobile { 12.0 } else { 14.0 }))
         .child(
             div()
                 .flex()
-                .items_end()
+                .items_center()
                 .justify_between()
                 .flex_wrap()
                 .gap(px(12.0))
@@ -47,7 +52,7 @@ pub fn render_favorites_view(
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(4.0))
+                        .gap(px(2.0))
                         .child(
                             div()
                                 .flex()
@@ -55,7 +60,7 @@ pub fn render_favorites_view(
                                 .gap(px(10.0))
                                 .child(
                                     div()
-                                        .text_size(px((if is_mobile { 22.0 } else { 26.0 }) * scale))
+                                        .text_size(px(title_size * scale))
                                         .font_weight(gpui::FontWeight::EXTRA_BOLD)
                                         .text_color(palette.text_primary)
                                         .child(crate::i18n::tr("Favoris", "Favorites")),
@@ -68,7 +73,7 @@ pub fn render_favorites_view(
                         )
                         .child(
                             div()
-                                .text_size(px(13.4 * scale))
+                                .text_size(px(12.6 * scale))
                                 .text_color(palette.text_secondary)
                                 .child(crate::tf!("{} morceaux aimés · {}", "{} liked tracks · {}",
                                     fav_ids.len(),
@@ -112,7 +117,7 @@ pub fn render_favorites_view(
                 }),
         )
         .child(if fav_ids.is_empty() {
-            glass_card(palette)
+            div().w_full()
                 .p(px(42.0))
                 .flex()
                 .flex_col()
