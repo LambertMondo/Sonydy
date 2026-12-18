@@ -251,6 +251,19 @@ pub fn render_now_playing_view(
                 }
             }),
         )
+        // The cover's colors spread under the whole view: the queue and the lyrics
+        // float on them instead of starting a second, plain area.
+        .when(
+            !is_mobile && !inline_lyrics && app.halo.textures.is_some(),
+            |d| {
+                d.child(crate::ui::components::artwork::backdrop(
+                    app,
+                    palette,
+                    bottom_rounding,
+                    true,
+                ))
+            },
+        )
         // Main stage: fixed header + cover + controls + bottom Mini bar
         .child(
             div()
@@ -264,17 +277,6 @@ pub fn render_now_playing_view(
                 .flex()
                 .flex_col()
                 .gap(px(if tight_v { 8.0 } else { 12.0 }))
-                .when(
-                    !is_mobile && !inline_lyrics && app.halo.textures.is_some(),
-                    |d| {
-                        d.child(crate::ui::components::artwork::backdrop(
-                            app,
-                            palette,
-                            bottom_rounding,
-                            true,
-                        ))
-                    },
-                )
                 // Top action bar: back to the library and queue access
                 .child(
                     div()
