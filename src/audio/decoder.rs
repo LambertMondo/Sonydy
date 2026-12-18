@@ -45,8 +45,7 @@ impl DecodedSource {
                     path.display()
                 );
                 let ff = FfmpegSource::open(path, target_sample_rate, 0.0).with_context(|| {
-                    format!(
-                        "Format audio non décodable (Symphonia: {symphonia_err}; fallback FFmpeg indisponible)"
+                    crate::tf!("Format audio non décodable (Symphonia: {symphonia_err}; fallback FFmpeg indisponible)", "Unsupported audio format (Symphonia reported {symphonia_err}, FFmpeg unavailable)"
                     )
                 })?;
                 Ok(Self::Ffmpeg(ff))
@@ -105,7 +104,7 @@ impl SymphoniaSource {
 
     pub fn open(path: &Path) -> Result<Self> {
         let file = File::open(path)
-            .with_context(|| format!("Impossible d'ouvrir le fichier {}", path.display()))?;
+            .with_context(|| crate::tf!("Impossible d'ouvrir le fichier {}", "Could not open {}", path.display()))?;
         let mss = MediaSourceStream::new(Box::new(file), MediaSourceStreamOptions::default());
 
         let mut hint = Hint::new();
@@ -120,16 +119,16 @@ impl SymphoniaSource {
                 FormatOptions::default(),
                 MetadataOptions::default(),
             )
-            .map_err(|e| anyhow!("Conteneur non reconnu par Symphonia : {e}"))?;
+            .map_err(|e| anyhow!(crate::tf!("Conteneur non reconnu par Symphonia : {e}", "Symphonia could not identify this container · {e}")))?;
 
         let track = format
             .default_track(TrackType::Audio)
-            .ok_or_else(|| anyhow!("Aucune piste audio détectée dans le fichier"))?;
+            .ok_or_else(|| anyhow!(crate::i18n::tr("Aucune piste audio détectée dans le fichier", "No audio track found in this file")))?;
 
         let track_id = track.id;
         let audio_params = match &track.codec_params {
             Some(CodecParameters::Audio(params)) => params.clone(),
-            _ => return Err(anyhow!("Paramètres de codec audio absents")),
+            _ => return Err(anyhow!(crate::i18n::tr("Paramètres de codec audio absents", "Missing audio codec parameters"))),
         };
 
         let sample_rate = audio_params.sample_rate.unwrap_or(44_100);
@@ -146,7 +145,7 @@ impl SymphoniaSource {
 
         let decoder = codec_registry()
             .make_audio_decoder(&audio_params, &AudioDecoderOptions::default())
-            .map_err(|e| anyhow!("Codec audio non supporté : {e}"))?;
+            .map_err(|e| anyhow!(crate::tf!("Codec audio non supporté : {e}", "Unsupported audio codec · {e}")))?;
 
         Ok(Self {
             format,
@@ -173,7 +172,7 @@ impl SymphoniaSource {
                     self.decoder.reset();
                     continue;
                 }
-                Err(err) => return Err(anyhow!("Erreur de lecture paquet audio : {err}")),
+                Err(err) => return Err(anyhow!(crate::tf!("Erreur de lecture paquet audio : {err}", "Could not read audio packet · {err}"))),
             };
 
             if packet.track_id != self.track_id {
@@ -205,7 +204,7 @@ impl SymphoniaSource {
                     self.decoder.reset();
                     continue;
                 }
-                Err(err) => return Err(anyhow!("Erreur de décodage audio : {err}")),
+                Err(err) => return Err(anyhow!(crate::tf!("Erreur de décodage audio : {err}", "Could not decode audio · {err}"))),
             }
         }
     }
@@ -231,7 +230,7 @@ impl SymphoniaSource {
                     },
                 )
             })
-            .map_err(|e| anyhow!("Impossible de déplacer la tête de lecture : {e}"))?;
+            .map_err(|e| anyhow!(crate::tf!("Impossible de déplacer la tête de lecture : {e}", "Could not seek · {e}")))?;
 
         self.decoder.reset();
 
@@ -277,11 +276,11 @@ impl FfmpegSource {
 
         let mut child = cmd
             .spawn()
-            .context("Échec du lancement de ffmpeg pour le format audio étendu")?;
+            .context(crate::i18n::tr("Échec du lancement de ffmpeg pour le format audio étendu", "Could not start FFmpeg for this format"))?;
         let stdout = child
             .stdout
             .take()
-            .ok_or_else(|| anyhow!("Flux stdout ffmpeg indisponible"))?;
+            .ok_or_else(|| anyhow!(crate::i18n::tr("Flux stdout ffmpeg indisponible", "FFmpeg output unavailable")))?;
 
         Ok(Self {
             path: path.to_path_buf(),

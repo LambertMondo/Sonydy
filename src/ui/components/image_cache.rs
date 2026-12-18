@@ -12,9 +12,8 @@ const MAX_INFLIGHT_LOADS: usize = 2;
 /// Limite de la file d'attente de décodage : lors d'un scroll rapide sur 579 albums,
 /// on abandonne les anciennes requêtes déjà sorties de l'écran sans annuler celles visibles.
 const MAX_PENDING_LOADS: usize = 28;
-/// Fenêtre anti-thrash pour les miniatures de liste (`_th.jpg` ~82 Ko) : aucune miniature
-/// affichée depuis moins de 2,5 s n'est évincée → 0 clignotement au repos.
-const MIN_EVICT_AGE: Duration = Duration::from_millis(2500);
+/// Les images de la dernière frame restent protégées, même au-delà du budget.
+const MIN_EVICT_AGE: Duration = Duration::from_millis(350);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ImageTier {
@@ -44,6 +43,7 @@ enum EntryState {
 struct LruEntry {
     tier: ImageTier,
     state: EntryState,
+    decoded_bytes: usize,
     last_used: u64,
     last_used_at: Instant,
 }
@@ -53,7 +53,7 @@ struct LruEntry {
 pub struct LruImageCache {
     pub(super) frost: super::frost::Frost,
     self_handle: WeakEntity<Self>,
-    max_thumbs: usize,
+    thumb_budget: usize,
     clock: u64,
     inflight: usize,
     frame_start: u64,
@@ -68,7 +68,7 @@ impl LruImageCache {
         let entity = cx.new(|cx| Self {
             self_handle: cx.weak_entity(),
             frost: Default::default(),
-            max_thumbs: max_thumbs.max(16),
+            thumb_budget: max_thumbs.max(16) * 144 * 144 * 4,
             clock: 0,
             inflight: 0,
             frame_start: 0,
@@ -154,6 +154,7 @@ impl LruImageCache {
     pub fn begin_frame(&mut self, window: &mut Window, cx: &mut App) {
         self.frost.sources.clear();
         self.frost.collecting = true;
+        self.evict_thumb_overflow(None, window, cx);
         let previous = std::mem::replace(&mut self.frame_start, self.clock);
         let stale: Vec<_> = self
             .entries
@@ -230,6 +231,7 @@ impl LruImageCache {
                 key,
                 LruEntry {
                     tier,
+                    decoded_bytes: result.as_ref().map_or(0, |image| decoded_bytes(image)),
                     state: EntryState::Loaded(result),
                     last_used: tick,
                     last_used_at: now,
@@ -253,12 +255,13 @@ impl LruImageCache {
     ) {
         let now = Instant::now();
         loop {
-            let thumb_count = self
+            let used: usize = self
                 .entries
                 .values()
                 .filter(|e| e.tier == ImageTier::Thumbnail)
-                .count();
-            if thumb_count <= self.max_thumbs {
+                .map(|e| e.decoded_bytes.max(1024))
+                .sum();
+            if used <= self.thumb_budget {
                 break;
             }
             let victim = self
@@ -266,6 +269,7 @@ impl LruImageCache {
                 .iter()
                 .filter(|(k, e)| {
                     e.tier == ImageTier::Thumbnail
+                        && e.last_used <= self.frame_start
                         && Some(**k) != protect_key
                         && matches!(e.state, EntryState::Loaded(_))
                         && now.saturating_duration_since(e.last_used_at) >= MIN_EVICT_AGE
@@ -337,6 +341,7 @@ impl ImageCache for LruImageCache {
             key,
             LruEntry {
                 tier,
+                decoded_bytes: 0,
                 state: EntryState::Queued,
                 last_used: tick,
                 last_used_at: now,
@@ -365,4 +370,18 @@ impl ImageCache for LruImageCache {
         self.pump_queue(window, cx);
         None
     }
+}
+
+fn decoded_bytes(image: &RenderImage) -> usize {
+    (0..image.frame_count())
+        .filter_map(|i| image.as_bytes(i))
+        .map(<[u8]>::len)
+        .sum()
+}
+
+#[test]
+fn budget_counts_every_decoded_frame() {
+    let frame = || image::Frame::new(image::RgbaImage::new(144, 144));
+    let image = RenderImage::new(vec![frame(), frame()]);
+    assert_eq!(decoded_bytes(&image), 2 * 144 * 144 * 4);
 }

@@ -89,13 +89,13 @@ impl AudioOutput {
                 })
             })
             .or_else(|| host.default_output_device())
-            .ok_or_else(|| anyhow!("Aucun périphérique de sortie audio disponible"))?;
+            .ok_or_else(|| anyhow!(crate::i18n::tr("Aucun périphérique de sortie audio disponible", "No audio output device available")))?;
 
         let device_name = device
             .description()
             .ok()
             .map(|d| d.name().to_string())
-            .unwrap_or_else(|| "Sortie système par défaut".to_string());
+            .unwrap_or_else(|| crate::i18n::tr("Sortie système par défaut", "System default").to_string());
 
         let supported_config = device.default_output_config()?;
         let sample_format = supported_config.sample_format();
@@ -120,8 +120,7 @@ impl AudioOutput {
                 build_typed_stream::<f64>(&device, &config, out_channels, consumer, shared)?
             }
             other => {
-                return Err(anyhow!(
-                    "Format de sortie matérielle non géré : {other:?}"
+                return Err(anyhow!(crate::tf!("Format de sortie matérielle non géré : {other:?}", "Unsupported device output format · {other:?}")
                 ));
             }
         };

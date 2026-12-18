@@ -27,6 +27,7 @@ pub struct TrayStateUpdate {
     pub is_playing: bool,
     pub is_favorite: bool,
     pub window_visible: bool,
+    pub language: crate::i18n::Language,
 }
 
 #[cfg(target_os = "linux")]
@@ -154,7 +155,8 @@ pub fn render_tray_icon_argb32(size: i32) -> Vec<u8> {
             let mut b = 41.0 * (1.0 - t) + 21.0 * t;
 
             // Anneau vinyle caramel-crème (#F2DEC2 -> #C97A4B)
-            let ring_cov = (1.0 - ((dist - rad_ring).abs() - ring_w * 0.5).max(0.0)).clamp(0.0, 1.0);
+            let ring_cov =
+                (1.0 - ((dist - rad_ring).abs() - ring_w * 0.5).max(0.0)).clamp(0.0, 1.0);
             if ring_cov > 0.0 {
                 let rr = 244.0 * (1.0 - t) + 196.0 * t;
                 let rg = 222.0 * (1.0 - t) + 122.0 * t;
@@ -167,9 +169,7 @@ pub fn render_tray_icon_argb32(size: i32) -> Vec<u8> {
             // Triangle lecture central crème (#F7EFE3)
             let tri_x = fx / (size as f32 * 0.16);
             let tri_y = fy / (size as f32 * 0.16);
-            let in_tri = tri_x >= -0.45
-                && tri_x <= 0.85
-                && tri_y.abs() <= (0.85 - tri_x) * 0.62;
+            let in_tri = tri_x >= -0.45 && tri_x <= 0.85 && tri_y.abs() <= (0.85 - tri_x) * 0.62;
             if in_tri {
                 r = 247.0;
                 g = 239.0;
@@ -190,10 +190,8 @@ pub fn render_tray_icon_argb32(size: i32) -> Vec<u8> {
 pub fn encode_rgba_png(size: u32, rgba: Vec<u8>) -> Vec<u8> {
     let mut out = Vec::new();
     if let Some(img) = image::RgbaImage::from_raw(size, size, rgba) {
-        let _ = image::DynamicImage::ImageRgba8(img).write_to(
-            &mut std::io::Cursor::new(&mut out),
-            image::ImageFormat::Png,
-        );
+        let _ = image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png);
     }
     out
 }
@@ -362,7 +360,8 @@ mod linux_sni {
 
     const ID_NOW_PLAYING: i32 = 1;
     const ID_SEP_1: i32 = 2;
-    const ID_TOGGLE_WIN: i32 = 3;
+    const ID_SHOW: i32 = 11;
+    const ID_HIDE: i32 = 3;
     const ID_SEP_2: i32 = 4;
     const ID_PLAY_PAUSE: i32 = 5;
     const ID_NEXT: i32 = 6;
@@ -495,7 +494,7 @@ mod linux_sni {
                     };
                     format!("{prefix}{}", truncate_label(&summary, 42))
                 } else {
-                    "Sonydy · Prêt à écouter".to_string()
+                    crate::i18n::tr("Sonydy · Prêt à écouter", "Sonydy · Ready to play").to_string()
                 };
                 props.insert("label".to_string(), owned_str(&label));
                 props.insert("icon-data".to_string(), owned_bytes(&icons.sonydy));
@@ -506,22 +505,23 @@ mod linux_sni {
                 props.insert("type".to_string(), owned_str("separator"));
                 props.insert("visible".to_string(), owned_bool(true));
             }
-            ID_TOGGLE_WIN => {
-                let (label, png) = if st.window_visible {
-                    ("Masquer en arrière-plan", &icons.hide)
+            ID_SHOW | ID_HIDE => {
+                let show = id == ID_SHOW;
+                let (label, png) = if show {
+                    (crate::i18n::tr("Afficher Sonydy", "Show Sonydy"), &icons.sonydy)
                 } else {
-                    ("Ouvrir Sonydy", &icons.sonydy)
+                    (crate::i18n::tr("Masquer en arrière-plan", "Hide in background"), &icons.hide)
                 };
                 props.insert("label".to_string(), owned_str(label));
                 props.insert("icon-data".to_string(), owned_bytes(png));
                 props.insert("enabled".to_string(), owned_bool(true));
-                props.insert("visible".to_string(), owned_bool(true));
+                props.insert("visible".to_string(), owned_bool(show || st.window_visible));
             }
             ID_PLAY_PAUSE => {
                 let (label, png) = if st.is_playing {
                     ("Pause", &icons.pause)
                 } else {
-                    ("Lecture", &icons.play)
+                    (crate::i18n::tr("Lecture", "Play"), &icons.play)
                 };
                 props.insert("label".to_string(), owned_str(label));
                 props.insert("icon-data".to_string(), owned_bytes(png));
@@ -529,22 +529,22 @@ mod linux_sni {
                 props.insert("visible".to_string(), owned_bool(true));
             }
             ID_NEXT => {
-                props.insert("label".to_string(), owned_str("Morceau suivant"));
+                props.insert("label".to_string(), owned_str(crate::i18n::tr("Morceau suivant", "Next track")));
                 props.insert("icon-data".to_string(), owned_bytes(&icons.next));
                 props.insert("enabled".to_string(), owned_bool(st.has_track));
                 props.insert("visible".to_string(), owned_bool(true));
             }
             ID_PREV => {
-                props.insert("label".to_string(), owned_str("Morceau précédent"));
+                props.insert("label".to_string(), owned_str(crate::i18n::tr("Morceau précédent", "Previous track")));
                 props.insert("icon-data".to_string(), owned_bytes(&icons.prev));
                 props.insert("enabled".to_string(), owned_bool(st.has_track));
                 props.insert("visible".to_string(), owned_bool(true));
             }
             ID_FAVORITE => {
                 let (label, png) = if st.is_favorite {
-                    ("Retirer des favoris", &icons.heart_filled)
+                    (crate::i18n::tr("Retirer des favoris", "Remove from favorites"), &icons.heart_filled)
                 } else {
-                    ("Ajouter aux favoris", &icons.heart_outline)
+                    (crate::i18n::tr("Ajouter aux favoris", "Add to favorites"), &icons.heart_outline)
                 };
                 props.insert("label".to_string(), owned_str(label));
                 props.insert("icon-data".to_string(), owned_bytes(png));
@@ -552,7 +552,7 @@ mod linux_sni {
                 props.insert("visible".to_string(), owned_bool(true));
             }
             ID_QUIT => {
-                props.insert("label".to_string(), owned_str("Quitter Sonydy"));
+                props.insert("label".to_string(), owned_str(crate::i18n::tr("Quitter Sonydy", "Quit Sonydy")));
                 props.insert("icon-data".to_string(), owned_bytes(&icons.quit));
                 props.insert("enabled".to_string(), owned_bool(true));
                 props.insert("visible".to_string(), owned_bool(true));
@@ -572,10 +572,11 @@ mod linux_sni {
         props
     }
 
-    const ALL_CHILD_IDS: [i32; 10] = [
+    const ALL_CHILD_IDS: [i32; 11] = [
         ID_NOW_PLAYING,
         ID_SEP_1,
-        ID_TOGGLE_WIN,
+        ID_SHOW,
+        ID_HIDE,
         ID_SEP_2,
         ID_PLAY_PAUSE,
         ID_NEXT,
@@ -675,9 +676,9 @@ mod linux_sni {
             let (st, _, _) = self.shared.snapshot();
             let sub = if st.has_track {
                 let prefix = if st.is_playing {
-                    "En lecture"
+                    crate::i18n::tr("En lecture", "Playing")
                 } else {
-                    "En pause"
+                    crate::i18n::tr("En pause", "Paused")
                 };
                 if st.artist.is_empty() {
                     format!("{prefix} · {}", st.title)
@@ -685,7 +686,7 @@ mod linux_sni {
                     format!("{prefix} · {} — {}", st.title, st.artist)
                 }
             } else {
-                "Lecteur audio natif".to_string()
+                crate::i18n::tr("Lecteur audio natif", "Native music player").to_string()
             };
             (
                 desktop::APP_ID.to_string(),
@@ -741,15 +742,9 @@ mod linux_sni {
 
     impl DbusMenu {
         fn dispatch_click(&self, id: i32) {
-            let (st, _, _) = self.shared.snapshot();
             let cmd = match id {
-                ID_TOGGLE_WIN => {
-                    if st.window_visible {
-                        Some(TrayCommand::HideWindow)
-                    } else {
-                        Some(TrayCommand::ShowWindow)
-                    }
-                }
+                ID_SHOW => Some(TrayCommand::ShowWindow),
+                ID_HIDE => Some(TrayCommand::HideWindow),
                 ID_PLAY_PAUSE => Some(TrayCommand::PlayPause),
                 ID_NEXT => Some(TrayCommand::Next),
                 ID_PREV => Some(TrayCommand::Previous),
@@ -813,7 +808,12 @@ mod linux_sni {
         ) -> Vec<(i32, HashMap<String, OwnedValue>)> {
             let (st, _, icons) = self.shared.snapshot();
             ids.into_iter()
-                .map(|id| (id, filter_props(item_props(id, &st, &icons), &property_names)))
+                .map(|id| {
+                    (
+                        id,
+                        filter_props(item_props(id, &st, &icons), &property_names),
+                    )
+                })
                 .collect()
         }
 
@@ -866,20 +866,30 @@ mod linux_sni {
         }
     }
 
-    async fn register_with_watcher(conn: &zbus::Connection) {
-        if let Ok(proxy) = zbus::Proxy::new(
-            conn,
+    // GNOME peut charger ou relancer AppIndicator après le démarrage du lecteur.
+    async fn watch_indicator(conn: zbus::Connection) -> zbus::Result<()> {
+        use futures_lite::StreamExt;
+        let proxy = zbus::Proxy::new(
+            &conn,
             "org.kde.StatusNotifierWatcher",
             "/StatusNotifierWatcher",
             "org.kde.StatusNotifierWatcher",
         )
-        .await
-        {
+        .await?;
+        let mut owners = proxy.receive_owner_changed().await?;
+        loop {
             if let Err(err) = proxy
                 .call_method("RegisterStatusNotifierItem", &(ITEM_PATH,))
                 .await
             {
                 log::warn!("Enregistrement StatusNotifierItem impossible : {err}");
+            }
+            loop {
+                match owners.next().await {
+                    Some(Some(_)) => break,
+                    Some(None) => continue,
+                    None => return Ok(()),
+                }
             }
         }
     }
@@ -919,8 +929,16 @@ mod linux_sni {
         };
 
         // Enregistre le nom mono-instance (best-effort) et s'enregistre auprès de StatusNotifierWatcher
-        let _ = conn.request_name(desktop::APP_ID).await;
-        register_with_watcher(&conn).await;
+        if let Err(err) = conn.request_name(desktop::APP_ID).await {
+            log::warn!("Nom D-Bus Sonydy indisponible : {err}");
+            return;
+        }
+        let watcher_conn = conn.clone();
+        let _watcher = smol::spawn(async move {
+            if let Err(err) = watch_indicator(watcher_conn).await {
+                log::warn!("Suivi de la barre système indisponible : {err}");
+            }
+        });
 
         let item_emitter = SignalEmitter::new(&conn, ITEM_PATH).ok();
         let menu_emitter = SignalEmitter::new(&conn, MENU_PATH).ok();

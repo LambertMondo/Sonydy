@@ -64,9 +64,10 @@ fn test_sqlite_tracks_favorites_play_counts_and_playlists() {
     let id_b = db.upsert_track(&track_b).expect("insert track B");
 
     // Incrément d'écoutes + favoris
-    assert_eq!(db.increment_play_count(id_b).unwrap(), 1);
-    assert_eq!(db.increment_play_count(id_b).unwrap(), 2);
-    assert_eq!(db.increment_play_count(id_a).unwrap(), 1);
+    assert_eq!(db.increment_play_count(id_b).unwrap().0, 1);
+    assert_eq!(db.increment_play_count(id_b).unwrap().0, 2);
+    let (count, played_at) = db.increment_play_count(id_a).unwrap();
+    assert_eq!(count, 1);
     db.set_favorite(id_a, true).unwrap();
 
     // Re-upsert (rescan) doit préserver play_count et is_favorite !
@@ -81,6 +82,7 @@ fn test_sqlite_tracks_favorites_play_counts_and_playlists() {
     assert_eq!(all[0].play_count, 2);
     assert_eq!(all[1].id, id_a);
     assert_eq!(all[1].play_count, 1);
+    assert_eq!(all[1].last_played_at, Some(played_at));
     assert!(all[1].is_favorite);
 
     // Agrégation d'album

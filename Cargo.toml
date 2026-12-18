@@ -56,3 +56,4 @@ strip = "symbols"
 
 [patch.crates-io]
 blade-graphics = { path = "patches/blade-graphics" }
+gpui = { path = "patches/gpui" }

@@ -3,6 +3,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 
 #[derive(Debug, Clone)]
 pub enum MprisCommand {
+    Raise,
     Play,
     Pause,
     PlayPause,
@@ -15,15 +16,21 @@ pub enum MprisCommand {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct MprisStateUpdate {
+pub struct TrackMetadata {
+    pub id: i64,
     pub title: String,
     pub artist: String,
     pub album: String,
     pub artwork_path: Option<PathBuf>,
     pub duration_secs: f64,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct MprisStateUpdate {
+    pub metadata: Option<std::sync::Arc<TrackMetadata>>,
     pub position_secs: f64,
     pub is_playing: bool,
-    pub has_track: bool,
+
     pub volume: f32,
 }
 
@@ -83,6 +90,8 @@ async fn run_mpris_loop(cmd_tx: Sender<MprisCommand>, update_rx: Receiver<MprisS
 
     let player = match Player::builder("sonydy")
         .identity("Sonydy")
+        .desktop_entry(super::desktop::APP_ID)
+        .can_raise(true)
         .can_play(true)
         .can_pause(true)
         .can_go_next(true)
@@ -98,6 +107,12 @@ async fn run_mpris_loop(cmd_tx: Sender<MprisCommand>, update_rx: Receiver<MprisS
         }
     };
 
+    {
+        let tx = cmd_tx.clone();
+        player.connect_raise(move |_| {
+            let _ = tx.send(MprisCommand::Raise);
+        });
+    }
     {
         let tx = cmd_tx.clone();
         player.connect_play(move |_| {
@@ -159,6 +174,7 @@ async fn run_mpris_loop(cmd_tx: Sender<MprisCommand>, update_rx: Receiver<MprisS
 
     let run_task = player.run();
     let updater = async {
+        let mut previous = None;
         loop {
             // Draine jusqu'à la dernière mise à jour disponible
             let mut latest: Option<MprisStateUpdate> = None;
@@ -167,7 +183,7 @@ async fn run_mpris_loop(cmd_tx: Sender<MprisCommand>, update_rx: Receiver<MprisS
             }
 
             if let Some(u) = latest {
-                let status = if !u.has_track {
+                let status = if u.metadata.is_none() {
                     PlaybackStatus::Stopped
                 } else if u.is_playing {
                     PlaybackStatus::Playing
@@ -178,16 +194,31 @@ async fn run_mpris_loop(cmd_tx: Sender<MprisCommand>, update_rx: Receiver<MprisS
                 let _ = player.set_volume(u.volume as f64).await;
                 player.set_position(Time::from_micros((u.position_secs * 1_000_000.0) as i64));
 
-                if u.has_track {
-                    let mut meta = Metadata::builder()
-                        .title(u.title)
-                        .artist([u.artist])
-                        .album(u.album)
-                        .length(Time::from_micros((u.duration_secs * 1_000_000.0) as i64));
-                    if let Some(art) = u.artwork_path {
-                        meta = meta.art_url(format!("file://{}", art.display()));
+                match u.metadata {
+                    Some(track) => {
+                        if !previous
+                            .as_ref()
+                            .is_some_and(|old| std::sync::Arc::ptr_eq(old, &track))
+                        {
+                            let mut meta = Metadata::builder()
+                                .title(track.title.clone())
+                                .artist([track.artist.clone()])
+                                .album(track.album.clone())
+                                .length(Time::from_micros(
+                                    (track.duration_secs * 1_000_000.0) as i64,
+                                ));
+                            if let Some(art) = &track.artwork_path {
+                                meta = meta.art_url(format!("file://{}", art.display()));
+                            }
+                            if player.set_metadata(meta.build()).await.is_ok() {
+                                previous = Some(track);
+                            }
+                        }
                     }
-                    let _ = player.set_metadata(meta.build()).await;
+                    None if previous.take().is_some() => {
+                        let _ = player.set_metadata(Metadata::builder().build()).await;
+                    }
+                    None => {}
                 }
             }
 

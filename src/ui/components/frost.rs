@@ -16,6 +16,7 @@ pub enum Bar {
 #[derive(Default)]
 pub struct Frost {
     pub collecting: bool,
+    samples: Vec<Sample>,
     pub sources: Vec<(Bounds<Pixels>, u64)>,
     pub layers: [Option<(u64, Arc<RenderImage>)>; 3],
 }
@@ -94,7 +95,7 @@ impl LruImageCache {
         if w <= 0 || h <= 0 {
             return None;
         }
-        let mut samples = Vec::new();
+        let mut samples = std::mem::take(&mut self.frost.samples);
         for &(area, key) in &self.frost.sources {
             let x = f32::from(area.origin.x - bounds.origin.x).round() as i32;
             let y = f32::from(area.origin.y - bounds.origin.y).round() as i32;
@@ -111,20 +112,22 @@ impl LruImageCache {
         }
         let slot = bar as usize;
         if samples.is_empty() {
+            self.frost.samples = samples;
+            if let Some((_, old)) = self.frost.layers[slot].take() {
+                self.schedule_drop(old, window, cx);
+            }
             return None;
         }
-        let signature = gpui::hash(&(
-            w,
-            h,
-            base,
-            samples.iter().map(|(r, i)| (r, i.id)).collect::<Vec<_>>(),
-        ));
-        if let Some((key, layer)) = &self.frost.layers[slot]
-            && *key == signature
-        {
-            return Some(layer.clone());
-        }
-        let pixels = blur(w, h, base, &samples);
+        let signature = samples.iter().fold(gpui::hash(&(w, h, base)), |hash, (rect, image)| {
+            gpui::hash(&(hash, rect, image.id))
+        });
+        let cached = self.frost.layers[slot].as_ref().filter(|(key, _)| *key == signature);
+        let pixels = cached.is_none().then(|| blur(w, h, base, &samples));
+        samples.clear();
+        self.frost.samples = samples;
+        let Some(pixels) = pixels else {
+            return cached.map(|(_, image)| image.clone());
+        };
         let image = Arc::new(RenderImage::new([image::Frame::new(pixels)]));
         if let Some((_, old)) = self.frost.layers[slot].replace((signature, image.clone())) {
             self.schedule_drop(old, window, cx);

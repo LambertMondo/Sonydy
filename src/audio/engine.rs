@@ -11,7 +11,7 @@ use std::thread;
 use std::time::Duration;
 
 const RING_CAPACITY_SAMPLES: usize = 48_000 * 2; // ~1 seconde stéréo @ 48 kHz (384 Ko)
-const NO_OUTPUT: &str = "Aucune sortie audio disponible";
+fn no_output() -> &'static str { crate::i18n::tr("Aucune sortie audio disponible", "No audio output available") }
 
 #[derive(Debug, Clone)]
 pub enum AudioCommand {
@@ -55,7 +55,7 @@ impl Default for PlaybackSnapshot {
             duration_secs: 0.0,
             volume: 0.78,
             muted: false,
-            active_device: "Sortie système par défaut".to_string(),
+            active_device: crate::i18n::tr("Sortie système par défaut", "System default").to_string(),
             finished_track_id: None,
             counted_play_track_id: None,
             last_error: None,
@@ -118,6 +118,11 @@ impl AudioEngine {
 
     pub fn send(&self, cmd: AudioCommand) {
         let _ = self.tx.send(cmd);
+    }
+
+    pub fn pulse_position(&self) -> (bool, Option<i64>, f64) {
+        let s = self.snapshot.lock().expect("Audio snapshot mutex poisoned");
+        (s.is_playing && !s.muted, s.track_id, s.position_secs)
     }
 
     pub fn snapshot(&self) -> PlaybackSnapshot {
@@ -193,10 +198,10 @@ fn audio_thread_main<S>(
             }
             Err(err) => {
                 log::error!("Impossible d'ouvrir la sortie audio : {err}");
-                s.active_device = NO_OUTPUT.to_string();
+                s.active_device = no_output().to_string();
                 s.is_playing = false;
                 if report_error {
-                    s.last_error = Some(format!("{NO_OUTPUT} : {err}"));
+                    s.last_error = Some(format!("{} · {err}", no_output()));
                 }
                 None
             }
@@ -219,9 +224,9 @@ fn audio_thread_main<S>(
             shared.frames_played.store(0, Ordering::Release);
             let mut s = snapshot.lock().unwrap();
             s.is_playing = false;
-            s.active_device = NO_OUTPUT.to_string();
+            s.active_device = no_output().to_string();
             s.last_error =
-                Some("Sortie audio interrompue. Relancez la lecture pour réessayer.".into());
+                Some(crate::i18n::tr("Sortie audio interrompue. Relancez la lecture pour réessayer.", "Audio output interrupted. Press Play to try again.").into());
         }
 
         // 1. Traiter toutes les commandes en attente sans bloquer
@@ -288,7 +293,7 @@ fn audio_thread_main<S>(
                                 }
                                 Err(err) => {
                                     snapshot.lock().unwrap().last_error =
-                                        Some(format!("Erreur resampler : {err}"));
+                                        Some(crate::tf!("Erreur resampler : {err}", "Resampling failed · {err}"));
                                 }
                             }
                         }
@@ -296,7 +301,7 @@ fn audio_thread_main<S>(
                             log::error!("Échec lecture {} : {err}", path.display());
                             let mut s = snapshot.lock().unwrap();
                             s.is_playing = false;
-                            s.last_error = Some(format!("Impossible de lire le fichier : {err}"));
+                            s.last_error = Some(crate::tf!("Impossible de lire le fichier : {err}", "Could not play file · {err}"));
                         }
                     }
                 }
@@ -335,7 +340,7 @@ fn audio_thread_main<S>(
                                     s.duration_secs = 0.0;
                                     s.is_playing = false;
                                     s.last_error =
-                                        Some(format!("Impossible de reprendre la piste : {err}"));
+                                        Some(crate::tf!("Impossible de reprendre la piste : {err}", "Could not resume track · {err}"));
                                 }
                             }
                         }
@@ -582,7 +587,7 @@ mod tests {
 
         tx.send(load.clone()).unwrap();
         let unavailable = wait_for(&|s| s.last_error.is_some());
-        assert_eq!(unavailable.active_device, NO_OUTPUT);
+        assert_eq!(unavailable.active_device, no_output());
         assert_eq!(unavailable.track_id, None);
         assert!(!unavailable.is_playing);
         assert!(!shared.is_playing.load(Ordering::Acquire));
@@ -597,7 +602,7 @@ mod tests {
         shared.output_failed.store(true, Ordering::Release);
         let disconnected = wait_for(&|s| !s.is_playing && s.last_error.is_some());
         assert_eq!(disconnected.position_secs, position_before_loss);
-        assert_eq!(disconnected.active_device, NO_OUTPUT);
+        assert_eq!(disconnected.active_device, no_output());
         assert_eq!(disconnected.track_id, Some(42));
         assert!(disconnected.finished_track_id.is_none());
 
@@ -605,7 +610,7 @@ mod tests {
         wait_for(&|s| {
             s.last_error
                 .as_deref()
-                .is_some_and(|err| err.starts_with(NO_OUTPUT))
+                .is_some_and(|err| err.starts_with(no_output()))
         });
         assert!(!shared.is_playing.load(Ordering::Acquire));
 
@@ -620,7 +625,7 @@ mod tests {
         tx.send(AudioCommand::SetOutputDevice(Some("Débranchée".into())))
             .unwrap();
         let switch_failed = wait_for(&|s| !s.is_playing && s.last_error.is_some());
-        assert_eq!(switch_failed.active_device, NO_OUTPUT);
+        assert_eq!(switch_failed.active_device, no_output());
         assert_eq!(switch_failed.position_secs, resumed.position_secs);
         assert!(!shared.is_playing.load(Ordering::Acquire));
 

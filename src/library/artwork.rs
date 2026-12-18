@@ -39,6 +39,12 @@ fn resolved_cache() -> &'static Mutex<HashMap<(PathBuf, u8), PathBuf>> {
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+pub fn clear_resolved_cache() {
+    if let Ok(mut map) = resolved_cache().lock() {
+        *map = HashMap::new();
+    }
+}
+
 fn fnv1a_64(bytes: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf29ce484222325;
     for &b in bytes {

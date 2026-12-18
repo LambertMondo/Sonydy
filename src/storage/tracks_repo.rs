@@ -192,19 +192,15 @@ impl Database {
         Ok(result)
     }
 
-    pub fn increment_play_count(&self, track_id: i64) -> Result<u64> {
+    pub fn increment_play_count(&self, track_id: i64) -> Result<(u64, i64)> {
         let conn = self.conn.lock().expect("SQLite mutex poisoned");
         let ts = now_unix();
-        conn.execute(
-            "UPDATE tracks SET play_count = play_count + 1, last_played_at = ?2 WHERE id = ?1",
-            params![track_id, ts],
-        )?;
         let count: i64 = conn.query_row(
-            "SELECT play_count FROM tracks WHERE id = ?1",
-            params![track_id],
+            "UPDATE tracks SET play_count = play_count + 1, last_played_at = ?2 WHERE id = ?1 RETURNING play_count",
+            params![track_id, ts],
             |r| r.get(0),
         )?;
-        Ok(count.max(0) as u64)
+        Ok((count.max(0) as u64, ts))
     }
 
     pub fn set_favorite(&self, track_id: i64, is_favorite: bool) -> Result<()> {
