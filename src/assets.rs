@@ -22,7 +22,7 @@ impl SonydyAssets {
             .map(|bytes| Cow::Borrowed(*bytes))
             .collect();
         if let Err(err) = cx.text_system().add_fonts(fonts) {
-            log::warn!("Impossible de charger Plus Jakarta Sans : {err}");
+            log::warn!("Cannot load Plus Jakarta Sans: {err}");
         }
     }
 }

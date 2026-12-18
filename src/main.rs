@@ -105,6 +105,6 @@ fn show_window(session: SonydySession, cx: &mut App) {
     cx.open_window(options, |window, cx| {
         cx.new(|cx| SonydyApp::from_session(session, window, cx))
     })
-    .expect("Impossible d'ouvrir la fenêtre Sonydy");
+    .expect("Cannot open the Sonydy window");
     cx.activate(true);
 }

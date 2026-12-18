@@ -285,7 +285,7 @@ impl SonydySession {
     ) -> Self {
         let settings = load_settings();
         crate::i18n::set_language(settings.language);
-        let db = Database::open(&db_path()).expect("Impossible d'ouvrir la base SQLite Sonydy");
+        let db = Database::open(&db_path()).expect("Cannot open the Sonydy SQLite database");
         let tracks = db.list_all_tracks().unwrap_or_default();
         let albums = Album::build_from_tracks(&tracks);
         let playlists = db.list_playlists().unwrap_or_default();
@@ -485,7 +485,7 @@ impl SonydySession {
 
     pub fn persist_settings(&self) {
         if let Err(err) = save_settings(&self.settings) {
-            log::warn!("Impossible de sauvegarder settings.json : {err}");
+            log::warn!("Cannot save settings.json: {err}");
         }
     }
 
@@ -990,7 +990,7 @@ impl Deref for SonydyApp {
     fn deref(&self) -> &Self::Target {
         self.session
             .as_ref()
-            .expect("SonydySession toujours présente tant que SonydyApp est actif")
+            .expect("SonydySession lives as long as SonydyApp")
     }
 }
 
@@ -998,7 +998,7 @@ impl DerefMut for SonydyApp {
     fn deref_mut(&mut self) -> &mut Self::Target {
         self.session
             .as_mut()
-            .expect("SonydySession toujours présente tant que SonydyApp est actif")
+            .expect("SonydySession lives as long as SonydyApp")
     }
 }
 
@@ -2570,7 +2570,7 @@ impl Render for AnimatedShell {
             .update(cx, |app, cx| {
                 render_shell(app, window, cx).into_any_element()
             })
-            .expect("Fenêtre Sonydy active")
+            .expect("Active Sonydy window")
     }
 }
 

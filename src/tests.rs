@@ -198,7 +198,7 @@ fn test_all_themes_and_accents() {
 fn test_universal_audio_decoding_and_metadata_scanning() {
     // Check for ffmpeg to generate multi-format fixtures
     if Command::new("ffmpeg").arg("-version").output().is_err() {
-        eprintln!("ffmpeg absent : test multi-formats ignoré");
+        eprintln!("ffmpeg missing: multi-format test skipped");
         return;
     }
 
@@ -248,18 +248,18 @@ fn test_universal_audio_decoding_and_metadata_scanning() {
 
         assert!(
             status.success(),
-            "ffmpeg a échoué pour le format {filename}"
+            "ffmpeg failed for format {filename}"
         );
 
         // 1. Universal decoding (Symphonia + Opus + FFmpeg fallback)
         let mut src = DecodedSource::open(&out_path, 48_000)
-            .unwrap_or_else(|e| panic!("Échec ouverture {filename} : {e}"));
+            .unwrap_or_else(|e| panic!("Cannot open {filename}: {e}"));
         let mut buf = Vec::new();
         let mut total_samples = 0usize;
         for _ in 0..8 {
             if src
                 .next_stereo_samples(&mut buf)
-                .unwrap_or_else(|e| panic!("Échec décodage {filename} : {e}"))
+                .unwrap_or_else(|e| panic!("Cannot decode {filename}: {e}"))
             {
                 total_samples += buf.len();
             } else {
@@ -268,30 +268,30 @@ fn test_universal_audio_decoding_and_metadata_scanning() {
         }
         assert!(
             total_samples > 0,
-            "Aucun échantillon audio décodé pour {filename}"
+            "No audio samples decoded for {filename}"
         );
 
         // 2. Seek
         let _ = src.seek(0.4);
         let got_after_seek = src
             .next_stereo_samples(&mut buf)
-            .unwrap_or_else(|e| panic!("Échec décodage après seek pour {filename} : {e}"));
-        assert!(got_after_seek, "Aucune donnée après seek pour {filename}");
+            .unwrap_or_else(|e| panic!("Cannot decode {filename} after seek: {e}"));
+        assert!(got_after_seek, "No data after seek for {filename}");
 
         // 3. Metadata scan + local cover detection + ambient color extraction
         let scanned = scan_track_file(&out_path).unwrap();
         let art = scanned
             .artwork_path
             .as_ref()
-            .expect("Pochette non mise en cache");
-        assert!(art.exists(), "Pochette non mise en cache pour {filename}");
+            .expect("Cover not cached");
+        assert!(art.exists(), "Cover not cached for {filename}");
         assert!(
             ensure_blurred_artwork(art).is_some_and(|p| p.exists()),
-            "Variante floutée gaussienne manquante pour {filename}"
+            "Missing Gaussian blur variant for {filename}"
         );
         assert!(
             scanned.ambient_rgb.is_some(),
-            "Teinte ambiante absente pour {filename}"
+            "Missing ambient tint for {filename}"
         );
     }
 
@@ -347,9 +347,9 @@ fn test_square_cropped_artwork_and_lightweight_thumbnails() {
     let (th_w, th_h) = image::image_dimensions(&th_path).expect("th dims");
     let (bl_w, bl_h) = image::image_dimensions(&blur_path).expect("blur dims");
 
-    assert_eq!((sq_w, sq_h), (400, 400), "Grande pochette doit être 400x400");
-    assert_eq!((th_w, th_h), (144, 144), "Miniature doit être 144x144");
-    assert_eq!((bl_w, bl_h), (144, 144), "Fond flouté doit être 144x144");
+    assert_eq!((sq_w, sq_h), (400, 400), "Large cover must be 400x400");
+    assert_eq!((th_w, th_h), (144, 144), "Thumbnail must be 144x144");
+    assert_eq!((bl_w, bl_h), (144, 144), "Blurred background must be 144x144");
 }
 
 #[test]
@@ -361,7 +361,7 @@ fn test_memory_reclaim_and_sqlite_shrink() {
     if let Some(icd) = crate::perf::select_lightweight_wayland_vulkan_icd() {
         assert!(
             std::path::Path::new(&icd).is_file(),
-            "ICD Vulkan résolue introuvable : {icd}"
+            "Resolved Vulkan ICD not found: {icd}"
         );
     }
 }
@@ -389,15 +389,15 @@ fn test_theme_wcag_contrast_charter() {
 
                 // Pure OLED black invariant
                 if theme == ThemeId::DeepBlack {
-                    assert_eq!(p.window_bg_rgb, [0, 0, 0], "DeepBlack doit être #000000 OLED");
-                    assert!(p.no_shadows, "DeepBlack doit être sans ombres portées");
+                    assert_eq!(p.window_bg_rgb, [0, 0, 0], "DeepBlack must be #000000 OLED");
+                    assert!(p.no_shadows, "DeepBlack must have no drop shadows");
                     assert_eq!(
                         p.surface_rgb[0], p.surface_rgb[1],
-                        "Surfaces DeepBlack doivent être gris neutres R=G=B"
+                        "DeepBlack surfaces must be neutral grays R=G=B"
                     );
                     assert_eq!(
                         p.surface_rgb[1], p.surface_rgb[2],
-                        "Surfaces DeepBlack doivent être gris neutres R=G=B"
+                        "DeepBlack surfaces must be neutral grays R=G=B"
                     );
                 }
 
@@ -410,19 +410,19 @@ fn test_theme_wcag_contrast_charter() {
 
                     assert!(
                         c_prim >= 7.0,
-                        "{theme:?}/{accent:?} text_primary sur {bg_name}: {c_prim:.2}:1 < 7.0"
+                        "{theme:?}/{accent:?} text_primary on {bg_name}: {c_prim:.2}:1 < 7.0"
                     );
                     assert!(
                         c_sec >= 4.5,
-                        "{theme:?}/{accent:?} text_secondary sur {bg_name}: {c_sec:.2}:1 < 4.5"
+                        "{theme:?}/{accent:?} text_secondary on {bg_name}: {c_sec:.2}:1 < 4.5"
                     );
                     assert!(
                         c_mut >= 4.5,
-                        "{theme:?}/{accent:?} text_muted sur {bg_name}: {c_mut:.2}:1 < 4.5"
+                        "{theme:?}/{accent:?} text_muted on {bg_name}: {c_mut:.2}:1 < 4.5"
                     );
                     assert!(
                         c_acc >= 4.5,
-                        "{theme:?}/{accent:?} accent sur {bg_name}: {c_acc:.2}:1 < 4.5"
+                        "{theme:?}/{accent:?} accent on {bg_name}: {c_acc:.2}:1 < 4.5"
                     );
                 }
             }
@@ -441,11 +441,11 @@ fn test_shuffle_queue_reversible_back_and_next() {
     let shuffled = crate::app::build_shuffled_queue(&base, Some(17));
 
     assert_eq!(shuffled.len(), base.len());
-    assert_eq!(shuffled[0], 17, "Le titre en cours doit rester en index 0");
+    assert_eq!(shuffled[0], 17, "The current track must stay at index 0");
 
     let mut sorted = shuffled.clone();
     sorted.sort_unstable();
-    assert_eq!(sorted, base, "La file mélangée doit être une permutation exacte");
+    assert_eq!(sorted, base, "The shuffled queue must be an exact permutation");
 
     // Forward then backward navigation on the shuffled list is deterministic
     let mut idx = 0usize;
@@ -472,7 +472,7 @@ fn test_format_badges_default_off_and_subtitle_dedup() {
     let defaults = AppSettings::default();
     assert!(
         !defaults.show_format_badges,
-        "Les badges de format audio doivent être désactivés par défaut"
+        "Format badges must be off by default"
     );
 
     let duplicate_album = Track {
@@ -531,7 +531,7 @@ fn test_close_behavior_and_tray_icon_pixmap() {
     assert_eq!(
         defaults.close_behavior,
         CloseBehavior::Ask,
-        "Par défaut, Sonydy demande quoi faire à la fermeture"
+        "By default, Sonydy asks what to do on close"
     );
 
     for behavior in CloseBehavior::ALL {
@@ -544,14 +544,14 @@ fn test_close_behavior_and_tray_icon_pixmap() {
     let pix = render_tray_icon_argb32(32);
     assert_eq!(pix.len(), 32 * 32 * 4);
     let opaque_pixels = pix.chunks_exact(4).filter(|px| px[0] > 200).count();
-    assert!(opaque_pixels > 400, "L'icône tray doit contenir le disque visible");
+    assert!(opaque_pixels > 400, "The tray icon must show the record");
 
     // Custom tray menu icons must be valid PNGs
     for kind in ["sonydy", "heart-filled", "heart", "play", "pause", "next", "prev", "hide", "quit"] {
         let png = crate::integrations::tray::render_menu_icon_png(kind);
         assert!(
             png.starts_with(&[0x89, b'P', b'N', b'G']),
-            "Icône menu '{kind}' doit être un PNG valide"
+            "Menu icon '{kind}' must be a valid PNG"
         );
     }
 }
@@ -585,11 +585,11 @@ fn test_sub_bass_detector_selectivity_and_vocal_rejection() {
 
     assert!(
         kick_env > 0.55,
-        "Les sous-basses (75 Hz) doivent déclencher un rebond net : got {kick_env:.3}"
+        "Sub-bass (75 Hz) must trigger a clear bounce: got {kick_env:.3}"
     );
     assert!(
         vocal_env < 0.02,
-        "Les médiums/voix (1500 Hz) ne doivent pas faire rebondir la pochette : got {vocal_env:.4}"
+        "Mids/vocals (1500 Hz) must not bounce the cover: got {vocal_env:.4}"
     );
 }
 

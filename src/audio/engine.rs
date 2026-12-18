@@ -102,7 +102,7 @@ impl AudioEngine {
                     },
                 );
             })
-            .expect("Impossible de lancer le thread audio");
+            .expect("Cannot start the audio thread");
 
         Self {
             tx,
@@ -197,7 +197,7 @@ fn audio_thread_main<S>(
                 Some((stream, prod, rate))
             }
             Err(err) => {
-                log::error!("Impossible d'ouvrir la sortie audio : {err}");
+                log::error!("Cannot open the audio output: {err}");
                 s.active_device = no_output().to_string();
                 s.is_playing = false;
                 if report_error {
@@ -298,7 +298,7 @@ fn audio_thread_main<S>(
                             }
                         }
                         Err(err) => {
-                            log::error!("Échec lecture {} : {err}", path.display());
+                            log::error!("Cannot play {}: {err}", path.display());
                             let mut s = snapshot.lock().unwrap();
                             s.is_playing = false;
                             s.last_error = Some(crate::tf!("Impossible de lire le fichier : {err}", "Could not play file · {err}"));
@@ -373,7 +373,7 @@ fn audio_thread_main<S>(
                                 snapshot.lock().unwrap().position_secs = actual_secs;
                             }
                             Err(err) => {
-                                log::warn!("Erreur seek : {err}");
+                                log::warn!("Seek error: {err}");
                                 shared.is_playing.store(was_playing, Ordering::Release);
                             }
                         }
@@ -469,7 +469,7 @@ fn audio_thread_main<S>(
                         break;
                     }
                     Err(err) => {
-                        log::error!("Erreur de décodage en cours de lecture : {err}");
+                        log::error!("Decoding error during playback: {err}");
                         tr.eof_reached = true;
                         snapshot.lock().unwrap().last_error = Some(err.to_string());
                         break;
@@ -562,9 +562,9 @@ mod tests {
             thread::spawn(move || {
                 audio_thread_main(rx, snapshot, shared, None, false, |_, consumer, _| {
                     if !available.load(Ordering::Acquire) {
-                        anyhow::bail!("Sortie de test débranchée");
+                        anyhow::bail!("Test output unplugged");
                     }
-                    Ok((consumer, sample_rate, "Sortie de test".into()))
+                    Ok((consumer, sample_rate, "Test output".into()))
                 });
             })
         };
@@ -575,7 +575,7 @@ mod tests {
                 if predicate(&state) {
                     return state;
                 }
-                assert!(Instant::now() < deadline, "État audio inattendu : {state:?}");
+                assert!(Instant::now() < deadline, "Unexpected audio state: {state:?}");
                 thread::sleep(Duration::from_millis(5));
             }
         };
@@ -622,7 +622,7 @@ mod tests {
         assert!(resumed.last_error.is_none());
 
         available.store(false, Ordering::Release);
-        tx.send(AudioCommand::SetOutputDevice(Some("Débranchée".into())))
+        tx.send(AudioCommand::SetOutputDevice(Some("Unplugged".into())))
             .unwrap();
         let switch_failed = wait_for(&|s| !s.is_playing && s.last_error.is_some());
         assert_eq!(switch_failed.active_device, no_output());

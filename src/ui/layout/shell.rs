@@ -507,7 +507,7 @@ impl gpui::Render for LibraryView {
             content_max_w,
             bottom_scroll_clearance,
             palette,
-        } = self.params.expect("Dimensions de la bibliothèque");
+        } = self.params.expect("Library dimensions");
         let is_mobile = layout == LayoutMode::Mobile;
         self.parent
             .update(cx, |app, cx| {
@@ -669,6 +669,6 @@ impl gpui::Render for LibraryView {
 
                 body_slot
             })
-            .expect("Fenêtre Sonydy active")
+            .expect("Active Sonydy window")
     }
 }

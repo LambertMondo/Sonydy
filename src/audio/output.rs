@@ -127,7 +127,7 @@ impl AudioOutput {
 
         stream.play()?;
         log::info!(
-            "Sortie audio initialisée : {device_name} ({sample_rate} Hz, {out_channels} ch, {sample_format:?})"
+            "Audio output ready: {device_name} ({sample_rate} Hz, {out_channels} ch, {sample_format:?})"
         );
 
         Ok(Self {
@@ -250,7 +250,7 @@ where
             cpal::ErrorKind::Xrun | cpal::ErrorKind::RealtimeDenied => {}
             _ => error_shared.output_failed.store(true, Ordering::Release),
         }
-        log::error!("Erreur du flux audio CPAL : {err}");
+        log::error!("CPAL audio stream error: {err}");
     };
     let ch = out_channels.max(1);
     let mut detector = SubBassDetector::new(config.sample_rate);

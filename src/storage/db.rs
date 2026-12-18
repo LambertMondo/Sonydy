@@ -14,7 +14,7 @@ impl Database {
             std::fs::create_dir_all(parent)?;
         }
         let conn = Connection::open(path)
-            .with_context(|| format!("Impossible d'ouvrir la base SQLite : {}", path.display()))?;
+            .with_context(|| format!("Cannot open the SQLite database: {}", path.display()))?;
         let db = Self {
             conn: Arc::new(Mutex::new(conn)),
         };

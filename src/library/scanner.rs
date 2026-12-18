@@ -219,7 +219,7 @@ pub fn scan_folders(folders: &[PathBuf], db: &Database) -> ScanReport {
                     }
                 }
                 Err(err) => {
-                    log::warn!("Impossible d'indexer {} : {err}", path.display());
+                    log::warn!("Cannot index {}: {err}", path.display());
                     report.errors += 1;
                 }
             }
@@ -236,14 +236,14 @@ pub fn scan_folders(folders: &[PathBuf], db: &Database) -> ScanReport {
         match db.remove_missing_under_roots(&found_paths, &scanned_roots, &protected_roots) {
             Ok(removed) => report.removed = removed,
             Err(err) => {
-                log::warn!("Impossible de retirer les pistes manquantes : {err}");
+                log::warn!("Cannot remove missing tracks: {err}");
                 report.errors += 1;
             }
         }
     }
 
     log::info!(
-        "Scan terminé : {} fichiers parcourus, {} ajoutés/mis à jour, {} supprimés, {} erreurs",
+        "Scan finished: {} files seen, {} added/updated, {} removed, {} errors",
         report.scanned,
         report.added_or_updated,
         report.removed,

@@ -20,7 +20,7 @@ pub fn load_settings() -> AppSettings {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound && !super::db_path().exists() => {
             let settings = first_run_settings();
             if let Err(err) = save_settings(&settings) {
-                log::warn!("Impossible de sauvegarder le premier démarrage : {err}");
+                log::warn!("Cannot save the first launch: {err}");
             }
             settings
         }

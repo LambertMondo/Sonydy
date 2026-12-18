@@ -1,4 +1,4 @@
-"""Test Linux avec session graphique, dbus-run-session, busctl et sortie audio."""
+"""Linux test: needs a graphical session, dbus-run-session, busctl and an audio output."""
 import json
 import os
 import shutil
@@ -36,7 +36,7 @@ def wait_for(predicate):
         except subprocess.CalledProcessError:
             pass
         time.sleep(.1)
-    raise AssertionError(f"Délai dépassé pour {predicate}")
+    raise AssertionError(f"Timed out waiting for {predicate}")
 
 
 def window(visible):
@@ -53,7 +53,7 @@ def measure(pid):
     threads = list(Path(f"/proc/{pid}/task").glob("*/comm"))
     workers = sum(t.read_text().startswith("Worker-") for t in threads if t.exists())
     rss = Path(f"/proc/{pid}/smaps_rollup").read_text().split("Rss:")[1].split()[0]
-    print(f"PID {pid}, {workers} workers GPUI, RSS {rss} Kio", flush=True)
+    print(f"PID {pid}, {workers} GPUI workers, RSS {rss} KiB", flush=True)
     return workers
 
 
@@ -73,7 +73,7 @@ def exercise(process, root, log):
         window(False)
         start = position()
         wait_for(lambda: position() > start)
-        print(f"Arrière-plan puis retour par {method}")
+        print(f"Background, then back through {method}")
         assert measure(process.pid) == workers
         if method == "menu":
             click(11)
@@ -84,8 +84,8 @@ def exercise(process, root, log):
         window(True)
         wait_for(lambda: position() > start + 1_000_000)
         assert measure(process.pid) == workers
-    # La lecture et les réouvertures ne justifient pas un second scan.
-    assert log.read_text().count("Scan terminé") == 1, log.read_text()
+    # Playback and reopening must not trigger a second scan.
+    assert log.read_text().count("Scan finished") == 1, log.read_text()
     folder = root / "music"
     shutil.copyfile(folder / "silence.wav", folder / "suite.wav")
     db = root / "data" / "sonydy" / "library.db"

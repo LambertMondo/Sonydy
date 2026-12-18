@@ -882,7 +882,7 @@ mod linux_sni {
                 .call_method("RegisterStatusNotifierItem", &(ITEM_PATH,))
                 .await
             {
-                log::warn!("Enregistrement StatusNotifierItem impossible : {err}");
+                log::warn!("Cannot register the StatusNotifierItem: {err}");
             }
             loop {
                 match owners.next().await {
@@ -918,12 +918,12 @@ mod linux_sni {
             Ok(builder) => match builder.build().await {
                 Ok(c) => c,
                 Err(err) => {
-                    log::warn!("Barre système D-Bus indisponible (non bloquant) : {err}");
+                    log::warn!("Tray D-Bus unavailable (non-blocking): {err}");
                     return;
                 }
             },
             Err(err) => {
-                log::warn!("Initialisation D-Bus barre système échouée : {err}");
+                log::warn!("Tray D-Bus setup failed: {err}");
                 return;
             }
         };
@@ -936,7 +936,7 @@ mod linux_sni {
         let watcher_conn = conn.clone();
         let _watcher = smol::spawn(async move {
             if let Err(err) = watch_indicator(watcher_conn).await {
-                log::warn!("Suivi de la barre système indisponible : {err}");
+                log::warn!("Tray watcher unavailable: {err}");
             }
         });
 

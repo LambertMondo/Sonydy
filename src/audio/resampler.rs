@@ -118,7 +118,7 @@ impl StereoResampler {
                     self.pending_in.drain(..consumed_samples);
                 }
                 Err(err) => {
-                    log::warn!("Erreur de rééchantillonnage Rubato : {err}");
+                    log::warn!("Rubato resampling error: {err}");
                     self.pending_in.clear();
                     break;
                 }

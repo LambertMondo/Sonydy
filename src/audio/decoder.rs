@@ -40,7 +40,7 @@ impl DecodedSource {
             Ok(src) => Ok(Self::Symphonia(src)),
             Err(symphonia_err) => {
                 log::info!(
-                    "Symphonia n'a pas pu ouvrir {} ({symphonia_err}), tentative via fallback FFmpeg",
+                    "Symphonia could not open {} ({symphonia_err}), trying the FFmpeg fallback",
                     path.display()
                 );
                 let ff = FfmpegSource::open(path, target_sample_rate, 0.0).with_context(|| {
@@ -195,7 +195,7 @@ impl SymphoniaSource {
                     }
                 }
                 Err(SymphoniaError::DecodeError(msg)) => {
-                    log::debug!("Paquet audio ignoré ({msg})");
+                    log::debug!("Skipped audio packet ({msg})");
                     continue;
                 }
                 Err(SymphoniaError::IoError(_)) => continue,

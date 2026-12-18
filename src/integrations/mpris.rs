@@ -102,7 +102,7 @@ async fn run_mpris_loop(cmd_tx: Sender<MprisCommand>, update_rx: Receiver<MprisS
     {
         Ok(p) => p,
         Err(err) => {
-            log::warn!("MPRIS D-Bus indisponible (non bloquant) : {err}");
+            log::warn!("MPRIS D-Bus unavailable (non-blocking): {err}");
             return;
         }
     };

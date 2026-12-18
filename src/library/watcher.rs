@@ -48,7 +48,7 @@ impl LibraryWatcher {
                     && let Err(err) = watcher.watch(folder, RecursiveMode::Recursive)
                 {
                     log::warn!(
-                        "Impossible de surveiller le dossier {} : {err}",
+                        "Cannot watch folder {}: {err}",
                         folder.display()
                     );
                 }
