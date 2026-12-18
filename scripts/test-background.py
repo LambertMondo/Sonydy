@@ -1,6 +1,8 @@
 """Linux test: needs a graphical session, dbus-run-session, busctl and an audio output."""
+import argparse
 import json
 import os
+import select
 import shutil
 import sqlite3
 from pathlib import Path
@@ -10,7 +12,7 @@ import tempfile
 import time
 import wave
 
-BINARY = Path(sys.argv[1] if len(sys.argv) > 1 else "target/release/sonydy").resolve()
+BINARY = Path("target/release/sonydy").resolve()
 APP = "io.github.LambertMondo.Sonydy"
 MPRIS = "org.mpris.MediaPlayer2"
 PLAYER = [MPRIS + ".sonydy", "/org/mpris/MediaPlayer2", MPRIS]
@@ -84,11 +86,17 @@ def exercise(process, root, log):
         window(True)
         wait_for(lambda: position() > start + 1_000_000)
         assert measure(process.pid) == workers
+    # A known file must keep its library ID, so marking it as a favorite persists.
+    subprocess.run([BINARY, root / "music" / "silence.wav"], check=True, timeout=5)
+    wait_for(lambda: 0 < position() < 2_000_000)
+    click(8)
+    db = root / "data" / "sonydy" / "library.db"
+    with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as conn:
+        wait_for(lambda: conn.execute("SELECT is_favorite FROM tracks").fetchone() == (1,))
     # Playback and reopening must not trigger a second scan.
     assert log.read_text().count("Scan finished") == 1, log.read_text()
     folder = root / "music"
     shutil.copyfile(folder / "silence.wav", folder / "suite.wav")
-    db = root / "data" / "sonydy" / "library.db"
     with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as conn:
         wait_for(lambda: conn.execute("SELECT count(*) FROM tracks").fetchone()[0] == 2)
     # Volume changes must reach MPRIS while paused.
@@ -103,6 +111,68 @@ def exercise(process, root, log):
     assert process.wait(timeout=5) == 0
 
 
+def exercise_open_files(root):
+    """A fresh install must play selections even before library setup."""
+    entry = root / "data" / "applications" / (APP + ".desktop")
+    subprocess.run([BINARY, "--install-desktop"], check=True)
+    launcher = entry.read_text()
+    assert "audio/mpeg;" in launcher and "video/" not in launcher
+    assert not (root / "config" / "mimeapps.list").exists()
+    first = root / "first été.wav"
+    second = root / "second #1.wav"
+    with wave.open(str(first), "wb") as wav:
+        wav.setparams((1, 2, 48000, 0, "NONE", "NONE"))
+        wav.writeframes(bytes(48000 * 2 * 60))
+    shutil.copyfile(first, second)
+    player = [*PLAYER[:2], MPRIS + ".Player"]
+
+    def playing(title):
+        window(True)
+        wait_for(lambda: title in bus("get-property", *player, "Metadata"))
+        wait_for(lambda: "Playing" in bus("get-property", *player, "PlaybackStatus"))
+        wait_for(lambda: position() > 0)
+        print(f"Playing {title}", flush=True)
+
+    def player_pid():
+        return int(bus("call", "org.freedesktop.DBus", "/org/freedesktop/DBus",
+                       "org.freedesktop.DBus", "GetConnectionUnixProcessID", "s", APP).split()[1])
+
+    try:
+        subprocess.run(["gio", "launch", entry, first, second], check=True)
+        playing("first")
+        owner = player_pid()
+        bus("call", *player, "Next")
+        playing("second")
+        click(3)
+        window(False)
+        subprocess.run(["gio", "launch", entry, first], check=True)
+        playing("first")
+        # Bypass the socket and exercise the D-Bus fallback.
+        other = root / "other"
+        other.mkdir(mode=0o700)
+        subprocess.run([BINARY, second.name], cwd=root, check=True, timeout=5,
+                       env=dict(os.environ, XDG_RUNTIME_DIR=str(other)))
+        playing("second")
+        bus("call", *player, "OpenUri", "s", first.as_uri())
+        playing("first")
+        assert player_pid() == owner
+        assert entry.read_text() == launcher
+        db = root / "data" / "sonydy" / "library.db"
+        with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as conn:
+            assert conn.execute("SELECT count(*) FROM tracks").fetchone()[0] == 0
+    finally:
+        try:
+            fd = os.pidfd_open(player_pid())
+        except subprocess.CalledProcessError:
+            pass
+        else:
+            try:
+                click(10)
+                assert select.select([fd], [], [], 5)[0], "Player did not quit"
+            finally:
+                os.close(fd)
+
+
 def main(root):
     folder = root / "music"
     folder.mkdir()
@@ -115,11 +185,6 @@ def main(root):
     if os.getenv("SONYDY_TEST_LANG") == "en":
         settings["language"] = "en"
     (config / "settings.json").write_text(json.dumps(settings))
-    runtime = os.environ["XDG_RUNTIME_DIR"]
-    if os.getenv("WAYLAND_DISPLAY"):
-        os.environ["WAYLAND_DISPLAY"] = os.path.join(runtime, os.environ["WAYLAND_DISPLAY"])
-    os.environ.update(XDG_RUNTIME_DIR=str(root), PIPEWIRE_RUNTIME_DIR=runtime,
-                      XDG_CONFIG_HOME=str(config.parent), XDG_DATA_HOME=str(root / "data"))
     log = root / "player.log"
     os.environ["RUST_LOG"] = "sonydy=info"
     with log.open("w") as err, subprocess.Popen([BINARY], stderr=err) as process:
@@ -138,5 +203,20 @@ if __name__ == "__main__":
     if os.environ.get("SONYDY_TEST_BUS") != "1":
         os.environ["SONYDY_TEST_BUS"] = "1"
         os.execvp("dbus-run-session", ["dbus-run-session", "--", sys.executable, *sys.argv])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", nargs="?", default=BINARY, type=Path)
+    parser.add_argument("--open-files", action="store_true", help="Test the desktop launcher with GIO")
+    args = parser.parse_args()
+    BINARY = args.binary.resolve()
     with tempfile.TemporaryDirectory() as temp:
-        main(Path(temp))
+        root = Path(temp)
+        runtime = os.environ["XDG_RUNTIME_DIR"]
+        if os.getenv("WAYLAND_DISPLAY"):
+            os.environ["WAYLAND_DISPLAY"] = os.path.join(runtime, os.environ["WAYLAND_DISPLAY"])
+        os.environ.update(HOME=str(root), PIPEWIRE_RUNTIME_DIR=runtime, XDG_RUNTIME_DIR=str(root),
+                          XDG_CONFIG_HOME=str(root / "config"), XDG_DATA_HOME=str(root / "data"),
+                          XDG_CACHE_HOME=str(root / "cache"))
+        if args.open_files:
+            exercise_open_files(root)
+        else:
+            main(root)

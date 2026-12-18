@@ -308,6 +308,12 @@ fn test_desktop_entry_and_responsive_window_geometry() {
     assert!(entry.contains("StartupWMClass=io.github.LambertMondo.Sonydy\n"));
     assert!(entry.contains("Exec=/home/mondo/.local/bin/sonydy %F\n"));
     assert!(desktop::ICON_SVG.starts_with("<svg"));
+    let mime = entry.lines().find_map(|l| l.strip_prefix("MimeType=")).unwrap();
+    let types: Vec<_> = mime.split_terminator(';').collect();
+    assert!(types.iter().all(|mime| mime.starts_with("audio/")));
+    for format in ["audio/mpeg", "audio/flac", "audio/ogg", "audio/x-wav", "audio/mp4"] {
+        assert!(types.contains(&format));
+    }
 
     assert_eq!(LayoutMode::from_width(px(420.0)), LayoutMode::Mobile);
     assert_eq!(LayoutMode::from_width(px(720.0)), LayoutMode::Tablet);
@@ -671,4 +677,12 @@ fn test_playlist_edit_and_ux_defaults() {
     assert_eq!(alpha_bucket("Keep You"), 'K');
     assert_eq!(alpha_bucket("60%的日常悠闲"), '#');
     assert_eq!(alpha_bucket("\"En-Nah\""), '#');
+}
+
+#[test]
+fn desktop_decodes_only_local_file_uris() {
+    let path = std::path::PathBuf::from("/tmp/été #1.wav");
+    assert_eq!(desktop::local_uri("file:///tmp/%C3%A9t%C3%A9%20%231.wav"), Some(path));
+    assert!(desktop::local_uri("file://remote/share/song.mp3").is_none());
+    assert!(desktop::local_uri("https://example.com/song.mp3").is_none());
 }
