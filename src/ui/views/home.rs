@@ -6,7 +6,7 @@ use crate::theme::{rgba_u8, Radii, ThemePalette};
 use crate::ui::components::album_card::render_album_card;
 use crate::ui::components::artwork::artwork_box;
 use crate::ui::components::button::{
-    glass_button, icon_button, icon_svg, primary_button, sonydy_brand_mark, tinted_button,
+    glass_button, icon_button, icon_svg, primary_button, sonydy_logo, tinted_button,
 };
 use crate::ui::components::glass_panel::{format_badge, glass_card};
 use crate::ui::components::track_row::{
@@ -1043,7 +1043,7 @@ fn render_empty_onboarding(
         .flex_col()
         .items_center()
         .gap(px(14.0))
-        .child(sonydy_brand_mark(64.0, palette))
+        .child(sonydy_logo(if is_mobile { 114.0 } else { 152.0 }, palette))
         .child(
             div()
                 .text_size(px((if is_mobile { 21.0 } else { 25.0 }) * scale))

@@ -4,7 +4,7 @@ use crate::{
     models::ThemeId,
     theme::ThemePalette,
     ui::components::button::{
-        glass_button, icon_svg, primary_button, sonydy_brand_mark, tinted_button,
+        glass_button, icon_svg, primary_button, sonydy_bird, sonydy_logo, tinted_button,
     },
 };
 use gpui::{div, prelude::*, px, Context, FontWeight, Window};
@@ -188,14 +188,23 @@ pub fn view(
                 .border_color(p.border)
                 .bg(p.surface)
                 .p(px(if compact { 18. } else { 32. }))
-                .child(
+                // Full logo on the welcome step, the bird alone on the next ones.
+                .child(if step == Welcome {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(px(if compact { 12. } else { 18. }))
+                        .child(sonydy_logo(if compact { 114. } else { 152. }, p))
+                        .child(progress)
+                } else {
                     div()
                         .flex()
                         .items_center()
                         .justify_between()
-                        .child(sonydy_brand_mark(44., p))
-                        .child(progress),
-                )
+                        .child(sonydy_bird(32., p))
+                        .child(progress)
+                })
                 .child(
                     div()
                         .flex()

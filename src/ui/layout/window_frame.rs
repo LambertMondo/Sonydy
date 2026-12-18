@@ -1,6 +1,6 @@
 use crate::app::{ActiveView, SonydyApp};
 use crate::theme::{rgba_u8, Radii, ThemePalette};
-use crate::ui::components::button::{icon_svg, sonydy_brand_mark};
+use crate::ui::components::button::{icon_svg, sonydy_bird};
 use gpui::{
     canvas, div, point, prelude::*, px, transparent_black, Bounds, BoxShadow, Context, CursorStyle,
     Decorations, HitboxBehavior, IntoElement, MouseButton, Pixels, Point, ResizeEdge, Size, Window,
@@ -264,10 +264,7 @@ pub fn render_titlebar(
                 .flex()
                 .items_center()
                 .gap(px(8.0))
-                .child(sonydy_brand_mark(
-                    if layout.is_wide() { 31. } else { 22. },
-                    palette,
-                ))
+                .child(sonydy_bird(32., palette))
                 .child(
                     div()
                         .text_size(px(if layout.is_wide() { 21. } else { 13.5 }))

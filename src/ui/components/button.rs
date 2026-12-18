@@ -1,7 +1,7 @@
 use crate::theme::{rgba_u8, Radii, ThemePalette};
 use gpui::{
-    div, linear_color_stop, linear_gradient, prelude::*, px, svg, AnyElement, AnyView, App,
-    Context, Div, ElementId, Hsla, Render, SharedString, Stateful, Svg, Window,
+    div, prelude::*, px, svg, AnyElement, AnyView, App, Context, Div, ElementId, Hsla, Render,
+    SharedString, Stateful, Svg, Window,
 };
 
 /// Small text bubble shown on hover: a full title, or the name of an icon button.
@@ -44,28 +44,62 @@ pub fn icon_svg(path: &'static str, size_px: f32, color: Hsla) -> Svg {
         .flex_shrink_0()
 }
 
-/// Official Sonydy vector badge (matches `assets/sonydy.svg`), crisp at any size.
-pub fn sonydy_brand_mark(size_px: f32, palette: &ThemePalette) -> Div {
-    let radius = (size_px * 0.26).clamp(5.0, 18.0);
-    div()
-        .size(px(size_px))
-        .rounded(px(radius))
+/// Brand colors from `assets/brand/README.md`: plum `#801557`, night blue `#171E40`
+/// and cream `#FFF7E7`.
+fn brand(hex: u32) -> Hsla {
+    gpui::rgb(hex).into()
+}
+const BIRD: &str = "brand/sonydy-oiseau.svg";
+/// Proportions of the brand SVG view boxes.
+const BIRD_RATIO: f32 = 204. / 304.;
+const LOGO_RATIO: f32 = 280. / 304.;
+
+/// The Sonydy bird alone, for the title bar and small marks:
+/// plum on light themes, cream on dark ones.
+pub fn sonydy_bird(width: f32, palette: &ThemePalette) -> Svg {
+    svg()
+        .path(BIRD)
+        .w(px(width))
+        .h(px(width * BIRD_RATIO))
+        .text_color(brand(if palette.is_dark { 0xFFF7E7 } else { 0x801557 }))
         .flex_shrink_0()
-        .bg(linear_gradient(
-            135.0,
-            linear_color_stop(rgba_u8(44, 39, 46, 1.0), 0.0),
-            linear_color_stop(rgba_u8(15, 13, 17, 1.0), 1.0),
-        ))
-        .border_1()
-        .border_color(palette.accent.opacity(0.65))
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(icon_svg(
-            "icons/logo.svg",
-            size_px * 0.72,
-            rgba_u8(245, 224, 198, 1.0),
-        ))
+}
+
+/// Full logo, bird and name, for welcome screens. GPUI paints an SVG in one color, so
+/// the plum bird is laid over the night-blue logo. The logo belongs on a light
+/// background: dark themes set it on a cream plate.
+pub fn sonydy_logo(width: f32, palette: &ThemePalette) -> Div {
+    let logo = div()
+        .relative()
+        .w(px(width))
+        .h(px(width * LOGO_RATIO))
+        .flex_shrink_0()
+        .child(
+            svg()
+                .path("brand/sonydy-complet.svg")
+                .absolute()
+                .size_full()
+                .text_color(brand(0x171E40)),
+        )
+        .child(
+            svg()
+                .path(BIRD)
+                .absolute()
+                .top_0()
+                .left_0()
+                .w(px(width))
+                .h(px(width * BIRD_RATIO))
+                .text_color(brand(0x801557)),
+        );
+    if !palette.is_dark {
+        return logo;
+    }
+    div()
+        .flex_shrink_0()
+        .p(px(width * 0.1))
+        .rounded(px(width * 0.14))
+        .bg(brand(0xFFF7E7))
+        .child(logo)
 }
 
 /// The single primary action of a surface (solid `accent` fill).

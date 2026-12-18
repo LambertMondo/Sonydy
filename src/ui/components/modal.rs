@@ -1,7 +1,7 @@
 use crate::app::{ActiveInput, ModalState, SonydyApp};
 use crate::theme::{rgba_u8, Radii, ThemePalette};
 use crate::ui::components::button::{
-    danger_primary_button, glass_button, icon_button, icon_svg, primary_button, sonydy_brand_mark,
+    danger_primary_button, glass_button, icon_button, icon_svg, primary_button, sonydy_bird,
     text_button, tinted_button,
 };
 use crate::ui::components::glass_panel::glass_elevated;
@@ -771,7 +771,7 @@ pub fn render_modals(
                                             .flex()
                                             .items_center()
                                             .gap(px(10.0))
-                                            .child(sonydy_brand_mark(26.0, palette))
+                                            .child(sonydy_bird(32.0, palette))
                                             .child(
                                                 div()
                                                     .text_size(px(17.0))

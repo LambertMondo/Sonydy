@@ -28,7 +28,14 @@ impl SonydyAssets {
 }
 
 const ICONS: &[(&str, &[u8])] = &[
-    ("icons/logo.svg", include_bytes!("../assets/icons/logo.svg")),
+    (
+        "brand/sonydy-complet.svg",
+        include_bytes!("../assets/brand/sonydy-complet.svg"),
+    ),
+    (
+        "brand/sonydy-oiseau.svg",
+        include_bytes!("../assets/brand/sonydy-oiseau.svg"),
+    ),
     ("icons/chart.svg", include_bytes!("../assets/icons/chart.svg")),
     ("icons/albums.svg", include_bytes!("../assets/icons/albums.svg")),
     ("icons/heart.svg", include_bytes!("../assets/icons/heart.svg")),
