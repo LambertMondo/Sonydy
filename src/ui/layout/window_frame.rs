@@ -216,6 +216,11 @@ pub fn render_titlebar(
     let title_label = app.titlebar_breadcrumb();
     let text_primary = palette.text_primary;
 
+    let control_ink = if layout == LayoutMode::Mobile {
+        text_primary
+    } else {
+        palette.text_secondary
+    };
     let titlebar_bg = if app.now_playing_open && layout == LayoutMode::Mobile {
         // Sur Mobile sans rail gauche, la barre haute fusionne dans le flou velouté du lecteur
         transparent_black()
@@ -336,7 +341,7 @@ pub fn render_titlebar(
                                 if shortcuts_open {
                                     palette.accent
                                 } else {
-                                    palette.text_secondary
+                                    control_ink
                                 },
                             )),
                     )
@@ -368,7 +373,7 @@ pub fn render_titlebar(
                                 if on_settings {
                                     palette.accent
                                 } else {
-                                    palette.text_secondary
+                                    control_ink
                                 },
                             )),
                     )
@@ -408,7 +413,7 @@ pub fn render_titlebar(
                                 if layout == LayoutMode::Mobile {
                                     palette.accent
                                 } else {
-                                    palette.text_secondary
+                                    control_ink
                                 },
                             )
                             .when(layout != LayoutMode::Mobile, |s| {
@@ -420,7 +425,7 @@ pub fn render_titlebar(
                                 div()
                                     .text_size(px(11.5))
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .text_color(palette.text_secondary)
+                                    .text_color(control_ink)
                                     .group_hover("tb-mini", move |st| st.text_color(text_primary))
                                     .child("Mini"),
                             )
@@ -440,7 +445,7 @@ pub fn render_titlebar(
                             cx.stop_propagation();
                             window.minimize_window();
                         })
-                        .child(icon_svg("icons/minus.svg", 13.5, palette.text_secondary)),
+                        .child(icon_svg("icons/minus.svg", 13.5, control_ink)),
                 )
                 .child(
                     div()
@@ -456,7 +461,7 @@ pub fn render_titlebar(
                             cx.stop_propagation();
                             window.zoom_window();
                         })
-                        .child(icon_svg("icons/maximize.svg", 12.5, palette.text_secondary)),
+                        .child(icon_svg("icons/maximize.svg", 12.5, control_ink)),
                 )
                 .child(
                     div()
@@ -474,7 +479,7 @@ pub fn render_titlebar(
                             this.request_close_window(window, cx);
                         }))
                         .child(
-                            icon_svg("icons/close.svg", 13.5, palette.text_secondary)
+                            icon_svg("icons/close.svg", 13.5, control_ink)
                                 .group_hover("win-close", move |s| s.text_color(close_hover_fg)),
                         ),
                 ),

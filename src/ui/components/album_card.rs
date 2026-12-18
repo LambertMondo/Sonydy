@@ -3,18 +3,22 @@ use crate::models::Album;
 use crate::theme::{rgba_u8, Radii, ThemePalette};
 use crate::ui::components::artwork::artwork_box;
 use crate::ui::components::button::{eq_bars, icon_svg};
-use gpui::{div, prelude::*, px, Context, IntoElement};
+use gpui::{Animation, AnimationExt, ease_out_quint, div, prelude::*, px, Context, IntoElement};
 
 pub fn render_album_card(
     album: &Album,
     index: usize,
     card_w: f32,
     is_current_album: bool,
+    hovering: bool,
+    leaving: bool,
     is_playing: bool,
     palette: &ThemePalette,
     scale: f32,
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
+    let title_key = album.key.clone();
+    let artist_name = album.artist.clone();
     let album_key = album.key.clone();
     let album_title = album.title.clone();
     let album_tracks = album.track_ids.clone();
@@ -34,6 +38,18 @@ pub fn render_album_card(
     let card = div()
         .id(("album-card", index))
         .group("album-card")
+        .on_hover(cx.listener(move |this, inside: &bool, _, cx| {
+            if *inside {
+                this.disc_leaving = this
+                    .disc_hover
+                    .or(this.disc_leaving.filter(|i| *i != index));
+                this.disc_hover = Some(index);
+            } else if this.disc_hover == Some(index) {
+                this.disc_leaving = Some(index);
+                this.disc_hover = None;
+            }
+            cx.notify();
+        }))
         .w(px(card_w))
         .flex_shrink_0()
         .flex()
@@ -54,8 +70,7 @@ pub fn render_album_card(
             .child(
                 div()
                     .absolute()
-                    .right(px(if is_current_album { 0.0 } else { card_w * 0.06 }))
-                    .group_hover("album-card", |s| s.right(px(0.0)))
+                    .right(px(if is_current_album { 0. } else { card_w * 0.075 }))
                     .top(px((art_sz - disc) / 2.0))
                     .size(px(disc))
                     .rounded_full()
@@ -74,7 +89,25 @@ pub fn render_album_card(
                             .border_1()
                             .border_color(groove)
                     }))
-                    .child(div().size(px(disc * 0.36)).rounded_full().bg(accent)),
+                    .child(div().size(px(disc * 0.36)).rounded_full().bg(accent))
+                    .map(|vinyl| {
+                        if !is_current_album && (hovering || leaving) {
+                            vinyl
+                                .with_animation(
+                                    (if hovering { "vinyl-in" } else { "vinyl-out" }, index),
+                                    Animation::new(std::time::Duration::from_millis(240))
+                                        .with_easing(ease_out_quint()),
+                                    move |d, t| {
+                                        d.right(px(card_w
+                                            * 0.075
+                                            * if hovering { 1. - t } else { t }))
+                                    },
+                                )
+                                .into_any_element()
+                        } else {
+                            vinyl.into_any_element()
+                        }
+                    }),
             )
             .child(
                 div()
@@ -163,6 +196,13 @@ pub fn render_album_card(
                         palette.text_primary
                     })
                     .truncate()
+                    .id(("album-name", index))
+                    .hover(move |s| s.text_color(accent))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.album_sheet(&title_key);
+                        cx.notify();
+                    }))
                     .child(album.title.clone()),
             )
             .child(
@@ -170,6 +210,13 @@ pub fn render_album_card(
                     .text_size(px(12.0 * scale))
                     .text_color(palette.text_secondary)
                     .truncate()
+                    .id(("album-artist", index))
+                    .hover(move |s| s.text_color(accent))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.artist_sheet(&artist_name);
+                        cx.notify();
+                    }))
                     .child(subtitle),
             ),
     )

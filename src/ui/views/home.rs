@@ -758,6 +758,8 @@ fn render_quick_resume_strip(
                             .text_size(px(11.4 * scale))
                             .text_color(palette.text_secondary)
                             .truncate()
+                            .id(("recent-artist",idx)).cursor_pointer().hover(|s|s.underline())
+                            .on_click(cx.listener(move|this,_,_,cx|{cx.stop_propagation();this.track_artist_sheet(tid);cx.notify();}))
                             .child(track.artist.clone()),
                     ),
             ),
@@ -1207,7 +1209,7 @@ pub fn render_search_view(
         for (idx, alb) in matched_albums.iter().enumerate() {
             let is_cur = cur_tid.is_some_and(|cid| alb.track_ids.contains(&cid));
             grid = grid.child(render_album_card(
-                alb, idx, card_w, is_cur, is_playing, palette, scale, cx,
+                alb, idx, card_w, is_cur, app.disc_hover==Some(idx),app.disc_leaving==Some(idx),is_playing, palette, scale, cx,
             ));
         }
 

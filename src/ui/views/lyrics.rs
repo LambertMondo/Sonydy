@@ -1,6 +1,7 @@
 use crate::{app::SonydyApp, theme::ThemePalette};
 use gpui::{div, prelude::*, px, Context, ScrollHandle, SharedString};
 use std::{io::Read, path::Path};
+use lofty::{file::TaggedFileExt, tag::ItemKey};
 
 type Line = (Option<f64>, SharedString);
 
@@ -45,8 +46,17 @@ fn parse(text: &str) -> Vec<Line> {
 }
 
 fn load(path: &Path) -> Vec<Line> {
-    for ext in ["lrc", "txt"] {
-        let file = path.with_extension(ext);
+    let mut private = path.file_stem().unwrap_or_default().to_owned();
+    private.push("_private.lrc");
+    let private = path.with_file_name(private);
+    for file in [
+        path.with_extension("lrc"),
+        path.with_extension("LRC"),
+        private.clone(),
+        private.with_extension("LRC"),
+        path.with_extension("txt"),
+        path.with_extension("TXT"),
+    ] {
         if !file.is_file() {
             continue;
         }
@@ -58,6 +68,18 @@ fn load(path: &Path) -> Vec<Line> {
             let lines = parse(&text);
             if !lines.is_empty() {
                 return lines;
+            }
+        }
+    }
+    if let Ok(audio) = lofty::read_from_path(path) {
+        for tag in audio.tags() {
+            for key in [ItemKey::Lyrics, ItemKey::UnsyncLyrics] {
+                for text in tag.get_strings(key).filter(|s| s.len() <= 131072) {
+                    let lines = parse(text);
+                    if !lines.is_empty() {
+                        return lines;
+                    }
+                }
             }
         }
     }
@@ -149,7 +171,7 @@ pub fn view(
             }
             panel
         }
-        _ => panel.child("Placez un fichier .lrc ou .txt à côté du morceau, avec le même nom, puis rouvrez les paroles."),
+        _ => panel.child("Aucune parole intégrée ou associée. Placez un fichier .lrc, _private.lrc ou .txt à côté du morceau avec le même nom."),
     }
 }
 
@@ -162,4 +184,18 @@ fn repeated_verses_and_plain_text() {
     );
     assert_eq!(parse("Bonjour\nDouala")[1].0, None);
     assert_eq!(timestamp("00:NaN"), None);
+}
+
+#[test]
+fn private_sidecar_and_exact_match_priority() {
+    let d = tempfile::tempdir().unwrap();
+    let song = d.path().join("Mon titre.v2(MP3_320K).mp3");
+    std::fs::write(
+        d.path().join("Mon titre.v2(MP3_320K)_private.lrc"),
+        "Refrain",
+    )
+    .unwrap();
+    assert_eq!(load(&song)[0].1.as_ref(), "Refrain");
+    std::fs::write(song.with_extension("lrc"), "[00:13]Couplet").unwrap();
+    assert_eq!(load(&song)[0].0, Some(13.));
 }

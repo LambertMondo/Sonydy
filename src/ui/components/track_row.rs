@@ -30,7 +30,10 @@ impl Render for TrackTitleTooltip {
             .rounded(px(Radii::CONTROL))
             .border_1()
             .border_color(self.1.border)
-            .bg(gpui::Hsla { a: 1.0, ..self.1.surface_elevated })
+            .bg(gpui::Hsla {
+                a: 1.0,
+                ..self.1.surface_elevated
+            })
             .text_size(px(12.0))
             .text_color(self.1.text_primary)
             .child(self.0.clone())
@@ -71,9 +74,13 @@ pub fn title_line(
                 move |bounds, window, cx| {
                     let style = window.text_style();
                     let mut runs = vec![style.to_run(title.len())];
-                    let text = cx.text_system().line_wrapper(style.font(), font_size)
+                    let text = cx
+                        .text_system()
+                        .line_wrapper(style.font(), font_size)
                         .truncate_line(title, bounds.size.width, "…", &mut runs);
-                    window.text_system().shape_line(text, font_size, &runs, None)
+                    window
+                        .text_system()
+                        .shape_line(text, font_size, &runs, None)
                 },
                 move |bounds, line, window, cx| {
                     let mut origin = bounds.origin;
@@ -336,18 +343,25 @@ pub fn render_single_track_row(
     let scale = app.font_scale();
 
     let track_id = track.id;
+    let artist_accent = palette.accent;
     let is_current = app.current_track_id == Some(track_id);
     let is_playing_this = is_current && app.playback.is_playing;
     let queue_for_play = Rc::clone(&opts.context_queue);
     let hover_bg = if is_current {
-        palette.accent.opacity(if palette.is_dark { 0.24 } else { 0.18 })
+        palette
+            .accent
+            .opacity(if palette.is_dark { 0.24 } else { 0.18 })
     } else {
         palette.surface_hover
     };
 
     // Colonne # : au repos égaliseur animé (si actif) ou numéro ; au survol de la ligne -> ▶ / ⏸
     let idle_rank = if is_current {
-        eq_bars(("trk-eq", track_id as usize), is_playing_this, palette.accent)
+        eq_bars(
+            ("trk-eq", track_id as usize),
+            is_playing_this,
+            palette.accent,
+        )
     } else {
         let label = if opts.show_rank {
             format!("#{}", idx + 1)
@@ -518,6 +532,14 @@ pub fn render_single_track_row(
     div()
         .id(("track-row", track_id as usize + idx * 100_003))
         .group("track-row")
+        .on_mouse_down(
+            gpui::MouseButton::Right,
+            cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.edit_track(track_id);
+                cx.notify();
+            }),
+        )
         .w_full()
         .px(px(row_px))
         .py(px(row_py))
@@ -559,13 +581,37 @@ pub fn render_single_track_row(
                         .items_center()
                         .overflow_hidden()
                         .gap(px(if is_mobile { 8.0 } else { 11.0 }))
-                        .child(artwork_box(
-                            track.artwork_path.as_ref(),
-                            &track.album,
-                            if is_mobile { 36.0 } else { 40.0 },
-                            Radii::CONTROL,
-                            palette,
-                        ))
+                        .child(
+                            div()
+                                .relative()
+                                .id(("track-art", track_id as usize))
+                                .group("track-art")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.edit_track(track_id);
+                                    cx.notify();
+                                }))
+                                .child(artwork_box(
+                                    track.artwork_path.as_ref(),
+                                    &track.album,
+                                    if is_mobile { 36.0 } else { 40.0 },
+                                    Radii::CONTROL,
+                                    palette,
+                                ))
+                                .child(
+                                    div()
+                                        .absolute()
+                                        .inset_0()
+                                        .rounded(px(Radii::CONTROL))
+                                        .bg(gpui::rgba(0x00000099))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .opacity(0.)
+                                        .group_hover("track-art", |s| s.opacity(1.))
+                                        .child(icon_svg("icons/edit.svg", 16., gpui::white())),
+                                ),
+                        )
                         .child(
                             div()
                                 .flex_1()
@@ -594,13 +640,11 @@ pub fn render_single_track_row(
                                                 } else {
                                                     palette.text_primary
                                                 })
-                                                .child(
-                                                    ellipsized_track_title(
-                                                        &track.title,
-                                                        13.5 * scale,
-                                                        palette,
-                                                    ),
-                                                ),
+                                                .child(ellipsized_track_title(
+                                                    &track.title,
+                                                    13.5 * scale,
+                                                    palette,
+                                                )),
                                         )
                                         .when(show_formats, |d| {
                                             d.child(format_badge(track.format.clone(), palette))
@@ -612,6 +656,13 @@ pub fn render_single_track_row(
                                             .text_size(px(11.6 * scale))
                                             .text_color(palette.text_secondary)
                                             .truncate()
+                                            .id(("artist-link", track_id as usize))
+                                            .hover(move |s| s.text_color(artist_accent))
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.track_artist_sheet(track_id);
+                                                cx.notify();
+                                            }))
                                             .child(track.artist.clone()),
                                     )
                                 }),
@@ -626,6 +677,13 @@ pub fn render_single_track_row(
                             .text_size(px(12.6 * scale))
                             .text_color(palette.text_secondary)
                             .truncate()
+                            .id(("artist-link", track_id as usize))
+                            .hover(move |s| s.text_color(artist_accent))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.track_artist_sheet(track_id);
+                                cx.notify();
+                            }))
                             .child(track.artist.clone()),
                     )
                 }),

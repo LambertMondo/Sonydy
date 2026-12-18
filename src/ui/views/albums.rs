@@ -114,7 +114,9 @@ pub fn render_albums_view(
                                 .gap(px(10.0))
                                 .child(
                                     div()
-                                        .text_size(px((if is_mobile { 22.0 } else { 25.0 }) * scale))
+                                        .text_size(
+                                            px((if is_mobile { 22.0 } else { 25.0 }) * scale),
+                                        )
                                         .font_weight(gpui::FontWeight::EXTRA_BOLD)
                                         .text_color(palette.text_primary)
                                         .child("Albums"),
@@ -183,12 +185,7 @@ pub fn render_albums_view(
                         }
                         let start = row_idx * cols;
                         let end = (start + cols).min(sorted_grid.len());
-                        let mut row = div()
-                            .w_full()
-                            .pb(px(gap))
-                            .flex()
-                            .flex_row()
-                            .gap(px(gap));
+                        let mut row = div().w_full().pb(px(gap)).flex().flex_row().gap(px(gap));
                         for idx in start..end {
                             let Some(alb) = this.albums.get(sorted_grid[idx]) else {
                                 continue;
@@ -200,6 +197,8 @@ pub fn render_albums_view(
                                 idx,
                                 card_w,
                                 is_cur,
+                                this.disc_hover == Some(idx),
+                                this.disc_leaving == Some(idx),
                                 is_playing,
                                 &palette_copy,
                                 scale,
@@ -248,6 +247,9 @@ pub fn render_album_detail_view(
     let queue_play = album.track_ids.clone();
     let queue_shuffle = album.track_ids.clone();
     let queue_list = Rc::new(album.track_ids.clone());
+    let title_key = album.key.clone();
+    let artist_name = album.artist.clone();
+    let link_color = palette.accent;
     let ctx_label = format!("Depuis « {} »", album.title);
 
     let eyebrow = match (&album.genre, album.year) {
@@ -313,6 +315,13 @@ pub fn render_album_detail_view(
                                 .font_weight(gpui::FontWeight::EXTRA_BOLD)
                                 .text_color(palette.text_primary)
                                 .truncate()
+                                .id("album-sheet")
+                                .cursor_pointer()
+                                .hover(move |s| s.text_color(link_color))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.album_sheet(&title_key);
+                                    cx.notify();
+                                }))
                                 .child(album.title.clone()),
                         )
                         .child(
@@ -328,6 +337,13 @@ pub fn render_album_detail_view(
                                     div()
                                         .font_weight(gpui::FontWeight::SEMIBOLD)
                                         .text_color(palette.text_primary)
+                                        .id("artist-sheet")
+                                        .cursor_pointer()
+                                        .hover(move |s| s.text_color(link_color))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.artist_sheet(&artist_name);
+                                            cx.notify();
+                                        }))
                                         .child(album.artist.clone()),
                                 )
                                 .child("·")
@@ -354,15 +370,17 @@ pub fn render_album_detail_view(
                                             "Lire l'album",
                                             palette,
                                         )
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            cx.stop_propagation();
-                                            this.play_track_with_context(
-                                                tid,
-                                                Some(queue_play.clone()),
-                                                ctx_label.clone(),
-                                            );
-                                            cx.notify();
-                                        })),
+                                        .on_click(
+                                            cx.listener(move |this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.play_track_with_context(
+                                                    tid,
+                                                    Some(queue_play.clone()),
+                                                    ctx_label.clone(),
+                                                );
+                                                cx.notify();
+                                            }),
+                                        ),
                                     )
                                     .child(
                                         tinted_button(
@@ -371,11 +389,13 @@ pub fn render_album_detail_view(
                                             "Aléatoire",
                                             palette,
                                         )
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            cx.stop_propagation();
-                                            this.start_shuffled_playback(queue_shuffle.clone());
-                                            cx.notify();
-                                        })),
+                                        .on_click(
+                                            cx.listener(move |this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.start_shuffled_playback(queue_shuffle.clone());
+                                                cx.notify();
+                                            }),
+                                        ),
                                     ),
                             )
                         }),

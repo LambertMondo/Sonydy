@@ -5912,6 +5912,7 @@ dependencies = [
  "symphonia",
  "symphonia-core",
  "symphonia-opus",
+ "tempfile",
  "walkdir",
  "zbus",
 ]

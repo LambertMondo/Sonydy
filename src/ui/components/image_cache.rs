@@ -18,7 +18,7 @@ const MIN_EVICT_AGE: Duration = Duration::from_millis(2500);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ImageTier {
-    /// Grande pochette active (`_sq.jpg`, ~640 Ko RGBA) : 1 seul slot actif, remplacé en place !
+    /// Grande pochette active (`_sq.jpg`, ~640 Ko RGBA) : une par carte visible.
     HeroSquare,
     /// Miniature légère de liste (`_th.jpg`, ~82 Ko RGBA) : budget LRU borné (~2,6 Mo max).
     Thumbnail,
@@ -48,18 +48,14 @@ struct LruEntry {
     last_used_at: Instant,
 }
 
-/// Cache d'images GPU/RAM à remplacement en place :
-/// - Les grandes pochettes (`_sq.jpg`, 640 Ko) sont gérés
-///   en **remplacement strict 1-pour-1** : dès que la nouvelle piste est décodée, l'ancienne
-///   texture est libérée immédiatement (zéro accumulation ~1 Mo/piste lors des sauts de morceaux).
-/// - Les miniatures de liste (`_th.jpg`, 82 Ko) restent dans un cache LRU serré (`max_thumbs`),
-///   protégé 2,5 s contre le clignotement.
+/// Les grandes pochettes visibles partagent le cache, même au-delà du seuil de 190 px.
+/// Les miniatures utilisent un LRU distinct.
 pub struct LruImageCache {
     self_handle: WeakEntity<Self>,
     max_thumbs: usize,
     clock: u64,
     inflight: usize,
-    active_hero_key: Option<u64>,
+    frame_start: u64,
     pending: VecDeque<(u64, Resource, EntityId)>,
     entries: HashMap<u64, LruEntry>,
     deferred_drops: Vec<Arc<RenderImage>>,
@@ -73,7 +69,7 @@ impl LruImageCache {
             max_thumbs: max_thumbs.max(16),
             clock: 0,
             inflight: 0,
-            active_hero_key: None,
+            frame_start: 0,
             pending: VecDeque::new(),
             entries: HashMap::new(),
             deferred_drops: Vec::new(),
@@ -136,8 +132,22 @@ impl LruImageCache {
         {
             self.schedule_drop(image, window, cx);
         }
-        if self.active_hero_key == Some(key) {
-            self.active_hero_key = None;
+    }
+
+    pub fn begin_frame(&mut self, window: &mut Window, cx: &mut App) {
+        let previous = std::mem::replace(&mut self.frame_start, self.clock);
+        let stale: Vec<_> = self
+            .entries
+            .iter()
+            .filter_map(|(&key, e)| {
+                (e.tier == ImageTier::HeroSquare
+                    && e.last_used <= previous
+                    && matches!(e.state, EntryState::Loaded(_)))
+                .then_some(key)
+            })
+            .collect();
+        for key in stale {
+            self.remove_and_drop(key, window, cx);
         }
     }
 
@@ -207,28 +217,8 @@ impl LruImageCache {
                 },
             );
 
-            // Remplacement strict 1-pour-1 : dès que la nouvelle grande pochette est prête, on libère immédiatement le précédent (0 clignotement, 0 hausse RAM).
-            match tier {
-                ImageTier::HeroSquare => {
-                    if let Some(prev) = self.active_hero_key.replace(key)
-                        && prev != key
-                    {
-                        self.remove_and_drop(prev, window, cx);
-                    }
-                    // Nettoie également tout ancien `_sq.` qui aurait pu rester en attente
-                    let stale_heroes: Vec<u64> = self
-                        .entries
-                        .iter()
-                        .filter(|(k, e)| **k != key && e.tier == ImageTier::HeroSquare)
-                        .map(|(k, _)| *k)
-                        .collect();
-                    for stale in stale_heroes {
-                        self.remove_and_drop(stale, window, cx);
-                    }
-                }
-                ImageTier::Thumbnail => {
-                    self.evict_thumb_overflow(Some(key), window, cx);
-                }
+            if tier == ImageTier::Thumbnail {
+                self.evict_thumb_overflow(Some(key), window, cx);
             }
         } else if let Ok(image) = result {
             self.schedule_drop(image, window, cx);

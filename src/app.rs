@@ -59,6 +59,7 @@ pub enum ActiveInput {
     QueueSearch,
     NewPlaylistName,
     NewPlaylistDesc,
+    Metadata(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -200,6 +201,15 @@ pub enum UndoAction {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModalState {
+    Titles {
+        name: String,
+        artist: bool,
+        ids: Rc<Vec<i64>>,
+    },
+    Metadata {
+        draft: Box<crate::library::metadata::Draft>,
+        saving: bool,
+    },
     None,
     CreatePlaylist {
         name: String,
@@ -493,7 +503,7 @@ impl SonydySession {
         }
     }
 
-    fn push_mpris_update(&self) {
+    pub(crate) fn push_mpris_update(&self) {
         let update = if let Some(track) = self.current_track() {
             MprisStateUpdate {
                 title: track.title.clone(),
@@ -846,6 +856,8 @@ pub struct SonydyApp {
     allow_window_close: bool,
 
     pub image_cache: Entity<LruImageCache>,
+    pub disc_hover: Option<usize>,
+    pub disc_leaving: Option<usize>,
 
     // UI Interactive state
     pub search_query: String,
@@ -963,6 +975,8 @@ impl SonydyApp {
             exit_action: ExitAction::Quit,
             allow_window_close: false,
             image_cache,
+            disc_hover: None,
+            disc_leaving: None,
             search_query: String::new(),
             search_filter: SearchFilter::Tracks,
             album_sort: AlbumSort::Alpha,
@@ -2150,6 +2164,8 @@ impl SonydyApp {
         self.now_playing_open = false;
         self.now_playing_mobile_queue = false;
         self.active_view = view;
+        self.disc_hover = None;
+        self.disc_leaving = None;
         if was_np && !self.sidebar_collapsed {
             self.sidebar_anim_epoch = self.sidebar_anim_epoch.wrapping_add(1);
         }
@@ -2172,7 +2188,35 @@ impl SonydyApp {
         let key = event.keystroke.key.as_str();
         let mods = event.keystroke.modifiers;
 
-        if (mods.control || mods.platform) && key.eq_ignore_ascii_case("k") {
+        if matches!(self.modal, ModalState::Metadata { saving: true, .. }) {
+            return;
+        }
+        if let ActiveInput::Metadata(i) = self.active_input {
+            if let ModalState::Metadata { draft, .. } = &mut self.modal {
+                if key == "tab" {
+                    draft.selected = false;
+                    self.active_input =
+                        ActiveInput::Metadata((i + if mods.shift { 7 } else { 1 }) % 8);
+                    cx.notify();
+                    return;
+                }
+                if (mods.control || mods.platform) && key.eq_ignore_ascii_case("a") {
+                    draft.selected = true;
+                    cx.notify();
+                    return;
+                }
+                if key == "delete" && draft.selected {
+                    draft.values[i].clear();
+                    draft.selected = false;
+                    cx.notify();
+                    return;
+                }
+            }
+        }
+        if self.modal == ModalState::None
+            && (mods.control || mods.platform)
+            && key.eq_ignore_ascii_case("k")
+        {
             self.open_search(window);
             cx.notify();
             return;
@@ -2324,6 +2368,15 @@ impl SonydyApp {
 
     fn push_text_to_active_input(&mut self, text: &str) {
         match self.active_input {
+            ActiveInput::Metadata(i) => {
+                if let ModalState::Metadata { draft, .. } = &mut self.modal {
+                    if draft.selected {
+                        draft.values[i].clear();
+                        draft.selected = false;
+                    }
+                    draft.values[i].push_str(text);
+                }
+            }
             ActiveInput::Search => self.search_query.push_str(text),
             ActiveInput::QueueSearch => self.queue_search_query.push_str(text),
             ActiveInput::NewPlaylistName => match &mut self.modal {
@@ -2343,6 +2396,16 @@ impl SonydyApp {
 
     fn pop_char_from_active_input(&mut self) {
         match self.active_input {
+            ActiveInput::Metadata(i) => {
+                if let ModalState::Metadata { draft, .. } = &mut self.modal {
+                    if draft.selected {
+                        draft.values[i].clear();
+                        draft.selected = false;
+                    } else {
+                        draft.values[i].pop();
+                    }
+                }
+            }
             ActiveInput::Search => {
                 self.search_query.pop();
             }
@@ -2386,6 +2449,8 @@ impl Drop for SonydyApp {
 
 impl Render for SonydyApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.image_cache
+            .update(cx, |cache, cx| cache.begin_frame(window, cx));
         let wide =
             crate::ui::layout::LayoutMode::from_width(window.viewport_size().width).is_wide();
         self.player_visible = self.now_playing_open

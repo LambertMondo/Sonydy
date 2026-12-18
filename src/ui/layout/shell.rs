@@ -510,6 +510,23 @@ pub fn render_shell(
                 ))
             },
         )
+        // Le voile couvre les commandes puis se fond dans la pochette sans trait horizontal.
+        .when(is_mobile && app.now_playing_open, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(112.))
+                    .rounded_t(px(inner_r))
+                    .bg(gpui::linear_gradient(
+                        180.,
+                        gpui::linear_color_stop(palette.surface.opacity(0.90), 0.34),
+                        gpui::linear_color_stop(palette.surface.opacity(0.), 1.),
+                    )),
+            )
+        })
         .child(render_titlebar(
             app,
             layout,

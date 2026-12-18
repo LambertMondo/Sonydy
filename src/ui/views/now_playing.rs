@@ -1163,6 +1163,16 @@ pub fn build_virtualized_queue(
                                                             .text_size(px(11.6))
                                                             .text_color(palette_copy.text_secondary)
                                                             .truncate()
+                                                            .id(("queue-artist", idx))
+                                                            .cursor_pointer()
+                                                            .hover(|s| s.underline())
+                                                            .on_click(cx.listener(
+                                                                move |this, _, _, cx| {
+                                                                    cx.stop_propagation();
+                                                                    this.track_artist_sheet(tid);
+                                                                    cx.notify();
+                                                                },
+                                                            ))
                                                             .child(t.artist.clone()),
                                                     ),
                                             )

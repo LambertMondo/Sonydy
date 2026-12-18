@@ -20,6 +20,7 @@ pub fn render_player_bar(
     cx: &mut Context<SonydyApp>,
 ) -> impl IntoElement {
     let current = app.current_track();
+    let link_track = app.current_track_id;
     let title = current
         .as_ref()
         .map(|t| t.title.clone())
@@ -118,6 +119,16 @@ pub fn render_player_bar(
                                                     .text_size(px(11.5))
                                                     .text_color(palette.text_secondary)
                                                     .truncate()
+                                                    .id("mini-artist")
+                                                    .cursor_pointer()
+                                                    .hover(|s| s.underline())
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        if let Some(id) = link_track {
+                                                            cx.stop_propagation();
+                                                            this.track_artist_sheet(id);
+                                                            cx.notify();
+                                                        }
+                                                    }))
                                                     .child(mobile_subtitle),
                                             ),
                                     )
@@ -380,8 +391,45 @@ pub fn render_player_bar(
                                     div()
                                         .text_size(px(if compact_dock { 11.4 } else { 12.0 }))
                                         .text_color(palette.text_secondary)
-                                        .truncate()
-                                        .child(dock_subtitle),
+                                        .flex()
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .child(
+                                            div()
+                                                .id("dock-artist")
+                                                .truncate()
+                                                .cursor_pointer()
+                                                .hover(|s| s.underline())
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    if let Some(id) = link_track {
+                                                        cx.stop_propagation();
+                                                        this.track_artist_sheet(id);
+                                                        cx.notify();
+                                                    }
+                                                }))
+                                                .child(mobile_subtitle.clone()),
+                                        )
+                                        .when_some(
+                                            current.filter(|_| dock_subtitle != mobile_subtitle),
+                                            |d, t| {
+                                                let key = t.album_key();
+                                                d.child(
+                                                    div()
+                                                        .id("dock-album")
+                                                        .truncate()
+                                                        .cursor_pointer()
+                                                        .hover(|s| s.underline())
+                                                        .on_click(cx.listener(
+                                                            move |this, _, _, cx| {
+                                                                cx.stop_propagation();
+                                                                this.album_sheet(&key);
+                                                                cx.notify();
+                                                            },
+                                                        ))
+                                                        .child(format!(" · {}", t.album)),
+                                                )
+                                            },
+                                        ),
                                 ),
                         ),
                 )
@@ -820,6 +868,8 @@ pub(crate) fn playback_controls(
     cx: &mut Context<SonydyApp>,
 ) -> gpui::Div {
     let current = app.current_track();
+    let link_id = current.map(|t| t.id);
+    let link_accent = palette.accent;
     let title = current.map_or("Prêt à écouter", |t| t.title.as_str());
     let artist = current.map_or("Choisissez un morceau", |t| {
         t.artist.strip_suffix(" - Topic").unwrap_or(&t.artist)
@@ -885,6 +935,16 @@ pub(crate) fn playback_controls(
                                 .text_size(px(if expanded { 14. } else { 13. }))
                                 .text_color(palette.text_secondary)
                                 .truncate()
+                                .id("playback-artist")
+                                .cursor_pointer()
+                                .hover(move |s| s.text_color(link_accent))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if let Some(id) = link_id {
+                                        cx.stop_propagation();
+                                        this.track_artist_sheet(id);
+                                        cx.notify();
+                                    }
+                                }))
                                 .child(artist.to_owned()),
                         ),
                 )

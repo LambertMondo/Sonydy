@@ -40,6 +40,7 @@ pub fn render_modals(
 
     match &app.modal {
         ModalState::None => None,
+        ModalState::Titles{..}|ModalState::Metadata{..}=>Some(super::track_sheet::render(app,window_rounding,palette,cx)),
         ModalState::CreatePlaylist {
             name,
             description,
