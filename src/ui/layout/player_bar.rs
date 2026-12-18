@@ -1,5 +1,5 @@
 use crate::ui::components::frost::{glass, Bar};
-use crate::ui::components::track_row::ellipsized_track_title;
+use crate::ui::components::track_row::ellipsized_line;
 use crate::app::SonydyApp;
 use crate::models::track::format_seconds;
 use crate::models::RepeatMode;
@@ -112,7 +112,7 @@ pub fn render_player_bar(
                                                     .text_size(px(13.2))
                                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                                                     .text_color(palette.text_primary)
-                                                    .child(ellipsized_track_title(
+                                                    .child(ellipsized_line(
                                                         &title, 13.2, palette,
                                                     )),
                                             )
@@ -384,7 +384,7 @@ pub fn render_player_bar(
                                         .text_size(px(if compact_dock { 13.0 } else { 13.8 }))
                                         .font_weight(gpui::FontWeight::SEMIBOLD)
                                         .text_color(palette.text_primary)
-                                        .child(ellipsized_track_title(
+                                        .child(ellipsized_line(
                                             &title,
                                             if compact_dock { 13.0 } else { 13.8 },
                                             palette,
@@ -733,10 +733,9 @@ pub fn render_library_queue(
                                 .child(
                                     div()
                                         .w_full()
-                                        .truncate()
                                         .text_size(px(11.5))
                                         .text_color(palette.text_secondary)
-                                        .child(context_label),
+                                        .child(ellipsized_line(&context_label, 11.5, palette)),
                                 ),
                         )
                         .child(
@@ -980,7 +979,7 @@ pub(crate) fn playback_controls(
                             div()
                                 .text_size(px(if expanded { 22. } else { 20. }))
                                 .font_weight(gpui::FontWeight::EXTRA_BOLD)
-                                .child(ellipsized_track_title(
+                                .child(ellipsized_line(
                                     title,
                                     if expanded { 22. } else { 20. },
                                     palette,
@@ -990,7 +989,6 @@ pub(crate) fn playback_controls(
                             div()
                                 .text_size(px(if expanded { 14. } else { 13. }))
                                 .text_color(palette.text_secondary)
-                                .truncate()
                                 .id("playback-artist")
                                 .cursor_pointer()
                                 .hover(move |s| s.text_color(link_accent))
@@ -1001,7 +999,11 @@ pub(crate) fn playback_controls(
                                         cx.notify();
                                     }
                                 }))
-                                .child(artist.to_owned()),
+                                .child(ellipsized_line(
+                                    artist,
+                                    if expanded { 14. } else { 13. },
+                                    palette,
+                                )),
                         ),
                 )
                 .when_some(current.filter(|_| show_favorite), |d, t| {

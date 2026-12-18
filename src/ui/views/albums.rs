@@ -5,7 +5,7 @@ use crate::ui::components::album_card::render_album_card;
 use crate::ui::components::artwork::artwork_box;
 use crate::ui::components::button::{glass_button, icon_svg, primary_button, tinted_button};
 use crate::ui::components::glass_panel::{family_badge, format_badge, glass_card};
-use crate::ui::components::track_row::{render_track_list, TrackRowOptions};
+use crate::ui::components::track_row::{render_track_list, title_line, TrackRowOptions};
 use crate::ui::layout::LayoutMode;
 use gpui::{
     div, ease_out_quint, prelude::*, px, uniform_list, Animation, AnimationExt, Context,
@@ -309,11 +309,10 @@ pub fn render_album_detail_view(
                         )
                         .child(
                             div()
-                                .max_w_full()
+                                .w_full()
                                 .text_size(px((if is_mobile { 20.0 } else { 24.0 }) * scale))
                                 .font_weight(gpui::FontWeight::EXTRA_BOLD)
                                 .text_color(palette.text_primary)
-                                .truncate()
                                 .id("album-sheet")
                                 .cursor_pointer()
                                 .hover(move |s| s.text_color(link_color))
@@ -321,7 +320,12 @@ pub fn render_album_detail_view(
                                     this.album_sheet(&title_key);
                                     cx.notify();
                                 }))
-                                .child(crate::i18n::album(&album.title).to_owned()),
+                                .child(title_line(
+                                    crate::i18n::album(&album.title),
+                                    (if is_mobile { 20.0 } else { 24.0 }) * scale,
+                                    palette,
+                                    is_mobile,
+                                )),
                         )
                         .child(
                             div()

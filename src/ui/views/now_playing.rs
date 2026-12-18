@@ -4,7 +4,7 @@ use crate::ui::components::artwork::{artwork_box, artwork_box_pulsing};
 use crate::ui::components::button::{eq_bars, glass_button, icon_button, icon_svg};
 use crate::ui::components::glass_panel::format_badge;
 use crate::ui::components::slider::interactive_slider;
-use crate::ui::components::track_row::ellipsized_track_title;
+use crate::ui::components::track_row::ellipsized_line;
 use crate::ui::layout::window_frame::effective_window_rounding;
 use crate::ui::layout::LayoutMode;
 use gpui::{
@@ -652,10 +652,13 @@ pub fn render_now_playing_view(
                                             .child(
                                                 div()
                                                     .w_full()
-                                                    .truncate()
                                                     .text_size(px(11.8))
                                                     .text_color(palette.text_secondary)
-                                                    .child(context_label),
+                                                    .child(ellipsized_line(
+                                                        &context_label,
+                                                        11.8,
+                                                        palette,
+                                                    )),
                                             ),
                                     )
                                     .child(
@@ -1167,7 +1170,7 @@ pub fn build_virtualized_queue(
                                                             } else {
                                                                 palette_copy.text_primary
                                                             })
-                                                            .child(ellipsized_track_title(
+                                                            .child(ellipsized_line(
                                                                 &t.title,
                                                                 13.0,
                                                                 &palette_copy,
@@ -1177,7 +1180,6 @@ pub fn build_virtualized_queue(
                                                         div()
                                                             .text_size(px(11.6))
                                                             .text_color(palette_copy.text_secondary)
-                                                            .truncate()
                                                             .id(("queue-artist", idx))
                                                             .cursor_pointer()
                                                             .hover(|s| s.underline())
@@ -1188,7 +1190,11 @@ pub fn build_virtualized_queue(
                                                                     cx.notify();
                                                                 },
                                                             ))
-                                                            .child(crate::i18n::artist(&t.artist).to_owned()),
+                                                            .child(ellipsized_line(
+                                                                crate::i18n::artist(&t.artist),
+                                                                11.6,
+                                                                &palette_copy,
+                                                            )),
                                                     ),
                                             )
                                             .child(

@@ -3,6 +3,7 @@ use crate::app::{ActiveInput, ActiveView, SonydyApp};
 use crate::theme::{PageFamily, Radii, ThemePalette};
 use crate::ui::components::button::{icon_button, icon_svg};
 use crate::ui::components::glass_panel::glass_elevated;
+use crate::ui::components::track_row::ellipsized_line;
 use crate::ui::layout::LayoutMode;
 use gpui::{
     div, ease_out_quint, prelude::*, px, Animation, AnimationExt, Context, IntoElement,
@@ -226,7 +227,6 @@ pub fn render_sidebar(
                         div()
                             .flex_1()
                             .min_w_0()
-                            .truncate()
                             .text_size(px(13.2 * scale))
                             .font_weight(if active {
                                 gpui::FontWeight::SEMIBOLD
@@ -234,7 +234,7 @@ pub fn render_sidebar(
                                 gpui::FontWeight::MEDIUM
                             })
                             .text_color(text_col)
-                            .child(pl.name.clone()),
+                            .child(ellipsized_line(&pl.name, 13.2 * scale, palette)),
                     )
                     .child(
                         div()

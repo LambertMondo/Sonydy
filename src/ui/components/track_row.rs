@@ -40,12 +40,10 @@ impl Render for TrackTitleTooltip {
     }
 }
 
-pub fn ellipsized_track_title(
-    title: &str,
-    font_size: f32,
-    palette: &ThemePalette,
-) -> impl IntoElement {
-    title_line(title, font_size, palette, false)
+/// One line of text that ends with an ellipsis when it overflows, with the full text in a tooltip.
+/// Use it instead of `truncate()`, which GPUI may lay out before the final width is known.
+pub fn ellipsized_line(text: &str, font_size: f32, palette: &ThemePalette) -> impl IntoElement {
+    title_line(text, font_size, palette, false)
 }
 
 pub fn title_line(
@@ -70,19 +68,24 @@ pub fn title_line(
         })
         .child(
             canvas(
-                // Use the final cell width so flex measurement cannot clip the ellipsis.
-                move |bounds, window, cx| {
-                    let style = window.text_style();
-                    let mut runs = vec![style.to_run(title.len())];
+                // Font from the base style: GPUI's hover style replaces the whole
+                // text style, so at paint time a link would lose its weight.
+                |_, window, _| window.text_style(),
+                // Shape at paint time, with the final cell width and the hover color
+                // and underline of a link.
+                move |bounds, base, window, cx| {
+                    let live = window.text_style();
+                    let mut run = base.to_run(title.len());
+                    run.color = live.color;
+                    run.underline = live.underline.or(run.underline);
+                    let mut runs = vec![run];
                     let text = cx
                         .text_system()
-                        .line_wrapper(style.font(), font_size)
+                        .line_wrapper(base.font(), font_size)
                         .truncate_line(title, bounds.size.width, "…", &mut runs);
-                    window
+                    let line = window
                         .text_system()
-                        .shape_line(text, font_size, &runs, None)
-                },
-                move |bounds, line, window, cx| {
+                        .shape_line(text, font_size, &runs, None);
                     let mut origin = bounds.origin;
                     if centered {
                         origin.x += ((bounds.size.width - line.width) / 2.0).max(px(0.));
@@ -640,7 +643,7 @@ pub fn render_single_track_row(
                                                 } else {
                                                     palette.text_primary
                                                 })
-                                                .child(ellipsized_track_title(
+                                                .child(ellipsized_line(
                                                     &track.title,
                                                     13.5 * scale,
                                                     palette,
@@ -655,7 +658,6 @@ pub fn render_single_track_row(
                                         div()
                                             .text_size(px(11.6 * scale))
                                             .text_color(palette.text_secondary)
-                                            .truncate()
                                             .id(("artist-link", track_id as usize))
                                             .hover(move |s| s.text_color(artist_accent))
                                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -663,7 +665,11 @@ pub fn render_single_track_row(
                                                 this.track_artist_sheet(track_id);
                                                 cx.notify();
                                             }))
-                                            .child(crate::i18n::artist(&track.artist).to_owned()),
+                                            .child(ellipsized_line(
+                                                crate::i18n::artist(&track.artist),
+                                                11.6 * scale,
+                                                palette,
+                                            )),
                                     )
                                 }),
                         ),
@@ -676,7 +682,6 @@ pub fn render_single_track_row(
                             .flex_shrink_0()
                             .text_size(px(12.6 * scale))
                             .text_color(palette.text_secondary)
-                            .truncate()
                             .id(("artist-link", track_id as usize))
                             .hover(move |s| s.text_color(artist_accent))
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -684,7 +689,11 @@ pub fn render_single_track_row(
                                 this.track_artist_sheet(track_id);
                                 cx.notify();
                             }))
-                            .child(crate::i18n::artist(&track.artist).to_owned()),
+                            .child(ellipsized_line(
+                                crate::i18n::artist(&track.artist),
+                                12.6 * scale,
+                                palette,
+                            )),
                     )
                 }),
         )

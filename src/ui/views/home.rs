@@ -10,7 +10,7 @@ use crate::ui::components::button::{
 };
 use crate::ui::components::glass_panel::{format_badge, glass_card};
 use crate::ui::components::track_row::{
-    ellipsized_track_title, render_single_track_row, render_track_list, render_track_table_header,
+    ellipsized_line, render_single_track_row, render_track_list, render_track_table_header,
     render_virtualized_track_list, TrackRowOptions,
 };
 use crate::ui::layout::LayoutMode;
@@ -751,16 +751,15 @@ fn render_quick_resume_strip(
                             } else {
                                 palette.text_primary
                             })
-                            .child(ellipsized_track_title(&track.title, 12.8 * scale, palette)),
+                            .child(ellipsized_line(&track.title, 12.8 * scale, palette)),
                     )
                     .child(
                         div()
                             .text_size(px(11.4 * scale))
                             .text_color(palette.text_secondary)
-                            .truncate()
                             .id(("recent-artist",idx)).cursor_pointer().hover(|s|s.underline())
                             .on_click(cx.listener(move|this,_,_,cx|{cx.stop_propagation();this.track_artist_sheet(tid);cx.notify();}))
-                            .child(crate::i18n::artist(&track.artist).to_owned()),
+                            .child(ellipsized_line(crate::i18n::artist(&track.artist), 11.4 * scale, palette)),
                     ),
             ),
         );

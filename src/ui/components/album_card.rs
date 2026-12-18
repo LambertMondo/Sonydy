@@ -3,6 +3,7 @@ use crate::models::Album;
 use crate::theme::{rgba_u8, Radii, ThemePalette};
 use crate::ui::components::artwork::artwork_box;
 use crate::ui::components::button::{eq_bars, icon_svg};
+use crate::ui::components::track_row::ellipsized_line;
 use gpui::{Animation, AnimationExt, ease_out_quint, div, prelude::*, px, Context, IntoElement};
 
 pub fn render_album_card(
@@ -195,7 +196,6 @@ pub fn render_album_card(
                     } else {
                         palette.text_primary
                     })
-                    .truncate()
                     .id(("album-name", index))
                     .hover(move |s| s.text_color(accent))
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -203,13 +203,16 @@ pub fn render_album_card(
                         this.album_sheet(&title_key);
                         cx.notify();
                     }))
-                    .child(crate::i18n::album(&album.title).to_owned()),
+                    .child(ellipsized_line(
+                        crate::i18n::album(&album.title),
+                        13.6 * scale,
+                        palette,
+                    )),
             )
             .child(
                 div()
                     .text_size(px(12.0 * scale))
                     .text_color(palette.text_secondary)
-                    .truncate()
                     .id(("album-artist", index))
                     .hover(move |s| s.text_color(accent))
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -217,7 +220,7 @@ pub fn render_album_card(
                         this.artist_sheet(&artist_name);
                         cx.notify();
                     }))
-                    .child(subtitle),
+                    .child(ellipsized_line(&subtitle, 12.0 * scale, palette)),
             ),
     )
 }

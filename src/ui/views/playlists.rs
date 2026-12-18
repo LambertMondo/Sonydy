@@ -7,7 +7,7 @@ use crate::ui::components::button::{
     danger_ghost_button, glass_button, icon_svg, primary_button, tinted_button,
 };
 use crate::ui::components::glass_panel::{family_badge, glass_card};
-use crate::ui::components::track_row::{render_track_list, TrackRowOptions};
+use crate::ui::components::track_row::{ellipsized_line, render_track_list, TrackRowOptions};
 use crate::ui::layout::LayoutMode;
 use gpui::{div, point, prelude::*, px, BoxShadow, Context, Div, IntoElement};
 use std::rc::Rc;
@@ -200,19 +200,21 @@ pub fn render_playlists_view(
                                 .text_size(px(14.5 * scale))
                                 .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .text_color(palette.text_primary)
-                                .truncate()
-                                .child(pl.name.clone()),
+                                .child(ellipsized_line(&pl.name, 14.5 * scale, palette)),
                         )
                         .child(
                             div()
                                 .text_size(px(12.2 * scale))
                                 .text_color(palette.text_secondary)
-                                .truncate()
-                                .child(if pl.description.is_empty() {
-                                    crate::i18n::tr("Playlist personnelle", "Personal playlist").to_string()
-                                } else {
-                                    pl.description.clone()
-                                }),
+                                .child(ellipsized_line(
+                                    if pl.description.is_empty() {
+                                        crate::i18n::tr("Playlist personnelle", "Personal playlist")
+                                    } else {
+                                        &pl.description
+                                    },
+                                    12.2 * scale,
+                                    palette,
+                                )),
                         ),
                 )
                 .child(
