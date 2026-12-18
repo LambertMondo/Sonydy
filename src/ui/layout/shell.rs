@@ -95,12 +95,14 @@ pub fn render_shell(
 
         let frame_chrome_bg = palette.sidebar_bg;
 
-        // Desktop / tablet / wide: the open player lives in the shell next to the 68 px collapsed rail
-        // -> [Collapsed rail 68 px | Open player (single-color background) | Floating queue]
-        // Concentric radius: window 20 px − gutter 8 px = inset panel 12 px.
+        // Wide replaces the collapsed rail with a matching left gutter.
         if app.now_playing_open {
-            let np_stage_w = (viewport_w - csd_inset - sidebar_w - frame_right_inset).max(320.0);
-            let np_stage_h = (viewport_h - csd_inset - if is_wide { 84. } else { 50. }).max(360.0);
+            let gutter = 8.0;
+            let left_gutter = if is_wide { gutter } else { 0.0 };
+            let titlebar_h = if is_wide { 68.0 } else { 40.0 };
+            let np_stage_w =
+                (viewport_w - csd_inset - sidebar_w - left_gutter - gutter - 2.0).max(320.0);
+            let np_stage_h = (viewport_h - csd_inset - titlebar_h - gutter - 2.0).max(360.0);
             let inset_pane_r = Radii::CARD;
 
             div()
@@ -110,14 +112,14 @@ pub fn render_shell(
                 .w_full()
                 .rounded_b(px(inner_r))
                 .bg(frame_chrome_bg)
-                .pr(px(8.0))
-                .pb(px(8.0))
+                .pl(px(left_gutter))
+                .pr(px(gutter))
+                .pb(px(gutter))
                 .flex()
                 .flex_row()
                 .when(!is_wide, |d| {
                     d.child(render_sidebar(app, layout, inner_r, &palette, cx))
                 })
-                .when(is_wide, |d| d.px(px(16.)).pb(px(16.)))
                 .child(
                     div()
                         .relative()
