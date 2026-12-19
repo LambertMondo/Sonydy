@@ -1,91 +1,141 @@
-# Sonydy
+<div align="center">
 
-Lecteur de musique natif haute fluidité écrit en **Rust** avec **GPUI**, pensé autour d'une esthétique *glassy* apaisante, d'une simplicité profonde et d'une prise en charge universelle des formats audio.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/sonydy-lilas.svg">
+  <img src="assets/brand/sonydy-bleu-nuit.svg" alt="Sonydy" width="112">
+</picture>
 
-## Fonctionnalités
+<h1>Sonydy</h1>
 
-- **Tous formats audio** : MP1/MP2/MP3, FLAC, WAV, AIFF, OGG Vorbis, OPUS, AAC/M4A/MP4, ALAC, MKV/WebM, CAF, PCM/ADPCM en pur Rust (`symphonia` + `symphonia-opus`), avec fallback transparent `ffmpeg` pour les formats rares (WMA, APE, MPC, WavPack, DSD).
-- **Moteur audio temps réel** : rééchantillonnage haute précision (`rubato`), tampon lock-free (`ringbuf`) et sortie audio matérielle (`cpal` — PipeWire / PulseAudio / ALSA).
-- **Fenêtre native CSD & disposition adaptative** :
-  - Cadre arrondi avec ombre portée, barre de titre déplaçable (glisser pour déplacer, double-clic pour maximiser, clic droit pour le menu bureau) et redimensionnement fluide sur les 8 bords et coins.
-  - **Mode bureau / tablette / mobile léger** : la mise en page s'adapte automatiquement à la largeur (`≥ 880 px` bureau complet, `600–880 px` rail fin, `< 600 px` vue mobile légère avec barre de navigation basse) et un bouton **Mini** en barre de titre bascule instantanément en lecteur compact.
-- **Vues essentielles & épurées** :
-  - **Plus écoutés** : mise en avant du titre #1 et classement persistant des morceaux les plus joués.
-  - **Albums** — Le vinyle sort de sa pochette au survol. Un clic sur la pochette ouvre le détail de l’album. Cliquez sur le nom d’un album ou d’un artiste pour parcourir et écouter ses titres dans un panneau au bas de la fenêtre.
-  - **Métadonnées** — Faites un clic droit sur un morceau de la liste ou utilisez le crayon pour modifier le titre, l’artiste, l’album, l’artiste de l’album, le genre, l’année, les numéros de piste et de disque ou la pochette (JPEG ou PNG). **Enregistrer** remplace le fichier audio original après vérification des modifications sur une copie temporaire. Les fichiers liés et ceux en lecture seule sont exclus.
-  - **Lecteur adaptatif** — Dès 981 px, la piste en cours et la file restent à gauche de la bibliothèque. En dessous, les commandes flottent au-dessus de la liste. Le compteur disparaît sur petit écran et peut être masqué dans Paramètres → Apparence → Nombre de lectures.
-  - **File d’attente** — Faites glisser une ligne vers la gauche ou cliquez sur la croix au survol pour retirer un morceau de la file. La piste active reste en place. La bibliothèque et les playlists sont conservées.
-  - **Paroles locales** — Dans le lecteur agrandi, sélectionnez **Paroles**. Pour `Titre.mp3`, Sonydy cherche dans le même dossier `Titre.lrc`, `Titre_private.lrc` puis `Titre.txt` en UTF-8, avant de lire les paroles intégrées au morceau. Les lignes horodatées au format `[01:23.45]` suivent la lecture. Cliquez sur une ligne pour rejoindre ce passage. Le texte sans horodatage défile manuellement. Les paroles sont limitées à 128 Kio et 2 000 lignes affichées.
-  - **Favoris** : accès immédiat à vos morceaux aimés.
-  - **Playlists** : création, suppression, ajout/retrait de titres et mosaïques 2×2 de pochettes arrondies.
-  - **Vue immersive (*En cours de lecture*)** : vue exclusive (aucune fuite de clic ni d'arrière-plan visible), grande pochette aux coins arrondis, fond 100 % opaque flouté par flou gaussien sur la pochette active et file d'attente.
-  - **Paramètres** : personnalisation en direct (thèmes, accent, opacité des cartes, flou gaussien d'album, sortie audio, dossiers surveillés).
-- **Osmose** — Dès 981 px, les trois pastilles en haut de la fenêtre permettent de choisir Graphite, Argent ou Minuit. Les six thèmes restent accessibles dans Paramètres → Apparence, y compris Blanc Crème, Noir Profond et Darcula Crémeux. Sélectionnez « Natif du thème » pour retrouver les accents de la maquette.
-- **Halo et forme d’onde** — Pendant la lecture, la lumière autour de la pochette réagit aux basses. Dans la colonne de gauche et le lecteur agrandi, cliquez ou glissez sur la forme d’onde pour vous déplacer dans le morceau. Sonydy utilise le curseur classique si FFmpeg est indisponible, pendant l’analyse ou pour les pistes de plus de 20 minutes.
-- **Intégration bureau Linux** : logo officiel Sonydy associé au processus Wayland/GNOME (`io.github.LambertMondo.Sonydy`), raccourci `.desktop`, contrôle par touches multimédia via MPRIS D-Bus et surveillance automatique des dossiers musicaux.
+<p>A native music player for Linux.<br>Written in Rust, light on memory, designed with care and yours to customize.</p>
 
-## Installation rapide & lancement depuis le terminal
+<a href="https://github.com/LambertMondo/Sonydy/releases"><img src="https://img.shields.io/github/v/release/LambertMondo/Sonydy?display_name=tag&color=801557" alt="Latest release"></a>
+<a href="https://github.com/LambertMondo/Sonydy/actions/workflows/ci.yml"><img src="https://github.com/LambertMondo/Sonydy/actions/workflows/ci.yml/badge.svg" alt="Build status"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-801557" alt="License: AGPL-3.0"></a>
+<img src="https://img.shields.io/badge/platform-Linux-171e40" alt="Platform: Linux">
+<img src="https://img.shields.io/badge/Rust-GPUI-ce92b8?logo=rust&logoColor=white" alt="Built with Rust and GPUI">
+<a href="README.fr.md"><img src="https://img.shields.io/badge/lire_en-français-555" alt="Lire en français"></a>
 
-```bash
-./install.sh
+</div>
+
+<!-- Video: in the README editor on github.com, drop sonydy-readme.mp4 on this line. -->
+
+## Why Sonydy
+
+Most music players on Linux were designed more than a decade ago. Sonydy is a fresh start: a native player written in Rust and drawn on the GPU with GPUI, the toolkit behind the Zed editor.
+
+- **Native and light.** One binary, no browser engine inside. About 65 MB of RAM while playing.
+- **Designed with care.** Covers come first, controls stay quiet, and every view keeps its rhythm from widescreen to mini.
+- **Yours.** Six themes, five accent colors and a layout that follows your window, in English or French.
+
+## Install
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/LambertMondo/Sonydy/main/install.sh | sh
 ```
 
-Le script compile Sonydy en mode `--release`, installe le binaire dans `~/.local/bin/sonydy`, ainsi que son logo SVG officiel et son lanceur `.desktop` dans `~/.local/share/`.
+This downloads the latest release, checks its SHA-256 checksum, installs `sonydy` in `~/.local/bin` and adds Sonydy to your applications menu. You need neither root access nor Rust. Run the same command to update.
 
-### Ouvrir des fichiers audio sous Linux
-
-Après l’installation, sélectionnez un ou plusieurs fichiers dans votre gestionnaire de fichiers et choisissez **Ouvrir avec → Sonydy**. Le premier titre démarre et les autres rejoignent la file de lecture. Sonydy réutilise la fenêtre existante, même en arrière-plan. Vous pouvez écouter des fichiers sans les importer dans votre bibliothèque.
-
-L’installation standard respecte les associations que vous avez définies. Pour ouvrir les fichiers audio par double-clic dans Sonydy, utilisez `./install.sh --default-audio` à l’installation ou `sonydy --default-audio` après installation. Ce choix s’applique à votre compte et laisse les associations vidéo intactes.
-
-Vous pouvez également lancer la lecture depuis un terminal.
-
-```bash
-sonydy "Mon titre.flac" "Autre titre.mp3"
+```sh
+# Also make Sonydy your default audio player
+curl -fsSL https://raw.githubusercontent.com/LambertMondo/Sonydy/main/install.sh | sh -s -- --default-audio
+# Uninstall (your library and settings stay)
+curl -fsSL https://raw.githubusercontent.com/LambertMondo/Sonydy/main/install.sh | sh -s -- --uninstall
 ```
 
-Lors d’une mise à jour depuis une version qui ignorait les fichiers, quittez complètement Sonydy une fois avant de rouvrir un titre.
+To install by hand, download the archive for your machine from [Releases](https://github.com/LambertMondo/Sonydy/releases), put `sonydy` in `~/.local/bin`, then run `sonydy --install-desktop`.
 
-*(Options utiles : `./install.sh --debug` pour une installation rapide en debug, `./install.sh --uninstall` pour désinstaller en conservant vos réglages et statistiques.)*
+Sonydy runs on Debian 12, Ubuntu 24.04, Fedora 37 and newer distributions, on x86_64 and ARM64. It needs PipeWire and a Vulkan graphics driver. It plays MP3, FLAC, ALAC, AAC, Ogg Vorbis, Opus, WAV and AIFF on its own. With FFmpeg installed, it also plays WMA, APE, Musepack, WavPack and DSD, and draws the waveform.
 
-## Raccourcis clavier
+<details>
+<summary><strong>Build from source</strong></summary>
 
-| Raccourci | Action |
-|---|---|
-| `Espace` | Lecture / Pause |
-| `Ctrl+K` | Rechercher un titre, un artiste ou un album |
-| `←` / `→` | Reculer / Avancer de 5 s |
-| `Shift+←` / `Shift+→` | Piste précédente / suivante |
-| `↑` / `↓` | Augmenter / Baisser le volume |
-| `M` | Couper / Rétablir le son |
-| `Échap` | Fermer la vue *En cours*, une modale ou la recherche |
+Install Rust with [rustup](https://rustup.rs), then the system libraries. On Debian or Ubuntu:
 
-## Structure du projet
-
-```text
-├── docs/              # Étude technique & architecture
-├── design/mockups/    # Maquettes HTML/CSS/JS validées
-├── assets/            # Logos (brand/) & icônes SVG vectorielles
-├── install.sh         # Script d'installation rapide (`sonydy` + logo + .desktop)
-└── src/
-    ├── models/        # Entités pures (Track, Album, Playlist, Settings)
-    ├── theme/         # 6 thèmes natifs & tokens
-    ├── storage/       # Base SQLite (pistes, stats, favoris, playlists) & config JSON
-    ├── audio/         # Décodeur universel, rééchantillonneur & sortie CPAL
-    ├── library/       # Scanner récursif, cache pochettes + flou gaussien & surveillance dossiers
-    ├── integrations/  # MPRIS D-Bus Linux & intégration .desktop / icône processus
-    └── ui/
-        ├── components/# Composants verre réutilisables (pochettes arrondies, modales étanches)
-        ├── layout/    # Cadre CSD draggable/redimensionnable, shell responsive, sidebar, dock lecteur
-        └── views/     # Plus écoutés, Albums, Favoris, Playlists, En cours, Paramètres
+```sh
+sudo apt install build-essential pkg-config clang libclang-dev libasound2-dev libpipewire-0.3-dev \
+  libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb-render0-dev libxcb-shape0-dev \
+  libxcb-xfixes0-dev libfontconfig-dev libfreetype-dev
 ```
 
-## Prérequis Linux (Ubuntu/Debian)
+Then build and install:
 
-```bash
-sudo apt install desktop-file-utils xdg-utils ffmpeg pkg-config libasound2-dev libpipewire-0.3-dev libpulse-dev \
-  libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
-  libxkbcommon-dev libxkbcommon-x11-dev libfontconfig1-dev libfreetype6-dev
+```sh
+git clone https://github.com/LambertMondo/Sonydy.git
+cd Sonydy
+./install.sh --source
 ```
 
-*(Par défaut, Sonydy compile avec les backends natifs **Wayland** et **X11**.)*
+Sonydy builds GPUI and blade-graphics from the patched copies in `patches/`. Cargo picks them up automatically.
+
+</details>
+
+## A quick tour
+
+### Your library, at a glance
+
+<p align="center"><img src="assets/readme/library.webp" alt="The Sonydy library: the playing track on the left, the track list on the right"></p>
+
+Point Sonydy at your music folders: it builds your library and keeps it in sync as files come and go. Covers, play counts and favorites sit side by side, and `Ctrl+K` finds a track, an artist or an album as you type. You can also open audio files from your file manager: Sonydy plays them right away, in its open window if it is running, without adding them to your library.
+
+### Now playing
+
+<p align="center"><img src="assets/readme/now-playing.webp" alt="The open player: the cover glows with the bass above the waveform and the controls" width="480"></p>
+
+Open the player and the cover fills the window. Its colors spread across the background, and the light around it pulses with the bass. Click or drag the waveform to move anywhere in the track.
+
+### Lyrics that follow the song
+
+<p align="center"><img src="assets/readme/lyrics.webp" alt="Synced lyrics scrolling next to the cover"></p>
+
+Sonydy reads the `.lrc` file next to a track, or the lyrics embedded in it. Synced lines scroll with the music and light up as they are sung. Click a line to jump to that moment.
+
+### Albums, favorites and playlists
+
+<p align="center"><img src="assets/readme/albums.webp" alt="A wall of album covers"></p>
+
+Browse your albums as a wall of covers. Hover one and its record slides out; click it to open the album. Your favorites, your most played tracks and your playlists are one click away.
+
+### Edit your tags
+
+<p align="center"><img src="assets/readme/edit.webp" alt="The Edit track sheet with title, artist, album, genre, year and cover" width="460"></p>
+
+Right-click a track to fix its title, artist, album, genre, year, track numbers or cover. Sonydy checks your changes on a temporary copy before writing them to the file.
+
+### Make it yours
+
+<p align="center"><img src="assets/readme/themes.webp" alt="Sonydy switching from Graphite to Silver, Midnight and back while the music plays"></p>
+
+Switch between Graphite, Silver and Midnight from the title bar while the music plays. Settings hold all six themes, five accent colors, card opacity and the blur behind the cover.
+
+### Any size
+
+<p align="center"><img src="assets/readme/sizes.webp" alt="Sonydy in a wide window, a narrow window and the mini player"></p>
+
+Sonydy reshapes itself as you resize it: the playing track and the queue beside your library in a wide window, a sidebar or a slim rail in a medium one, tabs at the bottom in a narrow one. The Mini button turns it into a compact player.
+
+## Keyboard shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| `Space` | Play or pause |
+| `Ctrl+K` | Search for a track, an artist or an album |
+| `←` / `→` | Back or forward 5 seconds |
+| `Shift+←` / `Shift+→` | Previous or next track |
+| `↑` / `↓` | Volume up or down |
+| `M` | Mute or unmute |
+| `Esc` | Close the player, a dialog or the search |
+
+Media keys and your desktop's player controls work too, through MPRIS.
+
+## Roadmap
+
+- **Next:** packages for the AUR and Flathub, then `npx sonydy` and `cargo install sonydy`.
+- **Later:** Sonydy on macOS and Windows.
+- **Exploring:** an Android app built on the same audio engine.
+
+Follow the progress in the [milestones](https://github.com/LambertMondo/Sonydy/milestones).
+
+## License
+
+Sonydy is free software under the [GNU AGPL-3.0](LICENSE). A commercial license is available for uses outside the AGPL's terms: contact [@LambertMondo](https://github.com/LambertMondo). Because of this dual license, contributors will be asked to sign a contributor license agreement.
