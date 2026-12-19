@@ -18,7 +18,7 @@
 
 </div>
 
-<!-- Vidéo : dans l'éditeur du README sur github.com, déposer sonydy-readme.mp4 sur cette ligne. -->
+https://github.com/user-attachments/assets/eb0cbc2c-a1d5-4478-80e6-cdb0ddde582a
 
 ## Pourquoi Sonydy
 
