@@ -19,7 +19,7 @@ jobs:
       - name: Install system libraries
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends build-essential ca-certificates curl git \
+          apt-get install -y --no-install-recommends build-essential ca-certificates curl ffmpeg git \
             pkg-config clang libclang-dev libasound2-dev libpipewire-0.3-dev libwayland-dev \
             libxkbcommon-dev libxkbcommon-x11-dev libxcb-render0-dev libxcb-shape0-dev \
             libxcb-xfixes0-dev libfontconfig-dev libfreetype-dev
