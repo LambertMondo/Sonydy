@@ -28,7 +28,7 @@ Most music players on Linux were designed more than a decade ago. Sonydy is a fr
 
 - **Native and light.** One binary, no browser engine inside. About 65 MB of RAM while playing.
 - **Designed with care.** Covers come first, controls stay quiet, and every view keeps its rhythm from widescreen to mini.
-- **Yours.** Six themes, five accent colors and a layout that follows your window, in English or French.
+- **Yours.** Six themes, six accent colors and a layout that follows your window, in English or French.
 
 Memory in use with the window open and nothing playing:
 
@@ -115,7 +115,7 @@ Right-click a track to fix its title, artist, album, genre, year, track numbers 
 
 <p align="center"><img src="assets/readme/themes.webp" alt="Sonydy switching from Graphite to Silver, Midnight and back while the music plays"></p>
 
-Switch between Graphite, Silver and Midnight from the title bar while the music plays. Settings hold all six themes, five accent colors, card opacity and the blur behind the cover.
+Switch between Graphite, Silver and Midnight from the title bar while the music plays. Settings hold all six themes, six accent colors, card opacity and the blur behind the cover.
 
 ### Any size
 

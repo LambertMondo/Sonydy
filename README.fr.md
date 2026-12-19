@@ -26,7 +26,7 @@ La plupart des lecteurs de musique sous Linux ont été conçus il y a plus de d
 
 - **Natif et léger.** Un seul binaire, sans navigateur embarqué. Environ 65 Mo de RAM pendant la lecture.
 - **Soigné.** Les pochettes passent en premier, les commandes restent discrètes, et chaque vue garde son équilibre, du grand écran au mini-lecteur.
-- **À votre image.** Six thèmes, cinq couleurs d'accent et une disposition qui suit votre fenêtre, en français ou en anglais.
+- **À votre image.** Six thèmes, six couleurs d'accent et une disposition qui suit votre fenêtre, en français ou en anglais.
 
 Mémoire utilisée fenêtre ouverte, sans lecture en cours :
 
@@ -115,7 +115,7 @@ Faites un clic droit sur un morceau pour corriger son titre, son artiste, son al
 
 <p align="center"><img src="assets/readme/themes.webp" alt="Sonydy passe de Graphite à Argent, puis à Minuit et revient, pendant la lecture"></p>
 
-Passez de Graphite à Argent ou à Minuit depuis la barre de titre, sans couper la musique. Les réglages proposent les six thèmes, cinq couleurs d'accent, l'opacité des cartes et le flou derrière la pochette.
+Passez de Graphite à Argent ou à Minuit depuis la barre de titre, sans couper la musique. Les réglages proposent les six thèmes, six couleurs d'accent, l'opacité des cartes et le flou derrière la pochette.
 
 ### Toutes les tailles
 
