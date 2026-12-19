@@ -28,6 +28,13 @@ La plupart des lecteurs de musique sous Linux ont été conçus il y a plus de d
 - **Soigné.** Les pochettes passent en premier, les commandes restent discrètes, et chaque vue garde son équilibre, du grand écran au mini-lecteur.
 - **À votre image.** Six thèmes, cinq couleurs d'accent et une disposition qui suit votre fenêtre, en français ou en anglais.
 
+Mémoire utilisée fenêtre ouverte, sans lecture en cours :
+
+| Lecteur | Mémoire |
+| --- | ---: |
+| Sonydy | 45 Mo |
+| Gapless | 170 Mo |
+
 ## Installation
 
 ```sh

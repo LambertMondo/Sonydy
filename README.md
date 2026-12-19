@@ -28,6 +28,13 @@ Most music players on Linux were designed more than a decade ago. Sonydy is a fr
 - **Designed with care.** Covers come first, controls stay quiet, and every view keeps its rhythm from widescreen to mini.
 - **Yours.** Six themes, five accent colors and a layout that follows your window, in English or French.
 
+Memory in use with the window open and nothing playing:
+
+| Player | Memory |
+| --- | ---: |
+| Sonydy | 45 MB |
+| Gapless | 170 MB |
+
 ## Install
 
 ```sh
