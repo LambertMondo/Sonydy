@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and test
+    runs-on: ubuntu-24.04
+    # Same base as the release builds: Debian 12 has the oldest glibc (2.36) and PipeWire (0.3.65)
+    # that Sonydy supports, so a green CI means the release will build too.
+    container: debian:12
+    steps:
+      - name: Install system libraries
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential ca-certificates curl git \
+            pkg-config clang libclang-dev libasound2-dev libpipewire-0.3-dev libwayland-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libxcb-render0-dev libxcb-shape0-dev \
+            libxcb-xfixes0-dev libfontconfig-dev libfreetype-dev
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --locked
+      - name: Test
+        run: cargo test --locked
