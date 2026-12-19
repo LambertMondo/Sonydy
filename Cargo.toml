@@ -5,7 +5,6 @@ edition = "2024"
 description = "A native music player for Linux, written in Rust with GPUI"
 license = "AGPL-3.0-only"
 repository = "https://github.com/LambertMondo/Sonydy"
-homepage = "https://github.com/LambertMondo/Sonydy"
 readme = "README.md"
 keywords = ["music", "player", "audio", "gpui", "linux"]
 categories = ["multimedia::audio"]
