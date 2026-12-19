@@ -20,7 +20,7 @@
 
 <p align="center"><img src="assets/readme/teaser.webp" alt="Sonydy en dix secondes : la bibliothèque, le halo des basses, les paroles synchronisées, les six thèmes et toutes les tailles de fenêtre"></p>
 
-<p align="center"><a href="https://github.com/user-attachments/assets/eb0cbc2c-a1d5-4478-80e6-cdb0ddde582a">▶ Voir la vidéo complète (1 min)</a></p>
+<p align="center"><a href="#sonydy-en-une-minute">▶ Voir la vidéo complète (1 min)</a></p>
 
 ## Pourquoi Sonydy
 
@@ -124,6 +124,10 @@ Passez de Graphite à Argent ou à Minuit depuis la barre de titre, sans couper 
 <p align="center"><img src="assets/readme/sizes.webp" alt="Sonydy dans une fenêtre large, une fenêtre étroite et le mini-lecteur"></p>
 
 Sonydy se réorganise quand vous redimensionnez sa fenêtre : la piste en cours et la file à côté de la bibliothèque quand elle est large, une barre latérale ou un rail fin quand elle est moyenne, des onglets en bas quand elle est étroite. Le bouton Mini le transforme en lecteur compact.
+
+## Sonydy en une minute
+
+https://github.com/user-attachments/assets/eb0cbc2c-a1d5-4478-80e6-cdb0ddde582a
 
 ## Raccourcis clavier
 
