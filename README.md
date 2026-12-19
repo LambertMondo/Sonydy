@@ -18,9 +18,9 @@
 
 </div>
 
+<p align="center"><img src="assets/readme/teaser.webp" alt="Sonydy in ten seconds: the library, the bass halo, synced lyrics, six themes and every window size"></p>
 
-https://github.com/user-attachments/assets/eb0cbc2c-a1d5-4478-80e6-cdb0ddde582a
-
+<p align="center"><a href="https://github.com/user-attachments/assets/eb0cbc2c-a1d5-4478-80e6-cdb0ddde582a">▶ Watch the full video (1 min)</a></p>
 
 ## Why Sonydy
 

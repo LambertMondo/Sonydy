@@ -18,7 +18,9 @@
 
 </div>
 
-https://github.com/user-attachments/assets/eb0cbc2c-a1d5-4478-80e6-cdb0ddde582a
+<p align="center"><img src="assets/readme/teaser.webp" alt="Sonydy en dix secondes : la bibliothèque, le halo des basses, les paroles synchronisées, les six thèmes et toutes les tailles de fenêtre"></p>
+
+<p align="center"><a href="https://github.com/user-attachments/assets/eb0cbc2c-a1d5-4478-80e6-cdb0ddde582a">▶ Voir la vidéo complète (1 min)</a></p>
 
 ## Pourquoi Sonydy
 
