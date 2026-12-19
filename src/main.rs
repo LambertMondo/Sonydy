@@ -21,6 +21,13 @@ use gpui::{
 };
 
 fn main() -> anyhow::Result<()> {
+    if std::env::args_os().len() == 2
+        && std::env::args_os().nth(1).is_some_and(|arg| arg == "--version" || arg == "-V")
+    {
+        println!("sonydy {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+
     // glibc allocator tuning + light iGPU selection BEFORE any thread or Vulkan init
     perf::configure_process_before_threads();
 
